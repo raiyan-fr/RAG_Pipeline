@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🕉️ HareHareAI — Scripture Q&amp;A</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f0e17;
+      --surface: #1a1826;
+      --surface2: #231f35;
+      --border: #2e2a45;
+      --accent: #c9a84c;
+      --accent2: #7c6fff;
+      --text: #e8e3f0;
+      --text-dim: #8b849e;
+      --user-bubble: #2d264d;
+      --ai-bubble: #1e1c2e;
+      --error: #e05c6b;
+      --success: #4caf7d;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon { font-size: 1.6rem; }
+    .brand-name { font-size: 1.1rem; font-weight: 600; color: var(--accent); }
+    .brand-sub { font-size: 0.72rem; color: var(--text-dim); margin-top: 1px; }
+    .status-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #555; transition: background 0.3s;
+    }
+    .status-dot.connected { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .status-dot.error { background: var(--error); }
+
+    /* ── API Key setup ── */
+    #setup-panel {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; backdrop-filter: blur(4px);
+    }
+    .setup-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 32px;
+      width: min(420px, 90vw);
+    }
+    .setup-card h2 { color: var(--accent); margin-bottom: 8px; }
+    .setup-card p { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 20px; }
+    .setup-card input {
+      width: 100%; padding: 10px 14px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 0.9rem;
+      outline: none; margin-bottom: 14px;
+      font-family: monospace;
+    }
+    .setup-card input:focus { border-color: var(--accent2); }
+    .btn-primary {
+      width: 100%; padding: 11px;
+      background: var(--accent); color: #0f0e17;
+      border: none; border-radius: 8px;
+      font-weight: 600; font-size: 0.95rem;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    .btn-primary:hover { opacity: 0.88; }
+
+    /* ── Chat area ── */
+    #chat-container {
+      flex: 1; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 16px;
+      scroll-behavior: smooth;
+    }
+    #chat-container::-webkit-scrollbar { width: 5px; }
+    #chat-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+    .message { display: flex; gap: 10px; max-width: 85%; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+    .message.user { align-self: flex-end; flex-direction: row-reverse; }
+    .message.assistant { align-self: flex-start; }
+
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; flex-shrink: 0;
+      background: var(--surface2); border: 1px solid var(--border);
+    }
+    .message.user .avatar { background: var(--user-bubble); }
+
+    .bubble {
+      padding: 12px 16px; border-radius: var(--radius);
+      font-size: 0.92rem; line-height: 1.65;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .message.user .bubble { background: var(--user-bubble); border-bottom-right-radius: 4px; }
+    .message.assistant .bubble { background: var(--ai-bubble); border-bottom-left-radius: 4px; border: 1px solid var(--border); }
+
+    .lang-badge {
+      font-size: 0.68rem; padding: 2px 7px;
+      border-radius: 20px; background: var(--surface2);
+      color: var(--text-dim); margin-top: 5px; display: inline-block;
+    }
+
+    /* ── Sources panel ── */
+    .sources-panel {
+      margin-top: 10px; border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .sources-title {
+      font-size: 0.72rem; color: var(--accent); text-transform: uppercase;
+      letter-spacing: 0.05em; margin-bottom: 6px; cursor: pointer;
+      user-select: none;
+    }
+    .source-item {
+      background: var(--surface2); border-radius: 8px;
+      padding: 8px 12px; margin-bottom: 6px; font-size: 0.8rem;
+    }
+    .source-item .src-title { color: var(--accent2); font-weight: 500; }
+    .source-item .src-excerpt { color: var(--text-dim); margin-top: 3px; }
+
+    /* ── Typing indicator ── */
+    .typing { display: flex; gap: 4px; align-items: center; padding: 14px 16px; }
+    .typing span {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent2); animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-6px); }
+    }
+
+    /* ── Input bar ── */
+    #input-bar {
+      padding: 14px 16px; background: var(--surface);
+      border-top: 1px solid var(--border); flex-shrink: 0;
+      display: flex; gap: 10px; align-items: flex-end;
+    }
+    #query-input {
+      flex: 1; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; color: var(--text);
+      font-size: 0.93rem; font-family: inherit;
+      resize: none; outline: none; max-height: 120px; min-height: 42px;
+      line-height: 1.5;
+    }
+    #query-input:focus { border-color: var(--accent2); }
+    #query-input::placeholder { color: var(--text-dim); }
+    #send-btn {
+      width: 42px; height: 42px; border-radius: 10px;
+      background: var(--accent2); border: none;
+      color: white; font-size: 1.1rem; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; transition: opacity 0.2s;
+    }
+    #send-btn:hover { opacity: 0.85; }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    @media (max-width: 600px) {
+      .message { max-width: 95%; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- API Key Setup Modal -->
+<div id="setup-panel">
+  <div class="setup-card">
+    <h2>🕉️ HareHareAI</h2>
+    <p>Enter your API key to access the scripture Q&amp;A assistant.</p>
+    <input type="password" id="api-key-input" placeholder="sk-..." autocomplete="off" />
+    <button class="btn-primary" onclick="startChat()">Connect</button>
+  </div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="brand">
+    <div class="brand-icon">🕉️</div>
+    <div>
+      <div class="brand-name">HareHareAI</div>
+      <div class="brand-sub">Multilingual Scripture Q&amp;A</div>
+    </div>
+  </div>
+  <div class="status-dot" id="status-dot" title="Disconnected"></div>
+</header>
+
+<!-- Chat -->
+<div id="chat-container"></div>
+
+<!-- Input -->
+<div id="input-bar">
+  <textarea id="query-input" rows="1" placeholder="Ask about the Gita, Upanishads... / गीता, उपनिषद के बारे में पूछें..." disabled></textarea>
+  <button id="send-btn" onclick="sendQuery()" disabled>➤</button>
+</div>
+
+<script>
+  const SESSION_ID = crypto.randomUUID();
+  let ws = null;
+  let currentBubble = null;
+  let currentSources = [];
+  let isStreaming = false;
+
+  const chatEl = document.getElementById('chat-container');
+  const inputEl = document.getElementById('query-input');
+  const sendBtn = document.getElementById('send-btn');
+  const statusDot = document.getElementById('status-dot');
+
+  function startChat() {
+    const key = document.getElementById('api-key-input').value.trim();
+    if (!key) return;
+    sessionStorage.setItem('harehareaai_key', key);
+    document.getElementById('setup-panel').style.display = 'none';
+    connect(key);
+  }
+
+  function connect(apiKey) {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/chat`);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'auth', api_key: apiKey }));
+    };
+
+    ws.onmessage = (evt) => {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === 'token') {
+        removeTyping();
+        if (!currentBubble) currentBubble = addAssistantBubble();
+        currentBubble.textContent += msg.content;
+        chatEl.scrollTop = chatEl.scrollHeight;
+      } else if (msg.type === 'sources') {
+        currentSources = msg.sources;
+        if (currentBubble) renderSources(currentBubble.parentElement.parentElement, msg.sources);
+      } else if (msg.type === 'done') {
+        currentBubble = null;
+        currentSources = [];
+        isStreaming = false;
+        setInputEnabled(true);
+      } else if (msg.type === 'error') {
+        removeTyping();
+        addSystemMessage('⚠️ ' + msg.message, 'error');
+        isStreaming = false;
+        setInputEnabled(true);
+      }
+    };
+
+    ws.onerror = () => {
+      statusDot.className = 'status-dot error';
+      addSystemMessage('Connection error. Reconnecting...', 'error');
+    };
+
+    ws.onclose = () => {
+      statusDot.className = 'status-dot';
+      setInputEnabled(false);
+      setTimeout(() => {
+        const key = sessionStorage.getItem('harehareaai_key');
+        if (key) connect(key);
+      }, 3000);
+    };
+
+    // Wait for auth confirmation (server won't send error if ok, just proceeds)
+    setTimeout(() => {
+      statusDot.className = 'status-dot connected';
+      setInputEnabled(true);
+    }, 500);
+  }
+
+  function sendQuery() {
+    const q = inputEl.value.trim();
+    if (!q || isStreaming || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    addUserMessage(q);
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    isStreaming = true;
+    setInputEnabled(false);
+    addTypingIndicator();
+
+    ws.send(JSON.stringify({ query: q, session_id: SESSION_ID }));
+  }
+
+  function addUserMessage(text) {
+    const lang = detectLang(text);
+    const el = document.createElement('div');
+    el.className = 'message user';
+    el.innerHTML = `
+      <div class="avatar">👤</div>
+      <div>
+        <div class="bubble">${escHtml(text)}</div>
+        <span class="lang-badge">${lang}</span>
+      </div>`;
+    chatEl.appendChild(el);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function addAssistantBubble() {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'message assistant';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    wrapper.innerHTML = `<div class="avatar">🕉️</div>`;
+    wrapper.appendChild(document.createElement('div'));
+    wrapper.lastChild.appendChild(bubble);
+    chatEl.appendChild(wrapper);
+    chatEl.scrollTop = chatEl.scrollHeight;
+    return bubble;
+  }
+
+  function renderSources(msgWrapper, sources) {
+    if (!sources.length) return;
+    const inner = msgWrapper.querySelector('.message.assistant > div') || msgWrapper;
+    const panel = document.createElement('div');
+    panel.className = 'sources-panel';
+    panel.innerHTML = `<div class="sources-title" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? '' : 'none'">📖 Sources (${sources.length}) ▾</div><div>` +
+      sources.map(s => `<div class="source-item">
+        <div class="src-title">${escHtml(s.title)} <span class="lang-badge">${s.language}</span></div>
+        <div class="src-excerpt">${escHtml(s.excerpt)}…</div>
+      </div>`).join('') + '</div>';
+    const bubble = msgWrapper.querySelector('.bubble');
+    if (bubble) bubble.after(panel);
+  }
+
+  function addTypingIndicator() {
+    const el = document.createElement('div');
+    el.className = 'message assistant';
+    el.id = 'typing-indicator';
+    el.innerHTML = `<div class="avatar">🕉️</div><div class="bubble typing"><span></span><span></span><span></span></div>`;
+    chatEl.appendChild(el);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function removeTyping() {
+    document.getElementById('typing-indicator')?.remove();
+  }
+
+  function addSystemMessage(text, type = '') {
+    const el = document.createElement('div');
+    el.style.cssText = `text-align:center;font-size:0.8rem;color:${type === 'error' ? 'var(--error)' : 'var(--text-dim)'};padding:4px 0;`;
+    el.textContent = text;
+    chatEl.appendChild(el);
+  }
+
+  function setInputEnabled(on) {
+    inputEl.disabled = !on;
+    sendBtn.disabled = !on;
+  }
+
+  function detectLang(text) {
+    const devanagari = /[\u0900-\u097F]/.test(text);
+    if (devanagari) return '🇮🇳 hi/sa';
+    const latin = /[a-zA-Z]/.test(text);
+    return latin ? '🇬🇧 en' : '🌐';
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Auto-resize textarea
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuery(); }
+  });
+
+  // Auto-connect if key saved
+  const savedKey = sessionStorage.getItem('harehareaai_key');
+  if (savedKey) {
+    document.getElementById('api-key-input').value = savedKey;
+    startChat();
+  }
+</script>
+</body>
+</html>

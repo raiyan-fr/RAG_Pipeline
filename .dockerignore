@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+tests/
+scripts/
+*.md
+.dockerignore
+cloudbuild.yaml
+cloudrun.yaml
+firestore.indexes.json
+.github/
