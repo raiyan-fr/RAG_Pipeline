@@ -24,7 +24,7 @@ multilingual-   ├─ documents/    (metadata)
 embedding-002   ├─ chat_sessions/(conversation history)
      │          └─ api_keys/     (auth)
      ▼
-gemini-1.5-flash
+gemini-2.0-flash
 (streaming)
 ```
 
