@@ -23,7 +23,7 @@ def get_firestore_client() -> AsyncClient:
         settings = get_settings()
         _firestore_client = AsyncClient(
             project=settings.google_cloud_project,
-            database=settings.firestore_database,
+            database=settings.firestore_ai_database,
         )
     return _firestore_client
 

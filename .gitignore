@@ -1,2 +1,5 @@
 __pycache__/
 api_key_text
+.DS_Store
+.vscode/launch.json
+data/
