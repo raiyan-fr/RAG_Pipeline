@@ -13,7 +13,7 @@ class Settings(BaseSettings):
 
     google_cloud_project: str = ""
     google_cloud_region: str = "asia-south1"
-    firestore_database: str = "harehare-ai"
+    firestore_ai_database: str = "harehare-ai"
     vertex_embedding_model: str = "text-multilingual-embedding-002"
     vertex_llm_model: str = "gemini-2.0-flash"
     api_key_header: str = "X-API-Key"
