@@ -33,8 +33,8 @@ class EmbeddingService:
     )
     def _embed_batch_sync(self, texts: list[str]) -> list[list[float]]:
         """Synchronous batch embed (called from async via run_in_executor)."""
-        inputs = [{"content": t} for t in texts]
-        response = self._model.get_embeddings(inputs)
+        inputs = [t for t in texts]
+        response = self._model.get_embeddings(inputs) # type: ignore
         return [r.values for r in response]
 
     async def embed_text(self, text: str) -> list[float]:
