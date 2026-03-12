@@ -116,6 +116,81 @@
     .message.user .bubble { background: var(--user-bubble); border-bottom-right-radius: 4px; }
     .message.assistant .bubble { background: var(--ai-bubble); border-bottom-left-radius: 4px; border: 1px solid var(--border); }
 
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 0.72rem;
+      color: var(--text-dim);
+    }
+
+    .speaker-name {
+      color: var(--accent);
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .assistant-content p {
+      margin: 0 0 10px 0;
+    }
+
+    .assistant-content p:last-child {
+      margin-bottom: 0;
+    }
+
+    .insight-card {
+      margin-top: 10px;
+      background: linear-gradient(135deg, rgba(124,111,255,0.16), rgba(201,168,76,0.12));
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .insight-title {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .insight-line {
+      font-size: 0.84rem;
+      color: var(--text);
+      line-height: 1.55;
+      margin-bottom: 6px;
+    }
+
+    .insight-line:last-child {
+      margin-bottom: 0;
+    }
+
+    .chip-row {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.76rem;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .chip:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent2);
+      background: #2b2640;
+    }
+
     .lang-badge {
       font-size: 0.68rem; padding: 2px 7px;
       border-radius: 20px; background: var(--surface2);
@@ -140,13 +215,18 @@
     .source-item .src-excerpt { color: var(--text-dim); margin-top: 3px; }
 
     /* ── Typing indicator ── */
-    .typing { display: flex; gap: 4px; align-items: center; padding: 14px 16px; }
+    .typing { display: flex; gap: 8px; align-items: center; padding: 14px 16px; }
     .typing span {
       width: 7px; height: 7px; border-radius: 50%;
       background: var(--accent2); animation: bounce 1.2s infinite;
     }
     .typing span:nth-child(2) { animation-delay: 0.2s; }
     .typing span:nth-child(3) { animation-delay: 0.4s; }
+    .typing-text {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      margin-left: 2px;
+    }
     @keyframes bounce {
       0%, 80%, 100% { transform: translateY(0); }
       40% { transform: translateY(-6px); }
@@ -221,6 +301,8 @@
   let currentBubble = null;
   let currentSources = [];
   let isStreaming = false;
+  let hasWelcomed = false;
+  const revealTimers = new WeakMap();
 
   const chatEl = document.getElementById('chat-container');
   const inputEl = document.getElementById('query-input');
@@ -248,12 +330,20 @@
       if (msg.type === 'token') {
         removeTyping();
         if (!currentBubble) currentBubble = addAssistantBubble();
-        currentBubble.textContent += msg.content;
+        currentBubble.dataset.raw = (currentBubble.dataset.raw || '') + msg.content;
+        queueBubbleReveal(currentBubble);
         chatEl.scrollTop = chatEl.scrollHeight;
       } else if (msg.type === 'sources') {
         currentSources = msg.sources;
         if (currentBubble) renderSources(currentBubble.parentElement.parentElement, msg.sources);
       } else if (msg.type === 'done') {
+        const finishedBubble = currentBubble;
+        if (finishedBubble) {
+          flushBubbleReveal(finishedBubble);
+          const finalText = finishedBubble.dataset.raw || '';
+          const finalSources = [...currentSources];
+          enhanceAssistantTurn(finishedBubble.closest('.message.assistant'), finalText, finalSources);
+        }
         currentBubble = null;
         currentSources = [];
         isStreaming = false;
@@ -284,6 +374,10 @@
     setTimeout(() => {
       statusDot.className = 'status-dot connected';
       setInputEnabled(true);
+      if (!hasWelcomed) {
+        addAssistantMessage("I am here with you. Ask openly, and we can reflect together with scripture and real-life guidance.");
+        hasWelcomed = true;
+      }
     }, 500);
   }
 
@@ -301,13 +395,19 @@
     ws.send(JSON.stringify({ query: q, session_id: SESSION_ID }));
   }
 
+  function nowTime() {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
   function addUserMessage(text) {
     const lang = detectLang(text);
+    const time = nowTime();
     const el = document.createElement('div');
     el.className = 'message user';
     el.innerHTML = `
       <div class="avatar">👤</div>
       <div>
+        <div class="msg-meta"><span class="speaker-name">You</span><span>${time}</span></div>
         <div class="bubble">${escHtml(text)}</div>
         <span class="lang-badge">${lang}</span>
       </div>`;
@@ -315,17 +415,296 @@
     chatEl.scrollTop = chatEl.scrollHeight;
   }
 
+  function formatAssistantContent(rawText) {
+    const safe = escHtml(rawText || '');
+    const blocks = safe
+      .split(/\n\s*\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (!blocks.length) return '';
+
+    return '<div class="assistant-content">' +
+      blocks.map(p => `<p>${p.replace(/\n/g, '<br/>')}</p>`).join('') +
+      '</div>';
+  }
+
+  function revealChunkSize(remaining) {
+    if (!remaining) return 0;
+    const sentenceEnd = remaining.search(/[.!?।]/);
+    if (sentenceEnd >= 0 && sentenceEnd < 28) return sentenceEnd + 1;
+    return Math.min(7, remaining.length);
+  }
+
+  function renderBubbleToVisibleLength(bubble, force = false) {
+    const raw = bubble.dataset.raw || '';
+    let visibleLen = parseInt(bubble.dataset.visibleLen || '0', 10);
+
+    if (force) {
+      visibleLen = raw.length;
+    } else if (visibleLen < raw.length) {
+      const remaining = raw.slice(visibleLen);
+      visibleLen += revealChunkSize(remaining);
+    }
+
+    bubble.dataset.visibleLen = String(visibleLen);
+    bubble.innerHTML = formatAssistantContent(raw.slice(0, visibleLen));
+    return visibleLen >= raw.length;
+  }
+
+  function queueBubbleReveal(bubble) {
+    if (revealTimers.has(bubble)) return;
+
+    const run = () => {
+      const done = renderBubbleToVisibleLength(bubble);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      if (done) {
+        revealTimers.delete(bubble);
+        return;
+      }
+      const timer = setTimeout(run, 38);
+      revealTimers.set(bubble, timer);
+    };
+
+    const timer = setTimeout(run, 24);
+    revealTimers.set(bubble, timer);
+  }
+
+  function flushBubbleReveal(bubble) {
+    const timer = revealTimers.get(bubble);
+    if (timer) {
+      clearTimeout(timer);
+      revealTimers.delete(bubble);
+    }
+    renderBubbleToVisibleLength(bubble, true);
+  }
+
+  function extractTakeaway(text) {
+    const cleaned = (text || '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 90) return null;
+
+    const sentences = cleaned
+      .split(/(?<=[.!?।])\s+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (!sentences.length) return null;
+
+    const summary = sentences[0].slice(0, 180);
+    const action = sentences.find(s => /(try|start|practice|today|step|begin|keep|do|pause|reflect|ask|write|pray|remember|करें|करे|शुरू|अभ्यास|आज|रुकें|सोचें|जप|प्रार्थना)/i.test(s))
+      || 'Take one small step today: pause, breathe, and apply one line of this wisdom in your current situation.';
+
+    return { summary, action: action.slice(0, 220) };
+  }
+
+  function renderTakeawayCard(container, text) {
+    const takeaway = extractTakeaway(text);
+    if (!takeaway) return;
+
+    const card = document.createElement('div');
+    card.className = 'insight-card';
+    card.innerHTML = `
+      <div class="insight-title">Quick Reflection</div>
+      <div class="insight-line"><strong>Summary:</strong> ${escHtml(takeaway.summary)}</div>
+      <div class="insight-line"><strong>Practical step:</strong> ${escHtml(takeaway.action)}</div>
+    `;
+    container.appendChild(card);
+  }
+
+  function inferSourceThemes(sources) {
+    const blob = (sources || [])
+      .map(s => `${s.title || ''} ${s.excerpt || ''}`)
+      .join(' ')
+      .toLowerCase();
+
+    const map = {
+      karmaYoga: /gita|bhagavad|karma|duty|kartavya|nishkam|karm/,
+      bhaktiYoga: /bhakti|devotion|krishna|rama|narayan|seva|prem/,
+      jnana: /upanishad|atman|brahman|advaita|jnana|self|tat tvam asi/,
+      dhyana: /meditat|dhyan|yoga sutra|mind|manas|samadhi/,
+      equanimity: /samatva|equanim|balance|attachment|detachment|phala|result/,
+      compassion: /daya|karuna|forgive|kindness|ahimsa|relationship|family/
+    };
+
+    return Object.entries(map)
+      .filter(([, rx]) => rx.test(blob))
+      .map(([key]) => key);
+  }
+
+  function buildFollowupSuggestions(text, sources = []) {
+    const raw = (text || '').trim();
+    const lower = raw.toLowerCase();
+    const isDevanagari = /[\u0900-\u097F]/.test(raw);
+    const sourceThemes = inferSourceThemes(sources);
+
+    const themes = {
+      stress: /stress|anx|worry|fear|panic|chinta|tanav|darr|bechain|anxiety/i,
+      work: /work|job|office|career|business|deadline|karma|duty|kartavya|kaam/i,
+      relation: /relationship|family|parent|spouse|marriage|friend|anger|conflict|parivar|risht|krodh/i,
+      grief: /grief|loss|death|sad|pain|lonely|dukha|dukh|mrityu|virah|shok/i,
+      discipline: /discipline|habit|routine|practice|consisten|focus|meditation|japa|sadhana|abhyas|niyam/i,
+      devotion: /bhakti|devotion|surrender|krishna|rama|narayan|prayer|seva|shraddha|ishwar|bhagwan/i
+    };
+
+    const matched = Object.entries(themes)
+      .filter(([, rx]) => rx.test(lower))
+      .map(([name]) => name);
+
+    const add = (arr, value) => {
+      if (value && !arr.includes(value)) arr.push(value);
+    };
+
+    const suggestions = [];
+
+    if (isDevanagari) {
+      if (sourceThemes.includes('karmaYoga')) {
+        add(suggestions, 'Bhagavad Gita ke karma-yoga ko meri current situation me kaise apply karun?');
+      }
+      if (sourceThemes.includes('bhaktiYoga')) {
+        add(suggestions, 'Bhakti ko emotional support ke roop me daily kaise jeeyun?');
+      }
+      if (sourceThemes.includes('jnana')) {
+        add(suggestions, 'Atman aur role-identity ka farq simple example se samjhaayein.');
+      }
+      if (sourceThemes.includes('dhyana')) {
+        add(suggestions, 'Mere liye 5-minute dhyana routine bana dijiye.');
+      }
+      if (sourceThemes.includes('equanimity')) {
+        add(suggestions, 'Result se attachment kam karke kaam par focus kaise rakhu?');
+      }
+      if (sourceThemes.includes('compassion')) {
+        add(suggestions, 'Rishton me karuna aur maryada saath-saath kaise rakhein?');
+      }
+
+      if (matched.includes('stress')) {
+        add(suggestions, 'Jab chinta achanak badh jaaye, 2 minute me kya karun?');
+      }
+      if (matched.includes('work')) {
+        add(suggestions, 'Kaam ke pressure me karma-yoga ko practical kaise rakhu?');
+      }
+      if (matched.includes('relation')) {
+        add(suggestions, 'Rishton me gussa aaye to bolne se pehle kya yaad rakhu?');
+      }
+      if (matched.includes('grief')) {
+        add(suggestions, 'Dukh ke samay man ko sambhalne ka ek chhota daily step batayein.');
+      }
+      if (matched.includes('discipline')) {
+        add(suggestions, 'Agar routine toot jaye to sadhana dobara kaise shuru karun?');
+      }
+      if (matched.includes('devotion')) {
+        add(suggestions, 'Bhakti ko mehsoos karne ke liye subah-shaam ka simple practice batayein.');
+      }
+
+      add(suggestions, 'Is vishay par ek sambandhit shlok ko saral bhasha me samjhaayein.');
+      add(suggestions, 'Aaj ke liye ek practical sankalp suggest kijiye.');
+      add(suggestions, 'Kal tak follow karne ke liye 3 chhote steps de sakte hain?');
+    } else {
+      if (sourceThemes.includes('karmaYoga')) {
+        add(suggestions, 'How can I apply this Gita karma-yoga teaching to my current responsibilities?');
+      }
+      if (sourceThemes.includes('bhaktiYoga')) {
+        add(suggestions, 'How can I practice bhakti daily when my mind feels emotionally heavy?');
+      }
+      if (sourceThemes.includes('jnana')) {
+        add(suggestions, 'Can you explain Atman vs role-identity with a simple real-life example?');
+      }
+      if (sourceThemes.includes('dhyana')) {
+        add(suggestions, 'Can you suggest a practical 5-minute meditation structure for me?');
+      }
+      if (sourceThemes.includes('equanimity')) {
+        add(suggestions, 'How do I stay focused on action and let go of result anxiety?');
+      }
+      if (sourceThemes.includes('compassion')) {
+        add(suggestions, 'How can I balance compassion and boundaries in difficult relationships?');
+      }
+
+      if (matched.includes('stress')) {
+        add(suggestions, 'What can I do in the next 2 minutes when anxiety spikes again?');
+      }
+      if (matched.includes('work')) {
+        add(suggestions, 'How do I practice karma-yoga during work pressure and deadlines?');
+      }
+      if (matched.includes('relation')) {
+        add(suggestions, 'How should I respond calmly when conflict rises in relationships?');
+      }
+      if (matched.includes('grief')) {
+        add(suggestions, 'What is one gentle daily practice for coping with grief?');
+      }
+      if (matched.includes('discipline')) {
+        add(suggestions, 'How do I restart spiritual discipline after missing a few days?');
+      }
+      if (matched.includes('devotion')) {
+        add(suggestions, 'Can you suggest a simple morning-evening bhakti routine?');
+      }
+
+      add(suggestions, 'Can you explain one related verse in simple words?');
+      add(suggestions, 'Give me one practical intention I can keep for today.');
+      add(suggestions, 'Can you give me 3 tiny steps I can follow till tomorrow?');
+    }
+
+    return suggestions.slice(0, 3);
+  }
+
+  function renderFollowupChips(container, text, sources = []) {
+    const suggestions = buildFollowupSuggestions(text, sources);
+    if (!suggestions.length) return;
+
+    const row = document.createElement('div');
+    row.className = 'chip-row';
+
+    for (const suggestion of suggestions) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = suggestion;
+      chip.addEventListener('click', () => {
+        if (isStreaming || !ws || ws.readyState !== WebSocket.OPEN) return;
+        inputEl.value = suggestion;
+        inputEl.dispatchEvent(new Event('input'));
+        sendQuery();
+      });
+      row.appendChild(chip);
+    }
+
+    container.appendChild(row);
+  }
+
+  function enhanceAssistantTurn(wrapper, text, sources = []) {
+    if (!wrapper) return;
+
+    const container = wrapper.querySelector('div:nth-child(2)');
+    if (!container) return;
+
+    container.querySelector('.insight-card')?.remove();
+    container.querySelector('.chip-row')?.remove();
+
+    renderTakeawayCard(container, text);
+    renderFollowupChips(container, text, sources);
+  }
+
   function addAssistantBubble() {
     const wrapper = document.createElement('div');
     wrapper.className = 'message assistant';
+    const time = nowTime();
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
+    bubble.dataset.raw = '';
+    bubble.dataset.visibleLen = '0';
     wrapper.innerHTML = `<div class="avatar">🕉️</div>`;
     wrapper.appendChild(document.createElement('div'));
+    wrapper.lastChild.innerHTML = `<div class="msg-meta"><span class="speaker-name">HareHareAI</span><span>${time}</span></div>`;
     wrapper.lastChild.appendChild(bubble);
     chatEl.appendChild(wrapper);
     chatEl.scrollTop = chatEl.scrollHeight;
     return bubble;
+  }
+
+  function addAssistantMessage(text) {
+    const bubble = addAssistantBubble();
+    bubble.dataset.raw = text;
+    bubble.dataset.visibleLen = String(text.length);
+    bubble.innerHTML = formatAssistantContent(text);
+    enhanceAssistantTurn(bubble.closest('.message.assistant'), text, []);
   }
 
   function renderSources(msgWrapper, sources) {
@@ -346,7 +725,7 @@
     const el = document.createElement('div');
     el.className = 'message assistant';
     el.id = 'typing-indicator';
-    el.innerHTML = `<div class="avatar">🕉️</div><div class="bubble typing"><span></span><span></span><span></span></div>`;
+    el.innerHTML = `<div class="avatar">🕉️</div><div><div class="msg-meta"><span class="speaker-name">HareHareAI</span><span>typing...</span></div><div class="bubble typing"><span></span><span></span><span></span><div class="typing-text">listening deeply</div></div></div>`;
     chatEl.appendChild(el);
     chatEl.scrollTop = chatEl.scrollHeight;
   }
