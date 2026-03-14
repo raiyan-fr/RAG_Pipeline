@@ -1,0 +1,103 @@
+name: Deploy Cloud Run From Release Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to deploy (example: v1.2.3)
+        required: true
+        type: string
+      region:
+        description: Cloud Run region
+        required: false
+        default: asia-south1
+        type: string
+      service_name:
+        description: Cloud Run service name
+        required: false
+        default: harehareaai
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy tagged image to Cloud Run
+    runs-on: ubuntu-latest
+    env:
+      GCP_PROJECT_ID: harahareai
+      IMAGE_NAME: harehareaai
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag exists in git
+        id: git_tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.release_tag }}"
+
+          git fetch --tags --force
+          if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Tag not found: ${TAG}"
+            exit 1
+          fi
+
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate tag has a GitHub Release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = `${{ steps.git_tag.outputs.release_tag }}`;
+            try {
+              const release = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag
+              });
+              core.info(`Found release for tag ${tag}: ${release.data.name || '(no name)'}`);
+            } catch (error) {
+              core.setFailed(`Tag ${tag} is not a GitHub Release tag.`);
+            }
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Deploy image to Cloud Run
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.git_tag.outputs.release_tag }}"
+          IMAGE_URI="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}"
+
+          gcloud run services update "${{ github.event.inputs.service_name }}" \
+            --image "${IMAGE_URI}" \
+            --region "${{ github.event.inputs.region }}" \
+            --project "${GCP_PROJECT_ID}" \
+            --platform managed
+
+      - name: Deployment summary
+        shell: bash
+        run: |
+          TAG="${{ steps.git_tag.outputs.release_tag }}"
+          IMAGE_URI="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}"
+          SERVICE_URL="$(gcloud run services describe "${{ github.event.inputs.service_name }}" --region "${{ github.event.inputs.region }}" --project "${GCP_PROJECT_ID}" --format='value(status.url)')"
+
+          echo "Deployment completed"
+          echo "Service: ${{ github.event.inputs.service_name }}"
+          echo "Region: ${{ github.event.inputs.region }}"
+          echo "Image: ${IMAGE_URI}"
+          echo "URL: ${SERVICE_URL}"

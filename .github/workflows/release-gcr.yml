@@ -1,0 +1,111 @@
+name: Release To GCR
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to create (example: v1.2.3). Leave empty for auto-generated tag."
+        required: false
+        type: string
+      push_latest:
+        description: "Also push the latest image tag"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create Tag, Update Config, Build and Push Image
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    env:
+      GCP_PROJECT_ID: harahareai
+      IMAGE_NAME: harehareaai
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
+          else
+            RELEASE_TAG="v$(date +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+          fi
+
+          if git rev-parse "${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "Tag ${RELEASE_TAG} already exists in repository"
+            exit 1
+          fi
+
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Using release tag: ${RELEASE_TAG}"
+
+      - name: Update Cloud Run image tag in config
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ steps.tag.outputs.release_tag }}"
+          sed -E -i "s|(^[[:space:]]*- image:[[:space:]]*)gcr\.io/harahareai/harehareaai:[^[:space:]]+|\1gcr.io/harahareai/harehareaai:${RELEASE_TAG}|" cloudrun.yaml
+
+      - name: Commit config update
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ steps.tag.outputs.release_tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet -- cloudrun.yaml; then
+            echo "No config changes detected in cloudrun.yaml"
+          else
+            git add cloudrun.yaml
+            git commit -m "release: update cloudrun image tag to ${RELEASE_TAG}"
+            git push origin main
+          fi
+
+      - name: Create and push git tag
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ steps.tag.outputs.release_tag }}"
+          git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
+          git push origin "${RELEASE_TAG}"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: "${{ secrets.GCP_SA_KEY }}"
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for GCR
+        run: gcloud auth configure-docker gcr.io --quiet
+
+      - name: Build and push image
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ steps.tag.outputs.release_tag }}"
+          IMAGE="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}"
+
+          docker build -t "${IMAGE}:${RELEASE_TAG}" .
+          docker push "${IMAGE}:${RELEASE_TAG}"
+
+          if [[ "${{ github.event.inputs.push_latest }}" == "true" ]]; then
+            docker tag "${IMAGE}:${RELEASE_TAG}" "${IMAGE}:latest"
+            docker push "${IMAGE}:latest"
+          fi
+
+      - name: Release summary
+        run: |
+          echo "Release completed"
+          echo "Tag: ${{ steps.tag.outputs.release_tag }}"
+          echo "Image: gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${{ steps.tag.outputs.release_tag }}"

@@ -1,6 +1,6 @@
 # 🕉️ HareHareAI — Multilingual Scripture RAG System
 
-A production-grade Retrieval-Augmented Generation (RAG) system for Q&A over Hindu scriptures in Hindi, Sanskrit, and English. Built with FastAPI, Vertex AI, Firestore Vector Search, and deployed on Cloud Run.
+A production-grade Retrieval-Augmented Generation (RAG) system for Q&A over Hindu scriptures in Hindi, Sanskrit, and English. Built with FastAPI, Vertex AI, Firestore Vector Search, and deployed on GCP.
 
 ## Architecture
 
@@ -9,7 +9,7 @@ A production-grade Retrieval-Augmented Generation (RAG) system for Q&A over Hind
        │  WebSocket  │  HTTP
        ▼             ▼
  ┌─────────────────────────────┐
- │       FastAPI (Cloud Run)   │
+ │      FastAPI (Container)    │
  │  - WebSocket streaming chat │
  │  - Admin ingestion API      │
  │  - Web UI (static)          │
@@ -34,6 +34,16 @@ gemini-2.0-flash
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) authenticated
 - GCP project with billing enabled
 
+## Deployment Guide
+
+All setup and deployment instructions are maintained in [deployment.md](deployment.md), including:
+
+- local setup for GCP deployment
+- GCR image build and push
+- GKE provisioning and app rollout
+- environment variables used by this project
+- secrets/keys required for GitHub Actions and runtime
+
 ## Local Development
 
 ```bash
@@ -50,48 +60,6 @@ cp .env.example .env
 # Run
 uvicorn app.main:app --reload --port 8080
 # Open http://localhost:8080
-```
-
-## GCP Setup
-
-### 1. Enable APIs
-```bash
-gcloud services enable firestore.googleapis.com \
-  aiplatform.googleapis.com \
-  run.googleapis.com \
-  artifactregistry.googleapis.com \
-  cloudbuild.googleapis.com
-```
-
-### 2. Create Service Account
-```bash
-gcloud iam service-accounts create harehareaai-sa \
-  --display-name "HareHareAI Service Account"
-
-for role in roles/datastore.user roles/aiplatform.user; do
-  gcloud projects add-iam-policy-binding PROJECT_ID \
-    --member="serviceAccount:harehareaai-sa@PROJECT_ID.iam.gserviceaccount.com" \
-    --role="$role"
-done
-```
-
-### 3. Create Artifact Registry
-```bash
-gcloud artifacts repositories create harehareaai \
-  --repository-format=docker \
-  --location=asia-south1
-```
-
-### 4. Deploy Firestore Indexes
-```bash
-# Install Firebase CLI: npm install -g firebase-tools
-firebase deploy --only firestore:indexes
-```
-
-### 5. Create Vector Index for Chunks
-```bash
-# Firestore Vector Search index is defined in firestore.indexes.json
-# The embedding field (768-dim) is indexed automatically via Firebase deploy
 ```
 
 ## Creating API Keys
@@ -135,34 +103,6 @@ Server → Client: {"type": "done"}
 # On error:
 Server → Client: {"type": "error", "message": "..."}
 ```
-
-## Cloud Run Deployment
-
-```bash
-# Replace PROJECT_ID in cloudrun.yaml
-sed -i 's/PROJECT_ID/your-actual-project/g' cloudrun.yaml
-
-# Deploy via Cloud Build
-gcloud builds submit --config cloudbuild.yaml \
-  --substitutions=_REGION=asia-south1
-```
-
-## Environment Variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `GOOGLE_CLOUD_PROJECT` | *(required)* | GCP project ID |
-| `GOOGLE_CLOUD_REGION` | `asia-south1` | Vertex AI region |
-| `FIRESTORE_DATABASE` | `(default)` | Firestore database name |
-| `VERTEX_EMBEDDING_MODEL` | `text-multilingual-embedding-002` | Embedding model |
-| `VERTEX_LLM_MODEL` | `gemini-1.5-flash` | LLM model |
-| `API_KEY_HEADER` | `X-API-Key` | Auth header name |
-| `LOG_LEVEL` | `INFO` | Logging level |
-| `MAX_RETRIEVAL_DOCS` | `20` | KNN candidates before rerank |
-| `RERANK_TOP_K` | `5` | Chunks sent to LLM |
-| `CHUNK_SIZE` | `512` | Tokens per chunk |
-| `CHUNK_OVERLAP` | `64` | Overlap tokens between chunks |
-| `MAX_HISTORY_TURNS` | `10` | Conversation turns to retain |
 
 ## Firestore Data Model
 
