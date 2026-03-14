@@ -3,16 +3,16 @@ steps:
     args:
       - build
       - -t
-      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:${SHORT_SHA}
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}:${SHORT_SHA}
       - -t
-      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:latest
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}:latest
       - .
 
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - push
       - --all-tags
-      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
@@ -25,7 +25,8 @@ steps:
 
 substitutions:
   _REGION: asia-south1
-  _REPO: harehareaai
+  _GCR_PROJECT: harahareai
+  _IMAGE_NAME: harehareaai
 
 options:
   logging: CLOUD_LOGGING_ONLY
