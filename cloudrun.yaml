@@ -1,7 +1,7 @@
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: harehareaai
+  name: rag-engine
   annotations:
     run.googleapis.com/ingress: all
 spec:
@@ -17,7 +17,7 @@ spec:
       timeoutSeconds: 3600
       serviceAccountName: harehareaai-sa@PROJECT_ID.iam.gserviceaccount.com
       containers:
-        - image: REGION-docker.pkg.dev/PROJECT_ID/harehareaai/app:latest
+        - image: gcr.io/harahareai/rag-engine:latest
           resources:
             limits:
               cpu: "2"
@@ -27,8 +27,8 @@ spec:
               value: PROJECT_ID
             - name: GOOGLE_CLOUD_REGION
               value: asia-south1
-            - name: FIRESTORE_DATABASE
-              value: "(default)"
+            - name: FIRESTORE_AI_DATABASE
+              value: "harehare-ai"
             - name: VERTEX_EMBEDDING_MODEL
               value: text-multilingual-embedding-002
             - name: VERTEX_LLM_MODEL
