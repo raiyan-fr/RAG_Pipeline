@@ -15,7 +15,7 @@ on:
       service_name:
         description: Cloud Run service name
         required: false
-        default: harehareaai
+        default: rag-engine
         type: string
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GCP_PROJECT_ID: harahareai
-      IMAGE_NAME: harehareaai
+      IMAGE_NAME: rag-engine
 
     steps:
       - name: Checkout repository

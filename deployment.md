@@ -4,8 +4,8 @@ This document is the canonical deployment guide for this repository.
 
 ## Targets
 
-- Registry image: `gcr.io/PROJECT_ID/harehareaai`
-- Cloud Run service: `harehareaai` in `asia-south1`
+- Registry image: `gcr.io/PROJECT_ID/rag-engine`
+- Cloud Run service: `rag-engine` in `asia-south1`
 - GKE cluster: `harehareaai-gke` in `asia-south1-a`
 - GKE namespace: `harehareaai`
 - Runtime GCP service account: `harehareaai-sa@PROJECT_ID.iam.gserviceaccount.com`
@@ -28,10 +28,10 @@ export PROJECT_ID="PROJECT_ID"
 export REGION="asia-south1"
 export ZONE="asia-south1-a"
 
-export IMAGE_NAME="harehareaai"
+export IMAGE_NAME="rag-engine"
 export IMAGE_URI="gcr.io/${PROJECT_ID}/${IMAGE_NAME}"
 
-export SERVICE_NAME="harehareaai"
+export SERVICE_NAME="rag-engine"
 export GSA_NAME="harehareaai-sa"
 
 export CLUSTER_NAME="harehareaai-gke"
@@ -187,22 +187,22 @@ cat <<EOF | kubectl apply -f -
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: harehareaai
+  name: rag-engine
   namespace: harehareaai
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: harehareaai
+      app: rag-engine
   template:
     metadata:
       labels:
-        app: harehareaai
+        app: rag-engine
     spec:
       serviceAccountName: harehareaai-ksa
       containers:
         - name: app
-          image: gcr.io/PROJECT_ID/harehareaai:latest
+          image: gcr.io/PROJECT_ID/rag-engine:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
@@ -254,12 +254,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: harehareaai
+  name: rag-engine
   namespace: harehareaai
 spec:
   type: LoadBalancer
   selector:
-    app: harehareaai
+    app: rag-engine
   ports:
     - name: http
       port: 80
@@ -268,13 +268,13 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: harehareaai
+  name: rag-engine
   namespace: harehareaai
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: harehareaai
+    name: rag-engine
   minReplicas: 2
   maxReplicas: 20
   metrics:
@@ -293,10 +293,10 @@ Verify GKE deployment:
 
 ```bash
 kubectl -n "${NAMESPACE}" get pods
-kubectl -n "${NAMESPACE}" get svc harehareaai
-kubectl -n "${NAMESPACE}" logs deploy/harehareaai --tail=100
+kubectl -n "${NAMESPACE}" get svc rag-engine
+kubectl -n "${NAMESPACE}" logs deploy/rag-engine --tail=100
 
-export GKE_URL="http://$(kubectl -n ${NAMESPACE} get svc harehareaai -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+export GKE_URL="http://$(kubectl -n ${NAMESPACE} get svc rag-engine -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
 curl "${GKE_URL}/health"
 curl "${GKE_URL}/ready"
 ```
@@ -318,7 +318,7 @@ What it does:
 - Creates a git tag
 - Updates `cloudrun.yaml` image tag
 - Commits and pushes config update
-- Builds and pushes image to `gcr.io/harahareai/harehareaai`
+- Builds and pushes image to `gcr.io/harahareai/rag-engine`
 
 Required repository secret:
 
@@ -336,7 +336,7 @@ Cloud Run deploy workflow:
 - Trigger: manual only (`workflow_dispatch`)
 - Required input: `release_tag`
 - Validation: deployment fails if the tag does not exist in git or is not a GitHub Release tag
-- Action: deploys `gcr.io/harahareai/harehareaai:<release_tag>` to Cloud Run service `harehareaai` in `asia-south1` (overridable by input)
+- Action: deploys `gcr.io/harahareai/rag-engine:<release_tag>` to Cloud Run service `rag-engine` in `asia-south1` (overridable by input)
 
 ## 6) Environment Variables Used by This Project
 

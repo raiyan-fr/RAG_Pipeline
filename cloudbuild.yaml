@@ -26,7 +26,7 @@ steps:
 substitutions:
   _REGION: asia-south1
   _GCR_PROJECT: harahareai
-  _IMAGE_NAME: harehareaai
+  _IMAGE_NAME: rag-engine
 
 options:
   logging: CLOUD_LOGGING_ONLY
