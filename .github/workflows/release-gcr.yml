@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to create (example: v1.2.3). Leave empty for auto-generated tag."
+        description: "Release tag to create. Leave empty to use .env APP_VERSION."
         required: false
         type: string
       push_latest:
@@ -35,11 +35,34 @@ jobs:
         id: tag
         shell: bash
         run: |
-          if [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
-            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
-          else
-            RELEASE_TAG="v$(date +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+          set -euo pipefail
+
+          ENV_VERSION="$(grep -E '^APP_VERSION=' .env | tail -n1 | cut -d'=' -f2- | tr -d '[:space:]')"
+          if [[ -z "${ENV_VERSION}" ]]; then
+            echo "APP_VERSION is missing or empty in .env"
+            exit 1
           fi
+
+          INPUT_TAG="${{ github.event.inputs.release_tag }}"
+          if [[ -n "${INPUT_TAG}" ]]; then
+            if [[ "${INPUT_TAG}" == v* ]]; then
+              TARGET_VERSION="${INPUT_TAG#v}"
+            else
+              TARGET_VERSION="${INPUT_TAG}"
+            fi
+          else
+            TARGET_VERSION="${ENV_VERSION}"
+          fi
+
+          if [[ ! "${TARGET_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must be semver-like x.y.z, got: ${TARGET_VERSION}"
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${TARGET_VERSION}"
+          NEXT_PATCH=$((PATCH + 1))
+          NEXT_VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}"
+          RELEASE_TAG="v${TARGET_VERSION}"
 
           if git rev-parse "${RELEASE_TAG}" >/dev/null 2>&1; then
             echo "Tag ${RELEASE_TAG} already exists in repository"
@@ -47,7 +70,20 @@ jobs:
           fi
 
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
           echo "Using release tag: ${RELEASE_TAG}"
+
+      - name: Bump APP_VERSION in .env
+        shell: bash
+        run: |
+          NEXT_VERSION="${{ steps.tag.outputs.next_version }}"
+          if grep -qE '^APP_VERSION=' .env; then
+            sed -E -i "s|^APP_VERSION=.*$|APP_VERSION=${NEXT_VERSION}|" .env
+          else
+            echo "APP_VERSION=${NEXT_VERSION}" >> .env
+          fi
+
+          echo "Bumped APP_VERSION to ${NEXT_VERSION}"
 
       - name: Update Cloud Run image tag in config
         shell: bash
@@ -59,14 +95,15 @@ jobs:
         shell: bash
         run: |
           RELEASE_TAG="${{ steps.tag.outputs.release_tag }}"
+          NEXT_VERSION="${{ steps.tag.outputs.next_version }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if git diff --quiet -- cloudrun.yaml; then
-            echo "No config changes detected in cloudrun.yaml"
+          if git diff --quiet -- cloudrun.yaml .env; then
+            echo "No config changes detected in cloudrun.yaml or .env"
           else
-            git add cloudrun.yaml
-            git commit -m "release: update cloudrun image tag to ${RELEASE_TAG}"
+            git add cloudrun.yaml .env
+            git commit -m "release: set ${RELEASE_TAG} and bump APP_VERSION to ${NEXT_VERSION}"
             git push origin main
           fi
 
@@ -108,4 +145,5 @@ jobs:
         run: |
           echo "Release completed"
           echo "Tag: ${{ steps.tag.outputs.release_tag }}"
+          echo "Next APP_VERSION: ${{ steps.tag.outputs.next_version }}"
           echo "Image: gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${{ steps.tag.outputs.release_tag }}"
