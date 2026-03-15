@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to create (example: v1.2.3). Leave empty for auto-generated tag."
+        description: "Release tag to create. Leave empty to use app/config.py app_version."
         required: false
         type: string
       push_latest:
@@ -35,10 +35,33 @@ jobs:
         id: tag
         shell: bash
         run: |
+          set -euo pipefail
+
           if [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
             RELEASE_TAG="${{ github.event.inputs.release_tag }}"
           else
-            RELEASE_TAG="v$(date +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+            APP_VERSION="$(python - <<'PY'
+import re
+from pathlib import Path
+
+content = Path('app/config.py').read_text(encoding='utf-8')
+match = re.search(r'^\s*app_version\s*:\s*str\s*=\s*["\']([^"\']+)["\']\s*$', content, re.MULTILINE)
+if not match:
+    raise SystemExit('Unable to find app_version in app/config.py')
+print(match.group(1).strip())
+PY
+)"
+
+            if [[ -z "${APP_VERSION}" ]]; then
+              echo "app_version is empty in app/config.py"
+              exit 1
+            fi
+
+            if [[ "${APP_VERSION}" == v* ]]; then
+              RELEASE_TAG="${APP_VERSION}"
+            else
+              RELEASE_TAG="v${APP_VERSION}"
+            fi
           fi
 
           if git rev-parse "${RELEASE_TAG}" >/dev/null 2>&1; then

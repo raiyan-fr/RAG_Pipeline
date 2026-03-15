@@ -324,6 +324,38 @@ Required repository secret:
 
 - `GCP_SA_KEY`: service account JSON key used by GitHub Actions for GCR push/auth
 
+Create GCR authentication for GitHub Actions (one-time setup):
+
+```bash
+export PROJECT_ID="PROJECT_ID"
+export CI_SA_NAME="github-actions-gcr"
+export REPO_OWNER="YOUR_GITHUB_OWNER"
+export REPO_NAME="YOUR_GITHUB_REPO"
+
+gcloud config set project "${PROJECT_ID}"
+
+gcloud iam service-accounts create "${CI_SA_NAME}" \
+  --display-name "GitHub Actions GCR Publisher"
+
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+  --member="serviceAccount:${CI_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --role="roles/storage.admin"
+
+gcloud iam service-accounts keys create ./gcp-github-actions-key.json \
+  --iam-account="${CI_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+
+gh secret set GCP_SA_KEY \
+  --repo "${REPO_OWNER}/${REPO_NAME}" \
+  < ./gcp-github-actions-key.json
+
+rm -f ./gcp-github-actions-key.json
+```
+
+Notes:
+
+- This secret is consumed by `google-github-actions/auth@v2` in GitHub workflows.
+- If using only Artifact Registry (not GCR), replace storage permissions with Artifact Registry roles.
+
 Manual run:
 
 - GitHub -> Actions -> `Release To GCR` -> `Run workflow`
