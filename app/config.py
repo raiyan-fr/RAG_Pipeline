@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     google_cloud_region: str = "asia-south1"
     firestore_ai_database: str = "harehare-ai"
     vertex_embedding_model: str = "text-multilingual-embedding-002"
-    vertex_llm_model: str = "gemini-2.0-flash"
+    vertex_llm_model: str = "gemini-2.5-flash"
     api_key_header: str = "X-API-Key"
     log_level: str = "INFO"
     max_retrieval_docs: int = 20
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 64
     max_history_turns: int = 10
-    app_version: str = "1.0.0"
+    app_version: str = "1.0.2"
 
 
 @lru_cache

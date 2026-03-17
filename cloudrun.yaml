@@ -15,26 +15,40 @@ spec:
     spec:
       containerConcurrency: 80
       timeoutSeconds: 3600
-      serviceAccountName: harehareaai-sa@PROJECT_ID.iam.gserviceaccount.com
+      serviceAccountName: ${SERVICE_ACCOUNT}
       containers:
-        - image: gcr.io/harahareai/rag-engine:v1.0.0
+        - image: ${IMAGE_URI}
           resources:
             limits:
               cpu: "2"
               memory: 2Gi
           env:
             - name: GOOGLE_CLOUD_PROJECT
-              value: PROJECT_ID
+              value: "${GCP_PROJECT_ID}"
             - name: GOOGLE_CLOUD_REGION
-              value: asia-south1
+              value: "${GCP_REGION}"
             - name: FIRESTORE_AI_DATABASE
-              value: "harehare-ai"
+              value: "${FIRESTORE_DB}"
             - name: VERTEX_EMBEDDING_MODEL
-              value: text-multilingual-embedding-002
+              value: "text-multilingual-embedding-002"
             - name: VERTEX_LLM_MODEL
-              value: gemini-1.5-flash
+              value: "gemini-2.5-flash"
+            - name: API_KEY_HEADER
+              value: "X-API-Key"
             - name: LOG_LEVEL
-              value: INFO
+              value: "INFO"
+            - name: MAX_RETRIEVAL_DOCS
+              value: "20"
+            - name: RERANK_TOP_K
+              value: "5"
+            - name: CHUNK_SIZE
+              value: "512"
+            - name: CHUNK_OVERLAP
+              value: "64"
+            - name: MAX_HISTORY_TURNS
+              value: "10"
+            - name: APP_VERSION
+              value: "${APP_VERSION}"
           ports:
             - containerPort: 8080
           startupProbe:

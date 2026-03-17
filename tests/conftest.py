@@ -15,7 +15,7 @@ def mock_settings() -> Settings:
         google_cloud_project="test-project",
         google_cloud_region="us-central1",
         vertex_embedding_model="text-multilingual-embedding-002",
-        vertex_llm_model="gemini-1.5-flash",
+        vertex_llm_model="gemini-2.5-flash",
     )
 
 

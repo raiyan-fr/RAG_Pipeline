@@ -12,6 +12,18 @@ from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Language name mapping — used to build explicit language instructions
+# ─────────────────────────────────────────────────────────────────────────────
+LANGUAGE_NAMES: dict[str, str] = {
+    "en": "English",
+    "hi": "Hindi",
+    "te": "Telugu",
+    "ta": "Tamil",
+    "bn": "Bengali",
+    "mr": "Marathi",
+}
+
 _SYSTEM_PROMPT = """You are a compassionate spiritual companion and teacher rooted in Hindu wisdom.
 Speak like a real, caring person in conversation, not like a citation engine.
 
@@ -21,7 +33,7 @@ Your task:
 - Use scripture context as support for meaning, not as a dump of references.
 
 Guidelines:
-- Respond in the same language as the user (Hindi, Sanskrit, or English).
+- You MUST respond in the language explicitly specified in the query instructions below. This overrides whatever language the user typed in.
 - Keep a warm, humble, and respectful tone; never sound robotic.
 - Greeting policy: greet only once at the very start of a new chat session; do not greet in every answer.
 - If the user only sends a greeting (e.g., "नमस्ते", "Hello"), reply briefly and naturally, without assumptions.
@@ -98,6 +110,7 @@ class LLMService:
         query: str,
         context_chunks: list[DocumentChunk],
         history: list[dict],
+        language: str = "en",      # ← NEW PARAMETER
     ) -> AsyncGenerator[str, None]:
         """
         Stream response tokens from Gemini, grounded in retrieved scripture chunks.
@@ -109,6 +122,15 @@ class LLMService:
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
         is_greeting_only = self._is_simple_greeting(query)
+
+        # ── Resolve language name for explicit instruction ────────────────────
+        lang_name = LANGUAGE_NAMES.get(language, "English")
+        lang_instruction = (
+            f"- You MUST respond ENTIRELY in {lang_name}. "
+            f"This is non-negotiable regardless of what language the user typed in. "
+            f"Every single word of your response must be in {lang_name}."
+        )
+
         greeting_rule = (
             "- This is the first assistant response in this chat: you may include one short greeting at the beginning."
             if is_first_turn
@@ -119,6 +141,7 @@ class LLMService:
             augmented_query = (
                 "RESPONSE MODE: GREETING_ONLY\n"
                 "RESPONSE STYLE:\n"
+                f"{lang_instruction}\n"
                 "- Reply briefly in 1-2 sentences.\n"
                 "- Keep total response under 200 words.\n"
                 f"{greeting_rule}\n"
@@ -132,6 +155,7 @@ class LLMService:
                 "INTERNAL RETRIEVED SOURCES (FOR ASSISTANT ONLY; USER DID NOT PROVIDE THESE):\n"
                 f"{context_text}\n\n"
                 "RESPONSE STYLE:\n"
+                f"{lang_instruction}\n"
                 "- Sound like a real spiritual mentor in a live conversation.\n"
                 "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
                 "- Keep the response concise and under 200 words.\n"
@@ -190,4 +214,5 @@ class LLMService:
                 tokens_yielded=token_count,
                 latency_ms=round(latency_ms, 2),
                 model=self._model_name,
+                language=language,
             )
