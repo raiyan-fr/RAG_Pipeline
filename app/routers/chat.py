@@ -82,6 +82,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 data = json.loads(raw)
                 query = data.get("query", "").strip()
                 session_id = data.get("session_id", "").strip()
+                language = data.get("language", "en").strip()
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -101,7 +102,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
                 # Stream LLM response
                 full_response = []
-                async for token in llm_svc.generate_stream(query, chunks, history):
+                async for token in llm_svc.generate_stream(query, chunks, history, language):
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
                     )
@@ -133,7 +134,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     "ws_response_complete",
                     session_id=session_id,
                     sources=len(sources),
-                    response_len=len(clean_answer),
+                    response_len=len(answer),
                 )
 
             except json.JSONDecodeError:
