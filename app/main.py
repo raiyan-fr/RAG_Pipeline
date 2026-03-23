@@ -10,9 +10,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.dependencies import init_vertex_ai
+from app.dependencies import init_language_config, init_vertex_ai
 from app.middleware.auth import APIKeyMiddleware
-from app.routers import chat, health, ingestion
+from app.routers import chat, health, ingestion, languages      # ← NEW ROUTER
 from app.utils.logging import get_logger, setup_logging
 
 
@@ -22,13 +22,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = get_settings()
     setup_logging(settings.log_level)
     logger = get_logger(__name__)
+    logger.info(
+        "startup_begin",
+        version=settings.app_version,
+        project=settings.google_cloud_project,
+    )
 
-    logger.info("startup_begin", version=settings.app_version, project=settings.google_cloud_project)
     init_vertex_ai()
     logger.info("vertex_ai_initialized")
 
-    yield
+    # Load language configuration from Firestore (shared with UI)
+    await init_language_config()
+    logger.info("language_config_initialized")
 
+    yield
     logger.info("shutdown")
 
 
@@ -57,6 +64,7 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(chat.router)
 app.include_router(ingestion.router)
+app.include_router(languages.router)                             # ← NEW
 
 # ── Static UI ─────────────────────────────────────────────────────────────────
 app.mount("/static", StaticFiles(directory="static"), name="static")

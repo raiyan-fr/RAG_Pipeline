@@ -10,10 +10,12 @@ from app.config import get_settings
 from app.services.chat_history import ChatHistoryService
 from app.services.embedding import EmbeddingService
 from app.services.ingestion import IngestionService
+from app.services.language_config import LanguageConfigService
 from app.services.llm import LLMService
 from app.services.retrieval import RetrievalService
 
 _firestore_client: AsyncClient | None = None
+_language_config_service: LanguageConfigService | None = None
 
 
 def get_firestore_client() -> AsyncClient:
@@ -27,6 +29,28 @@ def get_firestore_client() -> AsyncClient:
         )
     return _firestore_client
 
+
+# ── Language config (NOT lru_cached — needs async init) ───────────────────────
+
+def get_language_config_service() -> LanguageConfigService:
+    """Return the language config singleton.
+
+    NOTE: You must call `await init_language_config()` once at startup
+    (inside the FastAPI lifespan) before this is usable.
+    """
+    global _language_config_service
+    if _language_config_service is None:
+        _language_config_service = LanguageConfigService(get_firestore_client())
+    return _language_config_service
+
+
+async def init_language_config() -> None:
+    """Load language config from Firestore. Call once during app startup."""
+    svc = get_language_config_service()
+    await svc.load()
+
+
+# ── Other services (unchanged pattern) ────────────────────────────────────────
 
 @lru_cache
 def get_embedding_service() -> EmbeddingService:
@@ -46,7 +70,10 @@ def get_retrieval_service() -> RetrievalService:
 
 @lru_cache
 def get_llm_service() -> LLMService:
-    return LLMService(get_settings().vertex_llm_model)
+    return LLMService(
+        model_name=get_settings().vertex_llm_model,
+        language_config=get_language_config_service(),   # ← INJECTED
+    )
 
 
 @lru_cache

@@ -32,7 +32,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
     Protocol:
       1. Client sends: {"type": "auth", "api_key": "..."}
-      2. Client sends: {"query": "...", "session_id": "...", "language": "en"}
+      2. Client sends: {"query": "...", "session_id": "..."}
       3. Server streams: {"type": "token", "content": "..."}  (many)
       4. Server sends:   {"type": "sources", "sources": [...]}
       5. Server sends:   {"type": "done"}
@@ -82,7 +82,6 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 data = json.loads(raw)
                 query = data.get("query", "").strip()
                 session_id = data.get("session_id", "").strip()
-                language = data.get("language", "en").strip()   # ← READ LANGUAGE
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -92,12 +91,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                     continue
 
-                logger.info(
-                    "ws_query_received",
-                    session_id=session_id,
-                    query_len=len(query),
-                    language=language,
-                )
+                logger.info("ws_query_received", session_id=session_id, query_len=len(query))
 
                 # Retrieve relevant chunks
                 chunks = await retrieval_svc.retrieve(query)
@@ -105,11 +99,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # Load conversation history
                 history = await history_svc.get_history(session_id)
 
-                # Stream LLM response — pass language so prompt uses it
+                # Stream LLM response
                 full_response = []
-                async for token in llm_svc.generate_stream(
-                    query, chunks, history, language    # ← PASS LANGUAGE
-                ):
+                async for token in llm_svc.generate_stream(query, chunks, history):
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
                     )
@@ -141,8 +133,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     "ws_response_complete",
                     session_id=session_id,
                     sources=len(sources),
-                    response_len=len(answer),
-                    language=language,
+                    response_len=len(clean_answer),
                 )
 
             except json.JSONDecodeError:

@@ -8,21 +8,15 @@ from typing import AsyncGenerator
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.models.document import DocumentChunk
+from app.services.language_config import LanguageConfigService
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Language name mapping — used to build explicit language instructions
+# NOTE: LANGUAGE_NAMES dict has been REMOVED.
+# Language names are now resolved via LanguageConfigService (Firestore-backed).
 # ─────────────────────────────────────────────────────────────────────────────
-LANGUAGE_NAMES: dict[str, str] = {
-    "en": "English",
-    "hi": "Hindi",
-    "te": "Telugu",
-    "ta": "Tamil",
-    "bn": "Bengali",
-    "mr": "Marathi",
-}
 
 _SYSTEM_PROMPT = """You are a compassionate spiritual companion and teacher rooted in Hindu wisdom.
 Speak like a real, caring person in conversation, not like a citation engine.
@@ -51,9 +45,13 @@ Guidelines:
 
 
 class LLMService:
-    """Streams responses from Gemini 1.5 Flash for RAG-grounded spiritual Q&A."""
+    """Streams responses from Gemini for RAG-grounded spiritual Q&A."""
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        language_config: LanguageConfigService,      # ← NEW DEPENDENCY
+    ) -> None:
         from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
 
         self._model = GenerativeModel(
@@ -61,7 +59,10 @@ class LLMService:
             system_instruction=_SYSTEM_PROMPT,
         )
         self._model_name = model_name
+        self._lang_config = language_config           # ← STORE IT
         logger.info("llm_service_initialized", model=model_name)
+
+    # ── helpers (unchanged) ───────────────────────────────────────────────
 
     def _build_context(self, chunks: list[DocumentChunk]) -> str:
         parts: list[str] = ["CONTEXT FROM SCRIPTURES:\n"]
@@ -78,7 +79,6 @@ class LLMService:
         return "\n".join(parts)
 
     def _build_history(self, history: list[dict]) -> list[dict]:
-        """Convert stored history to Gemini Content format."""
         contents = []
         for msg in history:
             role = "user" if msg.get("role") == "user" else "model"
@@ -86,36 +86,22 @@ class LLMService:
         return contents
 
     def _is_simple_greeting(self, query: str) -> bool:
-        """Detect short greeting-only messages to avoid over-elaborate answers."""
         normalized = re.sub(r"[\s!.,?।-]+", "", query.lower())
         return normalized in {
-            "hi",
-            "hello",
-            "hey",
-            "namaste",
-            "namaskar",
-            "नमस्ते",
-            "नमस्कार",
-            "harekrishna",
-            "हरेकृष्ण",
-            "haribol",
-            "जयश्रीराम",
-            "जयश्रीकृष्ण",
-            "pranam",
-            "प्रणाम",
+            "hi", "hello", "hey", "namaste", "namaskar",
+            "नमस्ते", "नमस्कार", "harekrishna", "हरेकृष्ण",
+            "haribol", "जयश्रीराम", "जयश्रीकृष्ण", "pranam", "प्रणाम",
         }
+
+    # ── streaming ─────────────────────────────────────────────────────────
 
     async def generate_stream(
         self,
         query: str,
         context_chunks: list[DocumentChunk],
         history: list[dict],
-        language: str = "en",      # ← NEW PARAMETER
+        language: str = "en",
     ) -> AsyncGenerator[str, None]:
-        """
-        Stream response tokens from Gemini, grounded in retrieved scripture chunks.
-        Yields token strings one at a time.
-        """
         import asyncio
 
         max_words = 200
@@ -123,8 +109,8 @@ class LLMService:
         is_first_turn = len(history) == 0
         is_greeting_only = self._is_simple_greeting(query)
 
-        # ── Resolve language name for explicit instruction ────────────────────
-        lang_name = LANGUAGE_NAMES.get(language, "English")
+        # ── Resolve language name from shared config (NOT a hardcoded dict) ──
+        lang_name = self._lang_config.get_language_name(language)
         lang_instruction = (
             f"- You MUST respond ENTIRELY in {lang_name}. "
             f"This is non-negotiable regardless of what language the user typed in. "
