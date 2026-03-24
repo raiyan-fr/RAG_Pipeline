@@ -11,7 +11,11 @@ from app.models.document import DocumentChunk
 
 
 def _make_app():
+    async def _noop():
+        pass
+
     with patch("app.dependencies.init_vertex_ai"), \
+         patch("app.dependencies.init_language_config", side_effect=_noop), \
          patch("app.dependencies.AsyncClient"), \
          patch("app.services.embedding.EmbeddingService.__init__", return_value=None), \
          patch("app.services.llm.LLMService.__init__", return_value=None):
