@@ -5,7 +5,6 @@ import re
 import time
 from typing import AsyncGenerator
 
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.models.document import DocumentChunk
 from app.services.language_config import LanguageConfigService

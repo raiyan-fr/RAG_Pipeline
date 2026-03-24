@@ -2,13 +2,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.config import get_settings
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -33,7 +31,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
     """Validate X-API-Key header against Firestore api_keys collection."""
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        path = request.url.path
+        # path = request.url.path
 
         # Skip exempt paths
         # if any(path.startswith(p) for p in _EXEMPT_PREFIXES):

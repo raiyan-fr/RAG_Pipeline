@@ -22,7 +22,7 @@ def main() -> None:
 
     os.environ.setdefault("GOOGLE_CLOUD_PROJECT", args.project)
 
-    from google.cloud import firestore 
+    from google.cloud import firestore
 
     db = firestore.Client(project=args.project, database=args.database)
 

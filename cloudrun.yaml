@@ -28,11 +28,11 @@ spec:
             - name: GOOGLE_CLOUD_REGION
               value: "${GCP_REGION}"
             - name: FIRESTORE_AI_DATABASE
-              value: "${FIRESTORE_DB}"
+              value: "${FIRESTORE_AI_DATABASE}"
             - name: VERTEX_EMBEDDING_MODEL
-              value: "text-multilingual-embedding-002"
+              value: "${VERTEX_EMBEDDING_MODEL}"
             - name: VERTEX_LLM_MODEL
-              value: "gemini-2.5-flash"
+              value: "${VERTEX_LLM_MODEL}"
             - name: API_KEY_HEADER
               value: "X-API-Key"
             - name: LOG_LEVEL

@@ -24,7 +24,7 @@ def normalize_text(text: str) -> str:
 def detect_language(text: str) -> str:
     """Detect language code (ISO 639-1). Returns 'unknown' on failure."""
     try:
-        from langdetect import detect, LangDetectException  # lazy import
+        from langdetect import detect  # lazy import
         sample = text[:500]
         return detect(sample)
     except Exception:

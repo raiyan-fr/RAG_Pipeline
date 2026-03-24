@@ -5,7 +5,6 @@ import json
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, File, Form
-from fastapi.responses import JSONResponse
 
 from app.dependencies import get_firestore_client, get_ingestion_service
 from app.models.schemas import DocumentDetail, DocumentListItem, IngestResponse, IngestTextRequest

@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any
 
 from google.cloud.firestore_v1 import AsyncClient
-from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.utils.logging import get_logger
 

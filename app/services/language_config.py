@@ -5,7 +5,6 @@ and client UI all consume the same data.
 """
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from google.cloud.firestore_v1 import AsyncClient
@@ -74,6 +73,6 @@ class LanguageConfigService:
     def list_active(self) -> list[dict[str, Any]]:
         """Return all active languages sorted by display_order (for API responses)."""
         return sorted(
-            [l for l in self._languages.values() if l.get("active", True)],
-            key=lambda l: l.get("display_order", 99),
+            [lang for lang in self._languages.values() if lang.get("active", True)],
+            key=lambda lang: lang.get("display_order", 99),
         )
