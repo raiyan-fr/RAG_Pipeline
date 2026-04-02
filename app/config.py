@@ -11,7 +11,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    google_cloud_project: str = ""
+    google_cloud_project: str = "harehare-d441a"
     google_cloud_region: str = "asia-south1"
     firestore_ai_database: str = "harehare-ai"
     vertex_embedding_model: str = "text-multilingual-embedding-002"
