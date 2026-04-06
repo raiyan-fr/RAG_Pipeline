@@ -1,4 +1,13 @@
-"""WebSocket chat endpoint with streaming RAG responses."""
+"""WebSocket chat endpoint with streaming RAG responses.
+
+CHANGES FROM ORIGINAL:
+  1. Log uid with every query (audit trail)
+  2. Log language with every query
+  3. uid logged in response_complete and error events
+  NOTE: Subscription validation is NOT done here.
+  The FastAPI server's chat_service.send_message() calls
+  check_and_deduct_token() BEFORE calling this RAG engine.
+"""
 from __future__ import annotations
 
 import json
@@ -32,7 +41,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
     Protocol:
       1. Client sends: {"type": "auth", "api_key": "..."}
-      2. Client sends: {"query": "...", "session_id": "..."}
+      2. Client sends: {"query": "...", "session_id": "...", "language": "...", "uid": "..."}
       3. Server streams: {"type": "token", "content": "..."}  (many)
       4. Server sends:   {"type": "sources", "sources": [...]}
       5. Server sends:   {"type": "done"}
@@ -41,7 +50,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
     await websocket.accept()
     logger.info("ws_connected", client=str(websocket.client))
 
-    # ── Step 1: Auth ──────────────────────────────────────────────────────────
+    # ── Step 1: Auth ──────────────────────────────────────────────────────
     try:
         raw = await websocket.receive_text()
         auth_msg = json.loads(raw)
@@ -71,7 +80,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service()
 
-    # ── Step 2+: Query loop ───────────────────────────────────────────────────
+    # ── Step 2+: Query loop ───────────────────────────────────────────────
     try:
         while True:
             raw = await websocket.receive_text()
@@ -83,6 +92,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 query = data.get("query", "").strip()
                 session_id = data.get("session_id", "").strip()
                 language = data.get("language", "en").strip()
+                uid = data.get("uid", "").strip()
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -92,7 +102,13 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                     continue
 
-                logger.info("ws_query_received", session_id=session_id, query_len=len(query))
+                logger.info(
+                    "ws_query_received",
+                    session_id=session_id,
+                    query_len=len(query),
+                    uid=uid or "anonymous",
+                    language=language,
+                )
 
                 # Retrieve relevant chunks
                 chunks = await retrieval_svc.retrieve(query)
@@ -133,6 +149,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 logger.info(
                     "ws_response_complete",
                     session_id=session_id,
+                    uid=uid or "anonymous",
                     sources=len(sources),
                     response_len=len(answer),
                 )
@@ -142,7 +159,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     WSErrorMessage(message="Invalid JSON").model_dump_json()
                 )
             except Exception as exc:
-                logger.error("ws_query_error", error=str(exc))
+                logger.error(
+                    "ws_query_error",
+                    error=str(exc),
+                    uid=uid if "uid" in dir() else "unknown",
+                )
                 await websocket.send_text(
                     WSErrorMessage(message="An error occurred. Please try again.").model_dump_json()
                 )
