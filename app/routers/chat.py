@@ -130,7 +130,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         chunk_id=c.chunk_id,
                         title=c.metadata.get("title", "Scripture"),
                         language=c.language,
-                        excerpt=c.text[:200],
+                        excerpt=c.text[:300],
                     )
                     for c in chunks
                 ]

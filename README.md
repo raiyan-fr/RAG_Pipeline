@@ -115,7 +115,7 @@ Server → Client: {"type": "error", "message": "..."}
 
 ## Troubleshooting
 
-**Cold start WebSocket drops**: Ensure `minScale: 2` in cloudrun.yaml and `sessionAffinity: true`.
+**Cold start WebSocket drops**: In prod, consider `minScale >= 1` (e.g. 2) + `sessionAffinity: true`. For dev/cost-saving, keep `minScale: 0` (scale-to-zero).
 
 **Embedding errors**: Verify `GOOGLE_CLOUD_PROJECT` is set and the service account has `roles/aiplatform.user`.
 
