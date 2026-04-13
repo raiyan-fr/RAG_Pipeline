@@ -126,3 +126,22 @@ Server → Client: {"type": "error", "message": "..."}
 **Auth failures (401)**: Regenerate key with `create_api_key.py`; ensure Firestore has the `api_keys` collection.
 
 **Devanagari garbled**: All text is NFC-normalized on ingest; ensure source files are UTF-8 encoded.
+
+**"Missing vector index configuration" (Firestore Vector Search)**: Your Firestore database is missing the vector index for `chunks.embedding`.
+
+Create it via `gcloud` (note the non-default database name `harehare-ai`):
+
+```bash
+gcloud firestore indexes composite create \
+  --project=harehare-d441a \
+  --database=harehare-ai \
+  --collection-group=chunks \
+  --query-scope=collection \
+  --field-config=field-path=embedding,vector-config={dimension=768,flat}
+```
+
+Alternatively, deploy indexes from this repo (from the `rag-engine/` folder):
+
+```bash
+firebase deploy --only firestore:indexes --project harehare-d441a
+```

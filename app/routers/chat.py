@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import uuid
+import os
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -32,6 +33,17 @@ from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
 logger = get_logger(__name__)
+
+
+def _is_dev_env() -> bool:
+    env = (os.getenv("ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+    if env in {"dev", "development", "local"}:
+        return True
+    if (os.getenv("DEBUG") or "").strip() == "1":
+        return True
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return True
+    return False
 
 
 @router.websocket("/ws/chat")
@@ -111,7 +123,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 )
 
                 # Retrieve relevant chunks
-                chunks = await retrieval_svc.retrieve(query)
+                try:
+                    chunks = await retrieval_svc.retrieve(query)
+                except Exception as exc:
+                    # Most commonly: Firestore vector index missing / misconfigured.
+                    # We still want the chat to work, so we fall back to LLM-only.
+                    logger.error(
+                        "retrieval_failed_fallback",
+                        error=str(exc),
+                        session_id=session_id,
+                        uid=uid or "anonymous",
+                        language=language,
+                    )
+                    chunks = []
 
                 # Load conversation history
                 history = await history_svc.get_history(session_id)
@@ -165,7 +189,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     uid=uid if "uid" in dir() else "unknown",
                 )
                 await websocket.send_text(
-                    WSErrorMessage(message="An error occurred. Please try again.").model_dump_json()
+                    WSErrorMessage(
+                        message=str(exc) if _is_dev_env() else "An error occurred. Please try again."
+                    ).model_dump_json()
                 )
 
     except WebSocketDisconnect:
