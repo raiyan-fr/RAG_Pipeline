@@ -302,6 +302,7 @@
   let currentSources = [];
   let isStreaming = false;
   let hasWelcomed = false;
+  let authFailed = false;
   const revealTimers = new WeakMap();
 
   const chatEl = document.getElementById('chat-container');
@@ -310,11 +311,20 @@
   const statusDot = document.getElementById('status-dot');
 
   function startChat() {
-    const key = document.getElementById('api-key-input').value.trim();
-    if (!key) return;
+    const raw = document.getElementById('api-key-input').value.trim();
+    const key = raw || 'public';
     sessionStorage.setItem('harehareaai_key', key);
     document.getElementById('setup-panel').style.display = 'none';
+    authFailed = false;
     connect(key);
+  }
+
+  function showSetupPanel(prefillKey = '') {
+    const panel = document.getElementById('setup-panel');
+    const input = document.getElementById('api-key-input');
+    if (input && prefillKey) input.value = prefillKey;
+    if (panel) panel.style.display = 'flex';
+    setInputEnabled(false);
   }
 
   function connect(apiKey) {
@@ -351,6 +361,13 @@
       } else if (msg.type === 'error') {
         removeTyping();
         addSystemMessage('⚠️ ' + msg.message, 'error');
+        // If auth failed (prod), stop reconnect loop and show setup.
+        if ((msg.message || '').toLowerCase().includes('api key')) {
+          authFailed = true;
+          try { ws.close(); } catch {}
+          showSetupPanel('');
+          return;
+        }
         isStreaming = false;
         setInputEnabled(true);
       }
@@ -365,6 +382,7 @@
       statusDot.className = 'status-dot';
       setInputEnabled(false);
       setTimeout(() => {
+        if (authFailed) return;
         const key = sessionStorage.getItem('harehareaai_key');
         if (key) connect(key);
       }, 3000);
@@ -380,6 +398,16 @@
       }
     }, 500);
   }
+
+  // Auto-connect in local/dev setups with a harmless default key.
+  // If production enforcement is enabled, the server will reject and we'll show the setup panel.
+  (function autoStart() {
+    const stored = sessionStorage.getItem('harehareaai_key');
+    const key = (stored && stored.trim()) ? stored.trim() : 'public';
+    sessionStorage.setItem('harehareaai_key', key);
+    document.getElementById('setup-panel').style.display = 'none';
+    connect(key);
+  })();
 
   function sendQuery() {
     const q = inputEl.value.trim();

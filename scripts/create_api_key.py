@@ -12,12 +12,29 @@ import secrets
 from datetime import datetime
 
 
+def _load_env() -> None:
+    try:
+        from pathlib import Path
+
+        from dotenv import load_dotenv
+
+        project_root = Path(__file__).resolve().parents[1]
+        load_dotenv(project_root / ".env", override=False)
+    except Exception:
+        return
+
+
 def main() -> None:
+    _load_env()
     parser = argparse.ArgumentParser(description="Create a HareHareAI API key")
     parser.add_argument("--project", required=True, help="GCP project ID")
     parser.add_argument("--name", required=True, help="Descriptive name for this key")
     parser.add_argument("--region", default="asia-south1", help="GCP region")
-    parser.add_argument("--database", default="(default)", help="Firestore database")
+    parser.add_argument(
+        "--database",
+        default=os.getenv("FIRESTORE_AI_DATABASE") or "harehare-ai",
+        help="Firestore database (must match FIRESTORE_AI_DATABASE used by the app)",
+    )
     args = parser.parse_args()
 
     os.environ.setdefault("GOOGLE_CLOUD_PROJECT", args.project)

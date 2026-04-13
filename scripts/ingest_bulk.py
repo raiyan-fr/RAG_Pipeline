@@ -18,6 +18,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+except Exception:
+    pass
+
 
 async def ingest_all(project: str, data_dir: Path, region: str, database: str) -> None:
     os.environ["GOOGLE_CLOUD_PROJECT"] = project
@@ -72,7 +79,11 @@ def main() -> None:
     parser.add_argument("--project", required=True)
     parser.add_argument("--dir", required=True, type=Path)
     parser.add_argument("--region", default="asia-south1")
-    parser.add_argument("--database", default="(default)")
+    parser.add_argument(
+        "--database",
+        default=os.getenv("FIRESTORE_AI_DATABASE") or "harehare-ai",
+        help="Firestore database (must match FIRESTORE_AI_DATABASE used by the app)",
+    )
     args = parser.parse_args()
 
     if not args.dir.is_dir():

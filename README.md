@@ -13,7 +13,7 @@ A production-grade Retrieval-Augmented Generation (RAG) system for Q&A over Hind
  │  - WebSocket streaming chat │
  │  - Admin ingestion API      │
  │  - Web UI (static)          │
- │  - API key middleware        │
+ │  - API key middleware (optional) │
  └──────────┬──────────────────┘
             │
      ┌──────┴───────┐
@@ -68,6 +68,10 @@ uvicorn app.main:app --reload --port 8080
 python scripts/create_api_key.py --project YOUR_PROJECT_ID --name "my-app"
 # Prints the plaintext key once — store it securely
 ```
+
+Notes:
+- The API key is stored in the Firestore database configured by `FIRESTORE_AI_DATABASE`.
+- To actually enforce keys in the API/middleware, set `ENFORCE_API_KEYS=1`.
 
 ## Ingesting Scriptures
 

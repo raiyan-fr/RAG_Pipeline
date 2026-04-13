@@ -35,6 +35,8 @@ spec:
               value: "${VERTEX_LLM_MODEL}"
             - name: API_KEY_HEADER
               value: "X-API-Key"
+            - name: ENFORCE_API_KEYS
+              value: "1"
             - name: LOG_LEVEL
               value: "INFO"
             - name: MAX_RETRIEVAL_DOCS
