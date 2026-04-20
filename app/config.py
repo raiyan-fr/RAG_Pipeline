@@ -1,7 +1,10 @@
 """Application configuration via Pydantic BaseSettings."""
 from functools import lru_cache
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_APP_VERSION = "1.0.2"
 
 
 class Settings(BaseSettings):
@@ -28,7 +31,25 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 64
     max_history_turns: int = 10
-    app_version: str = "1.0.2"
+    app_version: str = Field(
+        default=DEFAULT_APP_VERSION,
+        validation_alias=AliasChoices("APP_VERSION"),
+    )
+
+    @field_validator("app_version", mode="before")
+    @classmethod
+    def _coerce_blank_app_version(cls, value: object) -> str:
+        """Coerce missing/blank APP_VERSION to a safe default.
+
+        Cloud Run env vars can be set to an empty string if a shell variable was
+        unset during deploy (e.g., APP_VERSION=${VERSION} when VERSION="").
+        FastAPI asserts version is truthy, so we must never return "".
+        """
+        if value is None:
+            return DEFAULT_APP_VERSION
+        if isinstance(value, str) and not value.strip():
+            return DEFAULT_APP_VERSION
+        return str(value)
 
 
 @lru_cache
