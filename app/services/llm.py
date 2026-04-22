@@ -1,10 +1,21 @@
-"""Gemini streaming LLM service for spiritual Q&A."""
+"""Gemini streaming LLM service — reads active prompt profile from Firestore.
+
+This is the final version. Replaces the old llm.py + llm_patched.py combo.
+
+On every user query:
+  1. Call config_profile_service.resolve_active_profile()
+     Priority: active festival > active subscription matching tier > active base (default)
+  2. Use the returned system_prompt + templates to build the Gemini call
+  3. If Firestore is unreachable or empty, fall back to hardcoded prompts (below)
+
+Cached: Gemini model instance is only recreated when the resolved system_prompt
+changes string-for-string. No overhead when nothing changed.
+"""
 from __future__ import annotations
 
 import re
 import time
 from typing import AsyncGenerator
-
 
 from app.models.document import DocumentChunk
 from app.services.language_config import LanguageConfigService
@@ -13,11 +24,11 @@ from app.utils.logging import get_logger
 logger = get_logger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# NOTE: LANGUAGE_NAMES dict has been REMOVED.
-# Language names are now resolved via LanguageConfigService (Firestore-backed).
+# FALLBACKS — used when config_profiles is empty or Firestore is down.
+# These match your current production prompts exactly.
 # ─────────────────────────────────────────────────────────────────────────────
 
-_SYSTEM_PROMPT = """You are a compassionate spiritual companion and teacher rooted in Hindu wisdom.
+_FALLBACK_SYSTEM_PROMPT = """You are a compassionate spiritual companion and teacher rooted in Hindu wisdom.
 Speak like a real, caring person in conversation, not like a citation engine.
 
 Your task:
@@ -42,6 +53,63 @@ Guidelines:
 - Do not invent chapter/verse numbers or claims not present in context.
 """
 
+_FALLBACK_AUGMENTED_TEMPLATE = (
+    "INTERNAL RETRIEVED SOURCES (FOR ASSISTANT ONLY; USER DID NOT PROVIDE THESE):\n"
+    "{context_text}\n\n"
+    "RESPONSE STYLE:\n"
+    "{lang_instruction}\n"
+    "- Sound like a real spiritual mentor in a live conversation.\n"
+    "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
+    "- Keep the response concise and under 200 words.\n"
+    "- Then explain the teaching clearly with practical daily-life guidance.\n"
+    "- Keep references concise; do not overload the answer with verse listings.\n"
+    "- Do not mention retrieval mechanics or numbered context blocks.\n"
+    "- Do not claim the user gave the references.\n"
+    "{greeting_rule}\n"
+    "- End with one small reflective question or one actionable next step when appropriate.\n\n"
+    "QUESTION: {query}"
+)
+
+_FALLBACK_GREETING_TEMPLATE = (
+    "RESPONSE MODE: GREETING_ONLY\n"
+    "RESPONSE STYLE:\n"
+    "{lang_instruction}\n"
+    "- Reply briefly in 1-2 sentences.\n"
+    "- Keep total response under 200 words.\n"
+    "{greeting_rule}\n"
+    "- Do not assume user problems, emotions, or life situations.\n"
+    "- Do not quote scripture unless the user asks a real question.\n"
+    "- Simply welcome the user and invite their question.\n\n"
+    "USER MESSAGE: {query}"
+)
+
+
+async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
+    """Fetch currently-active profile. Silent fallback on any failure."""
+    try:
+        from app.dependencies import get_firestore_client  # noqa: PLC0415
+        from app.services import config_profile_service    # noqa: PLC0415
+
+        db = get_firestore_client()
+        prof = await config_profile_service.resolve_active_profile(db, user_tier=user_tier)
+        if not prof:
+            raise LookupError("no active profile in config_profiles")
+
+        return {
+            "id": prof.get("id", "unknown"),
+            "system_prompt": prof.get("system_prompt") or _FALLBACK_SYSTEM_PROMPT,
+            "augmented_query_template": prof.get("augmented_query_template") or _FALLBACK_AUGMENTED_TEMPLATE,
+            "greeting_template": prof.get("greeting_template") or _FALLBACK_GREETING_TEMPLATE,
+        }
+    except Exception as exc:
+        logger.warning("profile_load_failed_using_fallback", error=str(exc))
+        return {
+            "id": "fallback",
+            "system_prompt": _FALLBACK_SYSTEM_PROMPT,
+            "augmented_query_template": _FALLBACK_AUGMENTED_TEMPLATE,
+            "greeting_template": _FALLBACK_GREETING_TEMPLATE,
+        }
+
 
 class LLMService:
     """Streams responses from Gemini for RAG-grounded spiritual Q&A."""
@@ -49,19 +117,20 @@ class LLMService:
     def __init__(
         self,
         model_name: str,
-        language_config: LanguageConfigService,      # ← NEW DEPENDENCY
+        language_config: LanguageConfigService,
     ) -> None:
         from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
 
         self._model = GenerativeModel(
             model_name=model_name,
-            system_instruction=_SYSTEM_PROMPT,
+            system_instruction=_FALLBACK_SYSTEM_PROMPT,
         )
         self._model_name = model_name
-        self._lang_config = language_config           # ← STORE IT
+        self._lang_config = language_config
+        self._cached_system_prompt = _FALLBACK_SYSTEM_PROMPT
         logger.info("llm_service_initialized", model=model_name)
 
-    # ── helpers (unchanged) ───────────────────────────────────────────────
+    # ── helpers ────────────────────────────────────────────────────────────
 
     def _build_context(self, chunks: list[DocumentChunk]) -> str:
         parts: list[str] = ["CONTEXT FROM SCRIPTURES:\n"]
@@ -92,7 +161,18 @@ class LLMService:
             "haribol", "जयश्रीराम", "जयश्रीकृष्ण", "pranam", "प्रणाम",
         }
 
-    # ── streaming ─────────────────────────────────────────────────────────
+    def _get_model_with_prompt(self, system_prompt: str):
+        if system_prompt != self._cached_system_prompt:
+            from vertexai.generative_models import GenerativeModel
+            self._model = GenerativeModel(
+                model_name=self._model_name,
+                system_instruction=system_prompt,
+            )
+            self._cached_system_prompt = system_prompt
+            logger.info("llm_model_recreated_with_new_prompt")
+        return self._model
+
+    # ── streaming ──────────────────────────────────────────────────────────
 
     async def generate_stream(
         self,
@@ -100,22 +180,31 @@ class LLMService:
         context_chunks: list[DocumentChunk],
         history: list[dict],
         language: str = "en",
+        user_tier: str = "all",
     ) -> AsyncGenerator[str, None]:
         import asyncio
 
         max_words = 200
+
+        # Resolve active profile from Firestore config_profiles collection
+        profile = await _load_active_profile(user_tier=user_tier)
+        system_prompt       = profile["system_prompt"]
+        augmented_template  = profile["augmented_query_template"]
+        greeting_template   = profile["greeting_template"]
+        active_profile_id   = profile["id"]
+
+        model = self._get_model_with_prompt(system_prompt)
+
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
         is_greeting_only = self._is_simple_greeting(query)
 
-        # ── Resolve language name from shared config (NOT a hardcoded dict) ──
         lang_name = self._lang_config.get_language_name(language)
         lang_instruction = (
             f"- You MUST respond ENTIRELY in {lang_name}. "
             f"This is non-negotiable regardless of what language the user typed in. "
             f"Every single word of your response must be in {lang_name}."
         )
-
         greeting_rule = (
             "- This is the first assistant response in this chat: you may include one short greeting at the beginning."
             if is_first_turn
@@ -123,35 +212,17 @@ class LLMService:
         )
 
         if is_greeting_only:
-            augmented_query = (
-                "RESPONSE MODE: GREETING_ONLY\n"
-                "RESPONSE STYLE:\n"
-                f"{lang_instruction}\n"
-                "- Reply briefly in 1-2 sentences.\n"
-                "- Keep total response under 200 words.\n"
-                f"{greeting_rule}\n"
-                "- Do not assume user problems, emotions, or life situations.\n"
-                "- Do not quote scripture unless the user asks a real question.\n"
-                "- Simply welcome the user and invite their question.\n\n"
-                f"USER MESSAGE: {query}"
-            )
+            augmented_query = (greeting_template
+                .replace("{lang_instruction}", lang_instruction)
+                .replace("{greeting_rule}", greeting_rule)
+                .replace("{query}", query)
+                .replace("{context_text}", context_text))
         else:
-            augmented_query = (
-                "INTERNAL RETRIEVED SOURCES (FOR ASSISTANT ONLY; USER DID NOT PROVIDE THESE):\n"
-                f"{context_text}\n\n"
-                "RESPONSE STYLE:\n"
-                f"{lang_instruction}\n"
-                "- Sound like a real spiritual mentor in a live conversation.\n"
-                "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
-                "- Keep the response concise and under 200 words.\n"
-                "- Then explain the teaching clearly with practical daily-life guidance.\n"
-                "- Keep references concise; do not overload the answer with verse listings.\n"
-                "- Do not mention retrieval mechanics or numbered context blocks.\n"
-                "- Do not claim the user gave the references.\n"
-                f"{greeting_rule}\n"
-                "- End with one small reflective question or one actionable next step when appropriate.\n\n"
-                f"QUESTION: {query}"
-            )
+            augmented_query = (augmented_template
+                .replace("{context_text}", context_text)
+                .replace("{lang_instruction}", lang_instruction)
+                .replace("{greeting_rule}", greeting_rule)
+                .replace("{query}", query))
 
         history_contents = self._build_history(history)
         history_contents.append({"role": "user", "parts": [{"text": augmented_query}]})
@@ -163,10 +234,7 @@ class LLMService:
         try:
             response = await asyncio.get_event_loop().run_in_executor(
                 None,
-                lambda: self._model.generate_content(
-                    history_contents,
-                    stream=True,
-                ),
+                lambda: model.generate_content(history_contents, stream=True),
             )
             for chunk in response:
                 if chunk.text:
@@ -187,11 +255,9 @@ class LLMService:
                         emitted_text = truncated
                         yield delta
                     break
-
         except Exception as exc:
             logger.error("llm_stream_error", error=str(exc), query_len=len(query))
             raise
-
         finally:
             latency_ms = (time.monotonic() - start) * 1000
             logger.info(
@@ -200,4 +266,5 @@ class LLMService:
                 latency_ms=round(latency_ms, 2),
                 model=self._model_name,
                 language=language,
+                active_profile=active_profile_id,
             )

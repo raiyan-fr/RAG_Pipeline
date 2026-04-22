@@ -9,7 +9,6 @@ from google.cloud.firestore_v1 import AsyncClient
 from app.config import get_settings
 from app.services.chat_history import ChatHistoryService
 from app.services.embedding import EmbeddingService
-from app.services.ingestion import IngestionService
 from app.services.language_config import LanguageConfigService
 from app.services.llm import LLMService
 from app.services.retrieval import RetrievalService
@@ -77,15 +76,22 @@ def get_llm_service() -> LLMService:
 
 
 @lru_cache
-def get_ingestion_service() -> IngestionService:
-    settings = get_settings()
-    return IngestionService(
-        db=get_firestore_client(),
-        embedding_svc=get_embedding_service(),
-        retrieval_svc=get_retrieval_service(),
-        chunk_size=settings.chunk_size,
-        chunk_overlap=settings.chunk_overlap,
-    )
+def get_ingestion_service():
+    global _ingestion_service
+    if _ingestion_service is None:
+        from app.services.ingestion import IngestionService
+        from app.services.embedding import EmbeddingService
+        from app.services.retrieval import RetrievalService
+        from app.config import get_settings
+        settings = get_settings()
+        db = get_firestore_client()
+        emb = EmbeddingService(model_name=settings.embedding_model)
+        ret = RetrievalService(db, emb)
+        _ingestion_service = IngestionService(
+            db, emb, ret,
+            settings.chunk_size, settings.chunk_overlap,
+        )
+    return _ingestion_service
 
 
 @lru_cache

@@ -4,6 +4,37 @@
       "collectionGroup": "chunks",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "doc_id",   "order": "ASCENDING" },
+        { "fieldPath": "language", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "chunks_archive",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "archived_at", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "prompts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "config_type", "order": "ASCENDING" },
+        { "fieldPath": "active",      "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "documents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "metadata.god",  "order": "ASCENDING" },
+        { "fieldPath": "metadata.book", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "chunks",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "doc_id", "order": "ASCENDING" },
         { "fieldPath": "chunk_index", "order": "ASCENDING" }
       ]

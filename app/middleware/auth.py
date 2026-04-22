@@ -14,13 +14,12 @@ logger = get_logger(__name__)
 
 # Paths that bypass API key auth
 _EXEMPT_PREFIXES = (
-    "/",
     "/health",
     "/ready",
     "/docs",
     "/redoc",
     "/openapi.json",
-    "/static",
+    "/static",           # must stay — serves the admin UI itself unauthenticated
     "/ws",  # WebSocket handles auth in-protocol
 )
 

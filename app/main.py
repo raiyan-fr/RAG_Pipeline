@@ -1,20 +1,26 @@
 """HareHareAI — FastAPI application entry point."""
 from __future__ import annotations
 
+import firebase_admin
+
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
+
+from fastapi.staticfiles import StaticFiles
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.dependencies import init_language_config, init_vertex_ai
 from app.middleware.auth import APIKeyMiddleware
 from app.routers import chat, health, ingestion, languages      # ← NEW ROUTER
+from app.routers import admin_api_v2
 from app.utils.logging import get_logger, setup_logging
 
+if not firebase_admin._apps:
+    firebase_admin.initialize_app()  # Uses ADC credentials (works on Cloud Run)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -64,11 +70,12 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(chat.router)
 app.include_router(ingestion.router)
-app.include_router(languages.router)                             # ← NEW
+app.include_router(languages.router)                             # NEW
+app.include_router(admin_api_v2.router)                          # For rag admin portal
 
 # ── Static UI ─────────────────────────────────────────────────────────────────
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
+# app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/", StaticFiles(directory="static", html=True), name="frontend")
 
 @app.get("/", include_in_schema=False)
 async def root() -> RedirectResponse:

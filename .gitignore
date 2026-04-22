@@ -4,12 +4,13 @@ api_key_text
 .vscode/launch.json
 data/
 
-
 /venv
 .env
 .env.*
 firebase_key.json
 
+frontend/node_modules/
+frontend/dist/
 
 __pycache__/
 *.pyc

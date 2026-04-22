@@ -9,7 +9,7 @@ spec:
     metadata:
       annotations:
         autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "100"
+        autoscaling.knative.dev/maxScale: "5"
         run.googleapis.com/sessionAffinity: "true"
         run.googleapis.com/cpu-throttling: "false"
     spec:
