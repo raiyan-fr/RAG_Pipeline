@@ -1,3 +1,19 @@
+# app/config.py
+#
+# All configuration for the RAG engine via Pydantic BaseSettings.
+# Values are read from environment variables or .env file (local dev only).
+#
+# Key settings:
+#   - google_cloud_project / google_cloud_region — Vertex AI and Firestore target
+#   - firestore_ai_database — separate DB from server ("harehare-ai")
+#   - vertex_embedding_model — text-multilingual-embedding-002 (768-dim)
+#   - vertex_llm_model — gemini-2.5-flash
+#   - max_retrieval_docs=20, rerank_top_k=5 — retrieval pipeline tunables
+#   - chunk_size=512, chunk_overlap=64 — ingestion chunking tunables
+#   - enforce_api_keys — when True, APIKeyMiddleware validates X-API-Key header
+#
+# get_settings() is @lru_cached — single instance for the process lifetime.
+
 """Application configuration via Pydantic BaseSettings."""
 from functools import lru_cache
 from pydantic import AliasChoices, Field, field_validator

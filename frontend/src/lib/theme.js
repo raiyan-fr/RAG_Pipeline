@@ -1,4 +1,7 @@
-// src/lib/theme.js — theme + context (extracted from your uploaded JSX).
+// src/lib/theme.js
+// Theme definitions and React context for the RAG Admin Panel.
+// Two themes: 'dark' (default) and 'light'. ThemeContext provides the active
+// theme object to all components. useTheme() is the consumer hook.
 import { createContext, useContext } from "react";
 
 export const themes = {

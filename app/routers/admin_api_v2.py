@@ -1,3 +1,23 @@
+# app/routers/admin_api_v2.py
+#
+# Admin panel HTTP API — all routes under /admin/api/*.
+#
+# Auth: accepts EITHER X-API-Key (machine clients) OR X-Admin-Session (human login).
+#   _resolve_identity() checks session token first, then falls back to API key name.
+#
+# Route groups:
+#   /admin/api/scriptures       — list uploaded documents + per-language chunk counts
+#   /admin/api/scriptures/upload — scripture file upload → ingest pipeline
+#   /admin/api/analytics        — dashboard_overview, queries_per_day, trending queries
+#   /admin/api/profiles/*       — CRUD for config_profiles (prompt bundles)
+#   /admin/api/keys/*           — generate, list, revoke, reactivate API keys
+#   /admin/api/auth/*           — admin email/password login (admin-session tokens)
+#   /admin/api/rc/sync          — force-sync Firebase Remote Config from Firestore docs
+#   /admin/api/whoami           — identity check (returns key name or admin email)
+#
+# Filename parsing convention for uploads: {god}_{book}_{language}.txt
+#   e.g. krishna_gita_english.txt → god="krishna", book="gita", language="en"
+
 """RAG Admin API v2 — full version.
 
 New in this round:

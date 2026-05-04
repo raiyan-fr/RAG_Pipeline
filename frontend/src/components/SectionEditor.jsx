@@ -1,4 +1,8 @@
-// src/components/SectionEditor.jsx — toggle-based section editor (extracted from your uploaded JSX).
+// src/components/SectionEditor.jsx
+// Structured prompt editor used inside PromptEditorPage.
+// Parses a raw prompt string into named sections (## headings), lets admins
+// toggle sections on/off and edit content per-section, then serializes back.
+// parseSections() and sectionsToText() are exported for use by PromptEditorPage.
 import { useState } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

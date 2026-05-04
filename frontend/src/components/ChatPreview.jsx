@@ -1,5 +1,8 @@
-// src/components/ChatPreview.jsx — preview panel. Currently simulates responses
-// (matches your original JSX). TODO: wire up to a test endpoint or the RAG WS.
+// src/components/ChatPreview.jsx
+// Live chat preview panel on the right side of PromptEditorPage.
+// Shows how the current system prompt + augmentation text will feel to a user.
+// Currently simulates responses locally — TODO: wire up to a RAG WebSocket endpoint
+// so admins can test real retrieval alongside prompt edits.
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

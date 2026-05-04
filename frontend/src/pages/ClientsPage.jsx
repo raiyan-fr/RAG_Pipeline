@@ -1,4 +1,7 @@
-// src/pages/ClientsPage.jsx — skeleton page; mock data from backend for now.
+// src/pages/ClientsPage.jsx
+// Client management page — lists tenants/clients using the RAG system.
+// Currently skeleton: data comes from the backend but actions (add/remove client)
+// are not fully wired. Visible only to SUPER_ADMIN.
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

@@ -1,6 +1,8 @@
-// src/pages/ScripturePage.jsx — bulk upload + preflight + real scripture list.
-// Fixes the "(0)" bug: per-language chunk counts come from the chunks collection
-// directly via analytics_service.scriptures_summary.
+// src/pages/ScripturePage.jsx
+// Scripture ingestion and management. Upload PDFs/text for bulk chunking + embedding.
+// Shows the current scripture list with per-language chunk counts (fetched live from
+// analytics_service.scriptures_summary). Preflight check runs before any upload
+// to validate file size and format. Delete removes all chunks for a scripture.
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

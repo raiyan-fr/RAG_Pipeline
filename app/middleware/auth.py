@@ -1,3 +1,18 @@
+# app/middleware/auth.py
+#
+# API key authentication for HTTP and WebSocket connections.
+#
+# APIKeyMiddleware (HTTP):
+#   Validates X-API-Key header against Firestore `api_keys` collection.
+#   Raw key is SHA-256 hashed before lookup — raw key never stored.
+#   Exempt paths: /health, /ready, /docs, /redoc, /openapi.json, /static, /ws
+#   /ws is exempt because WebSocket handles auth in-protocol (two-frame protocol).
+#   When ENFORCE_API_KEYS=false (default), middleware is a no-op.
+#
+# validate_ws_api_key(api_key) (WebSocket):
+#   Called by chat.py during the auth frame validation step.
+#   Same Firestore lookup; returns bool.
+
 """API key authentication middleware."""
 from __future__ import annotations
 

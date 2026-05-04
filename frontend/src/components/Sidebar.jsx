@@ -1,4 +1,8 @@
-// src/components/Sidebar.jsx — role-filtered nav, collapse, theme, user chip.
+// src/components/Sidebar.jsx
+// Collapsible left navigation for the RAG Admin Panel.
+// Nav items are role-filtered: SUPER_ADMIN sees all pages; CLIENT_ADMIN sees
+// only Scriptures and Configs. Shows the logged-in user chip and logout button.
+// Theme toggle (dark/light) lives here so it's always accessible.
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
 import { useAuth, ROLES } from "../App.jsx";

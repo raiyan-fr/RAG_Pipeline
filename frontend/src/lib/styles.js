@@ -1,4 +1,7 @@
-// src/lib/styles.js — global CSS (extracted from your uploaded JSX).
+// src/lib/styles.js
+// Global CSS template function for the RAG Admin Panel. gCSS(theme) returns a
+// CSS string injected into a <style> tag in App.jsx. All colors reference the
+// current theme object so dark/light switching updates globally without React re-renders.
 export function gCSS(t) {
   return `
 @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Libre+Franklin:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;600&display=swap');

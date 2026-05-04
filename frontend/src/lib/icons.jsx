@@ -1,4 +1,7 @@
-// src/lib/icons.jsx — SVG icons (extracted from uploaded JSX, kept identical + added Maximize/Minimize)
+// src/lib/icons.jsx
+// Inline SVG icon set for the RAG Admin Panel. All icons are inline React components
+// that accept a size prop (default 18). No external icon library dependency.
+// Exported as the I object: I.Prompt, I.Book, I.Chart, I.Gear, I.Send, etc.
 export const I = {
   Prompt: (p) => <svg {...p} width={p?.size||18} height={p?.size||18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4z"/></svg>,
   Book: (p) => <svg {...p} width={p?.size||18} height={p?.size||18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>,

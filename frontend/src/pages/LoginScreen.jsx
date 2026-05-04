@@ -1,4 +1,8 @@
-// src/pages/LoginScreen.jsx — real login flow (API key OR email+password).
+// src/pages/LoginScreen.jsx
+// Login screen for the RAG Admin Panel. Supports two auth flows:
+//   API Key mode    — paste a shared X-API-Key (stored in localStorage)
+//   Email+Password  — creates an X-Admin-Session token via POST /admin/auth/login
+// Base URL is also entered here and persisted to localStorage.
 import { useState } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

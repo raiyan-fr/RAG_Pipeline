@@ -1,3 +1,21 @@
+# app/services/config_profile_service.py
+#
+# Named prompt bundle service — controls what Gemini is told to do.
+#
+# Each profile in Firestore `config_profiles` bundles:
+#   system_prompt + augmented_query_template + greeting_template
+# Live editing via admin panel takes effect immediately (no redeploy).
+#
+# resolve_active_profile(db, user_tier) — the selector called by llm.py:
+#   Priority: festival(active) → subscription(active, user_tier match) → base(active)
+#   Returns None if no profile matches (llm.py then uses hardcoded fallbacks).
+#
+# upsert_profile(): activating a festival profile automatically deactivates
+#   other festival profiles (only one festival active at a time).
+#   Base profiles don't auto-deactivate each other — llm.py picks the first match.
+#
+# delete_profile(): "default" profile cannot be deleted (safety guard).
+
 """Config profile service — named prompt bundles.
 
 A profile bundles together system_prompt + augmented_query_template +

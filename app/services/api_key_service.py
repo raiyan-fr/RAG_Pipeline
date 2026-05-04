@@ -1,3 +1,20 @@
+# app/services/api_key_service.py
+#
+# API key CRUD — shared by the CLI bootstrap script and the admin panel HTTP endpoint.
+#
+# Security model:
+#   Raw key is generated with secrets.token_urlsafe(32), prefixed "hhai_".
+#   SHA-256 hash of the raw key is the Firestore document ID.
+#   Raw key is returned ONCE at creation and never stored anywhere.
+#   Revocation sets active=False (key doc is NOT deleted, for audit trail).
+#
+# create_api_key(): generates raw key, stores hash + metadata, returns raw_key once.
+# list_api_keys(): returns key_hash_preview (first 8 chars) — not the full hash.
+# revoke_api_key(key_hash_preview): matches by prefix, sets active=False.
+# reactivate_api_key(key_hash_preview): re-enables a revoked key.
+#
+# auth.py's APIKeyMiddleware uses the same _hash_key() function for lookup.
+
 """Shared API key service — used by both the CLI bootstrap script and
 the admin-panel HTTP endpoint so the logic never drifts.
 

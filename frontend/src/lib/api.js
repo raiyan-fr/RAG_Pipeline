@@ -1,7 +1,10 @@
-// src/lib/api.js — central fetch wrapper. Supports BOTH auth modes:
-//   - X-API-Key (for team members who log in with the shared key)
-//   - X-Admin-Session (for developers who log in with email/password)
-// Whichever is set in localStorage, we send.
+// src/lib/api.js
+// Central fetch wrapper for the RAG Admin Panel. Supports two auth modes:
+//   X-API-Key       — shared team key (stored in localStorage as rag_admin_api_key)
+//   X-Admin-Session — per-user token from email+password login (rag_admin_session_token)
+// auth object: localStorage helpers for credentials, base URL, and current user.
+// api object: typed wrappers for every admin endpoint — prompts, scriptures,
+//   analytics, configs, clients, and settings.
 
 const KEY_API     = "rag_admin_api_key";
 const KEY_SESSION = "rag_admin_session_token";

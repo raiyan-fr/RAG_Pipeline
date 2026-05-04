@@ -1,3 +1,19 @@
+# app/services/language_config.py
+#
+# Supported language configuration loaded from Firestore at startup.
+#
+# Firestore collection: `languages` (shared with the server and mobile UI)
+# Each doc: { code, name, native, flag, active, display_order }
+#
+# load() is called once in app lifespan (main.py) via init_language_config().
+# If Firestore read fails or returns empty, falls back to 6 hardcoded languages:
+#   en, hi, te, ta, bn, mr
+#
+# Public API used by LLMService:
+#   get_language_name("hi") → "Hindi"  (for building the language instruction string)
+#   is_supported("hi")      → True
+#   list_active()           → sorted list for GET /api/languages response
+
 """Language configuration service — single source of truth for supported languages.
 
 Reads from Firestore `languages` collection so that server, AI prompts,

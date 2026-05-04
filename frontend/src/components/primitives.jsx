@@ -1,4 +1,7 @@
-// src/components/primitives.jsx — Btn / Toggle / Badge / Toast (extracted from uploaded JSX).
+// src/components/primitives.jsx
+// Shared UI primitives for the RAG Admin Panel — no external component library.
+// Exports: Btn (button with variant/size/active states), Toggle (on/off switch),
+// Badge (status chip), Toast (auto-dismiss notification overlay).
 import { useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 

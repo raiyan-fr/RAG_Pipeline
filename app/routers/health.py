@@ -1,3 +1,14 @@
+# app/routers/health.py
+#
+# Cloud Run health probes.
+#
+# GET /health — liveness probe. Always returns { status: "ok" } if the process
+#   is running. Cloud Run uses this to decide whether to restart the container.
+#
+# GET /ready — readiness probe. Pings Firestore (_health/ping document read).
+#   Returns { status: "ok" } if Firestore is reachable, "degraded" if not.
+#   Cloud Run uses this to decide whether to route traffic to the instance.
+
 """Health and readiness probe endpoints."""
 from fastapi import APIRouter
 from app.config import get_settings

@@ -1,3 +1,11 @@
+# app/routers/languages.py
+#
+# GET /api/languages — returns all active language configs.
+#
+# Data comes from LanguageConfigService (loaded from Firestore `languages` collection
+# at startup). The admin UI and mobile app should call this instead of hardcoding
+# language lists. Same data that LLMService uses to build language instructions.
+
 """Languages endpoint — serves the shared language configuration to clients."""
 from __future__ import annotations
 

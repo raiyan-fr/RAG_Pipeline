@@ -1,3 +1,20 @@
+# app/models/schemas.py
+#
+# Pydantic models for the WebSocket protocol and HTTP API.
+#
+# WebSocket protocol messages (used by chat.py):
+#   WSAuthMessage   — { type: "auth", api_key: "..." }
+#   WSQueryMessage  — { query, session_id }
+#   WSTokenMessage  — { type: "token", content: "..." }  ← server streams many of these
+#   WSSourcesMessage — { type: "sources", sources: [SourceReference] }
+#   WSDoneMessage   — { type: "done" }
+#   WSErrorMessage  — { type: "error", message: "..." }
+#
+# HTTP schemas:
+#   IngestTextRequest / IngestResponse — for /admin/ingest/text
+#   DocumentListItem / DocumentDetail  — for /admin/documents
+#   HealthResponse                     — for /health and /ready
+
 """Pydantic schemas for WebSocket messages and HTTP API requests/responses."""
 from __future__ import annotations
 

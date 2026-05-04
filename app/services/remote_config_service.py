@@ -1,3 +1,22 @@
+# app/services/remote_config_service.py
+#
+# Firebase Remote Config sync — called after every scripture upload.
+#
+# sync_after_scripture_upload(god, book, ...):
+#   Checks if the god/book already exist in the RC "gods" and "god_books" parameters.
+#   If new, appends and publishes immediately — no deploy needed.
+#   Returns a changelog dict for the admin panel's verification toast.
+#
+# force_sync_all():
+#   Scans all Firestore `documents` records to rebuild gods/books from scratch.
+#   Triggered from Settings > "Sync Now" button in the admin panel.
+#
+# _KNOWN_GODS: hardcoded metadata dict for 8 gods in 7 languages. Used to
+#   auto-fill name/description/color/image when a new god is detected.
+#   Unknown gods get a generic stub entry with empty translations.
+#
+# Mobile app reads RC parameters on next fetch (default 12h interval or restart).
+
 """Firebase Remote Config server-side sync service.
 
 Uses firebase-admin SDK to read/update Remote Config parameters.

@@ -1,3 +1,20 @@
+# app/utils/chunking.py
+#
+# Scripture-aware text chunker that respects verse boundaries.
+#
+# ScriptureChunker.chunk_text(text, metadata):
+#   1. normalize_text() — NFC normalize, collapse whitespace
+#   2. _split_into_sentences() — splits at ॥ (shloka boundary) first,
+#      then at standard sentence boundaries (.!?।)
+#   3. Greedy packing: sentences are added to the current chunk until
+#      chunk_size (512 tokens, tiktoken cl100k_base) would be exceeded.
+#   4. Overlap: trailing sentences from the previous chunk that fit within
+#      chunk_overlap (64 tokens) are prepended to the next chunk.
+#   5. Hard split: single sentences exceeding chunk_size are token-split directly.
+#
+# Returns list of chunk dicts with chunk_id, text, metadata, language,
+# chunk_index, char_start, char_end. Language is auto-detected per chunk.
+
 """Scripture-aware multilingual text chunking."""
 from __future__ import annotations
 

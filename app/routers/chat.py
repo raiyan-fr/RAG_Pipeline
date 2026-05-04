@@ -1,3 +1,23 @@
+# app/routers/chat.py
+#
+# WebSocket endpoint: GET /ws/chat
+#
+# Two-frame protocol (connection lifecycle):
+#   Frame 1 (auth):  { "type": "auth", "api_key": "..." }
+#   Frame 2+ (query): { "query": "...", "session_id": "...", "language": "en", "uid": "..." }
+#
+# Server streams back per query:
+#   Many: { "type": "token", "content": "..." }
+#        { "type": "sources", "sources": [...] }
+#        { "type": "done" }
+#   On error: { "type": "error", "message": "..." }
+#
+# Subscription/token gating is NOT done here — the server's chat_service.py
+# calls check_and_deduct_token() BEFORE establishing this WebSocket connection.
+#
+# Retrieval fallback: if Firestore vector index is missing or KNN fails,
+# chunks=[] is passed to LLM (LLM-only mode, no RAG context).
+
 """WebSocket chat endpoint with streaming RAG responses.
 
 CHANGES FROM ORIGINAL:

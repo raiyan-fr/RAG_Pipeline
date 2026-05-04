@@ -1,3 +1,21 @@
+# app/services/llm.py
+#
+# Gemini streaming service with live prompt profile resolution.
+#
+# On every generate_stream() call:
+#   1. _load_active_profile() fetches the active config_profile from Firestore:
+#      priority: festival (active) → subscription (active, matching tier) → base (active)
+#   2. Resolved system_prompt is injected into GenerativeModel.
+#      Model is recreated only when system_prompt changes string-for-string.
+#   3. Language instruction is built from LanguageConfigService.get_language_name(code)
+#      and injected into the augmented query template.
+#   4. Greeting detection: simple greeting → greeting_template (no scripture context).
+#   5. 200-word hard cap enforced by counting word spans in streamed output;
+#      streaming stops at word 200 to keep responses concise.
+#
+# Fallbacks: if config_profiles is empty or Firestore is unreachable,
+#   _FALLBACK_* constants (defined in this file) are used silently.
+
 """Gemini streaming LLM service — reads active prompt profile from Firestore.
 
 This is the final version. Replaces the old llm.py + llm_patched.py combo.

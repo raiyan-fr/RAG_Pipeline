@@ -1,4 +1,7 @@
-// src/pages/AnalyticsPage.jsx — real data from analytics_service.
+// src/pages/AnalyticsPage.jsx
+// Analytics dashboard — fetches real data from the RAG engine's analytics_service.
+// Shows: total users, messages, scripture chunks per language, query volume over time.
+// Data source: GET /admin/analytics via api.analytics().
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { Badge, Toast } from "../components/primitives.jsx";

@@ -1,4 +1,11 @@
-# HareHareAI — Admin Panel Integration Guide
+# HareHareAI — RAG Admin Panel Guide
+
+## ⚠️ Key Decisions Before Reading
+
+- **Client-selling logic is SCRAPPED.** The "Clients / API Keys" tab and multi-tenant client_api logic were designed for selling the RAG API to external clients. This will **not** be pursued (Aryaman Sir decision). Ignore any code referencing `client_admin`, `client_api`, or per-client API key scoping. The super-admin / dev roles remain — only the client-selling tier is dropped.
+- **Analytics tab current state is wrong** — the data it shows (books and god-related details) is not what was intended. Planned analytics: user behavior insights (what users ask, query patterns), A/B testing signals, suggestion generation. Not yet implemented correctly.
+- **Scripture Upload is incomplete** — the UI exists but pulls some fields from the Analytics session incorrectly. Uploading works via `scripts/ingest_bulk.py` locally; the panel upload path needs fixing.
+- **All admin panel flows need integration testing** before relying on them in production.
 
 ## Architecture Overview
 
@@ -288,3 +295,85 @@ npm run build
   total_queries: 0
 }
 ```
+
+---
+
+## Scripture Translation Pipeline
+
+### How content is stored
+
+Each scripture is ingested in up to 3 languages: Hindi (`hi`), English (`en`), Sanskrit (`sa`). For every language file, the pipeline:
+
+1. Parses the file — expected naming convention: `god_book_language.txt` (e.g. `krishna_gita_en.txt`)
+2. Chunks text into ~512 character segments with 64-char overlap (`CHUNK_SIZE`, `CHUNK_OVERLAP` env vars)
+3. Embeds each chunk via Vertex AI `text-multilingual-embedding-002` → 768-dim vector
+4. Stores in Firestore `chunks` collection:
+   ```json
+   {
+     "chunk_id": "krishna_gita_en_0042",
+     "doc_id": "krishna_gita",
+     "text": "When meditation is mastered...",
+     "embedding": "<768-dim vector>",
+     "language": "en",
+     "chunk_index": 42,
+     "metadata": { "god": "krishna", "book": "gita", "title": "Bhagavad Gita" }
+   }
+   ```
+
+### What the translations actually are
+
+**Current state**: The 3-language versions (Hindi, English, Sanskrit) are **translations of the same scripture**, not explanations from different explanatory books. All three share the same meaning — the multilingual embedding model finds them for cross-language queries because semantically similar text produces similar vectors.
+
+**Planned (not yet possible)**: Different explanatory books from different scholarly traditions in different languages, giving richer and more nuanced RAG results. Blocked by not having access to enough digitized commentary texts.
+
+**Practical consequence**: A user asking in Telugu gets results primarily from the Sanskrit/Hindi/English chunks, but the multilingual embedding model handles the semantic bridge. Response quality is good for queries about the ingested texts; less so for queries outside the corpus.
+
+### Bulk ingest (local, currently)
+
+```bash
+cd rag-engine
+python scripts/ingest_bulk.py --project harehare-d441a --dir ./data/scriptures
+```
+
+File naming: `god_book_language.txt`. Language codes: `hi`, `en`, `sa`.
+
+The plan is to do this through the admin panel Scripture Upload tab, but that path is incomplete. Until fixed, do bulk ingests locally.
+
+---
+
+## Prompt Management
+
+### How it works
+
+The LLM system prompt is **not baked into the code** — it is read live from Firestore `prompts` collection at query time. This means:
+- Changing a prompt in the admin panel takes effect **immediately** for the next user query
+- No redeploy required
+- The active prompt is determined by `active: true` on the prompt document
+
+### Prompt types planned (partial implementation)
+
+| Type | Purpose | Status |
+|---|---|---|
+| Default | Base personality and behavior | ✅ working |
+| God-specific | Different tone for Krishna vs Shiva queries | 📋 planned |
+| Occasion-specific | Diwali, Navratri special responses | 📋 planned |
+| A/B variant | Test two prompt styles | 📋 planned |
+| Location-specific | Regional language preferences | 📋 planned |
+
+The Firestore schema supports `config_type` and `target_audience` fields for these variants — but the LLM service currently only reads the single `active: true` prompt. The multi-prompt selection logic needs to be added to `app/services/llm.py`.
+
+---
+
+## Admin Panel Session Details
+
+### What's working vs tested
+
+| Session | Backend | Frontend UI | Integration tested |
+|---|---|---|---|
+| Prompt Editor | ✅ | ✅ | ❌ needs full test |
+| Scripture Upload | 🟡 incomplete | 🟡 | ❌ |
+| Analytics | 🟡 wrong data | 🟡 | ❌ |
+| API Keys | ✅ | ✅ | ❌ (client logic scrapped) |
+| Settings / RC Sync | ✅ | ✅ | ❌ needs test |
+
+Do not trust the admin panel in production without first running integration tests on each section.

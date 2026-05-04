@@ -1,3 +1,19 @@
+# app/main.py
+#
+# FastAPI application entry point for the RAG engine.
+#
+# Startup (lifespan):
+#   1. Initializes Vertex AI SDK (project + region from Settings)
+#   2. Loads language config from Firestore `languages` collection
+#   3. Mounts all routers: health, chat (WS), ingestion, languages, admin_api_v2
+#
+# Static admin UI: compiled React bundle is mounted at `/` via StaticFiles.
+# APIKeyMiddleware runs on every HTTP request; WebSocket handles auth in-protocol.
+# Firebase Admin SDK is initialized once at module load using ADC credentials.
+#
+# Local dev: uvicorn app.main:app --reload --port 8090
+# Cloud Run: serves on port 8080 (set by Cloud Run, not this file)
+
 """HareHareAI — FastAPI application entry point."""
 from __future__ import annotations
 

@@ -1,4 +1,7 @@
-// src/pages/ConfigsPage.jsx — profile list, create, activate/deactivate, delete.
+// src/pages/ConfigsPage.jsx
+// RAG profile (config) manager. Lists all saved prompt profiles and lets admins
+// create new ones, activate/deactivate, or delete. The active profile is used
+// by the RAG engine for all incoming chat queries.
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

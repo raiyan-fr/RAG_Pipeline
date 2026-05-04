@@ -1,5 +1,7 @@
-// src/pages/SettingsPage.jsx — identity (fixes "key: unknown"), theme,
-// team management (skeleton), archive retention, RC sync, API keys.
+// src/pages/SettingsPage.jsx
+// Admin settings: identity display (logged-in user + auth mode), theme toggle,
+// archive retention config, Firebase Remote Config sync trigger, and API key management.
+// Team management section is skeleton — visible but not fully wired in current version.
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

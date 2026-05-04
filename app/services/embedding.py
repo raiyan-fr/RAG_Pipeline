@@ -1,3 +1,19 @@
+# app/services/embedding.py
+#
+# Vertex AI embedding service with script-aware batching.
+#
+# Model: text-multilingual-embedding-002 (768-dim vectors).
+# Limits per Vertex AI request: max 250 instances AND max 20,000 tokens.
+#
+# Batching strategy:
+#   Chunks are greedily packed into batches until either cap would be exceeded.
+#   Token estimation is script-aware: Devanagari (Hindi/Sanskrit) chars are
+#   counted 1 token/char (vs 1 token/4 chars for Latin) because Devanagari
+#   tokenizes much more densely. This prevents over-packing for Hindi scripture.
+#   Oversized single chunks are sent alone (and logged as warnings).
+#
+# Retry: tenacity @retry(3 attempts, exponential backoff 1-10s) on Vertex errors.
+
 """Vertex AI multilingual embedding service with batching and retry."""
 from __future__ import annotations
 

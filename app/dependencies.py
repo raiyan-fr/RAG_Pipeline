@@ -1,3 +1,19 @@
+# app/dependencies.py
+#
+# Singleton service providers for FastAPI dependency injection.
+# All services are created once and reused for the process lifetime.
+#
+# Services:
+#   get_firestore_client()     — async Firestore client (harehare-ai DB)
+#   get_language_config_service() — LanguageConfigService; must be loaded at startup via init_language_config()
+#   get_embedding_service()    — EmbeddingService wrapping Vertex AI
+#   get_retrieval_service()    — RetrievalService (KNN + rerank)
+#   get_llm_service()          — LLMService (Gemini streaming)
+#   get_chat_history_service() — ChatHistoryService (Firestore subcollection)
+#
+# init_vertex_ai() — called once in lifespan to init Vertex AI SDK.
+# init_language_config() — async, must be awaited in lifespan before first request.
+
 """FastAPI dependency providers — all services are singletons."""
 from __future__ import annotations
 

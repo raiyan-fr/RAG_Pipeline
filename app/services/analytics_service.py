@@ -1,3 +1,21 @@
+# app/services/analytics_service.py
+#
+# Analytics aggregations for the admin panel dashboard.
+#
+# scriptures_summary(db): reads ALL chunks from Firestore, groups by (god, book, language).
+#   Uses chunks (not documents.total_chunks) as source of truth — document records
+#   don't track per-language chunk counts accurately after bulk ingestion runs.
+#
+# queries_per_day(db, days=7): 7-day histogram of user queries, broken down by language.
+#   Reads from chat_sessions.messages[] (role=user). Degrades to empty if collection
+#   doesn't exist or has no message arrays (e.g. early deploy state).
+#
+# trending_queries(db, limit=10, days=30): top-N most frequent user queries.
+#   Simple normalization (lowercase, strip punctuation) + Counter.
+#
+# dashboard_overview(db): single call that aggregates all three above into one payload
+#   for the Analytics tab in the admin panel.
+
 """Analytics service — real aggregates from Firestore.
 
 Reads:

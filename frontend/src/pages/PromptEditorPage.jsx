@@ -1,5 +1,8 @@
-// src/pages/PromptEditorPage.jsx — split view with fullscreen toggles.
-// Loads/saves real profiles from the backend.
+// src/pages/PromptEditorPage.jsx
+// LLM Prompt editor — the core page of the admin panel.
+// Split view: SectionEditor (left, structured prompt editing) + ChatPreview (right, live test).
+// Both panels can go fullscreen independently. Changes are saved to the selected
+// RAG profile on the backend via api.savePrompt().
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";

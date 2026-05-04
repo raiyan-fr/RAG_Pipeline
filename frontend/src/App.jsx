@@ -1,4 +1,9 @@
-// App.jsx — root. Theme + Auth + routing. Faithful to your uploaded design.
+// src/App.jsx
+// Root component for the RAG Admin Panel. Provides ThemeContext and AuthContext,
+// then renders either LoginScreen (unauthenticated) or the main shell (Sidebar + page).
+// Page routing is a simple state machine (activePage string) — no URL router.
+// Auth supports two modes: X-API-Key (shared team key) or X-Admin-Session (email+password).
+// ROLES: SUPER_ADMIN sees all pages; CLIENT_ADMIN sees only Scriptures + Configs.
 import { useState, useEffect, createContext, useContext } from "react";
 import { auth, api, AuthError } from "./lib/api.js";
 import { themes, ThemeContext, useTheme } from "./lib/theme.js";
