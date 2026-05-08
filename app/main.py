@@ -17,6 +17,7 @@
 """HareHareAI — FastAPI application entry point."""
 from __future__ import annotations
 
+import os
 import firebase_admin
 
 from contextlib import asynccontextmanager
@@ -37,6 +38,40 @@ from app.utils.logging import get_logger, setup_logging
 
 if not firebase_admin._apps:
     firebase_admin.initialize_app()  # Uses ADC credentials (works on Cloud Run)
+
+# ── CORS Origins ──────────────────────────────────────────────────────────────
+#
+# ALLOWED_ORIGINS env var (comma-separated). Mirror the server's approach.
+#
+#   Production (Cloud Run):
+#     ALLOWED_ORIGINS=capacitor://localhost,https://localhost,https://yoursite.com
+#     — capacitor://localhost → Capacitor Android WebView
+#     — https://localhost    → Capacitor iOS WebView (future)
+#
+#   Development (.env or unset): defaults to "*" — no credentials sent with wildcard.
+#
+# WARNING: never set ALLOWED_ORIGINS=* in production — it defeats CORS protection.
+
+_IS_PRODUCTION = os.getenv("K_SERVICE") is not None  # Cloud Run sets K_SERVICE automatically
+_raw_rag_origins = os.getenv("ALLOWED_ORIGINS", "*").strip()
+
+_rag_logger = get_logger(__name__)
+
+if _raw_rag_origins == "*":
+    if _IS_PRODUCTION:
+        _rag_logger.warning(
+            "SECURITY: ALLOWED_ORIGINS=* in production is not allowed. "
+            "Set explicit origins in Cloud Run env vars. Blocking all cross-origin requests."
+        )
+        _cors_origins: list[str] = []
+        _allow_credentials = False
+    else:
+        _cors_origins = ["*"]
+        _allow_credentials = False  # wildcard + credentials is rejected by browsers
+else:
+    _cors_origins = [o.strip() for o in _raw_rag_origins.split(",") if o.strip()]
+    _allow_credentials = True
+    _rag_logger.info("CORS explicit origins: %s", _cors_origins)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -68,18 +103,18 @@ app = FastAPI(
     description="Multilingual RAG system for Hindu scriptures — Hindi, Sanskrit & English",
     version=settings.app_version,
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if _IS_PRODUCTION else "/docs",
+    redoc_url=None if _IS_PRODUCTION else "/redoc",
 )
 
 # ── Middleware ────────────────────────────────────────────────────────────────
 app.add_middleware(APIKeyMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=_allow_credentials,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "Accept", "Origin"],
 )
 
 # ── Routers ───────────────────────────────────────────────────────────────────
