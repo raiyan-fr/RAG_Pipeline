@@ -1,3 +1,20 @@
+# app/services/retrieval.py
+#
+# Two-stage retrieval pipeline for scripture chunks.
+#
+# Stage 1 — KNN search (Firestore find_nearest):
+#   Embeds the user query, then queries the `chunks` collection using
+#   Firestore's native vector search (COSINE distance). Returns up to
+#   max_retrieval_docs=20 candidates.
+#
+# Stage 2 — Dot-product rerank:
+#   Re-scores each candidate using the dot product of the query embedding
+#   and the stored chunk embedding, then returns only the top rerank_top_k=5.
+#   The two-stage design lets KNN cast a wide net cheaply, then rerank precisely.
+#
+# store_chunk(chunk): persists a DocumentChunk to Firestore with embedding
+#   as a Firestore Vector type (required for native KNN queries to work).
+
 """Firestore Vector Search retrieval with cosine-similarity reranking."""
 from __future__ import annotations
 

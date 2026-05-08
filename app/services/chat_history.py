@@ -1,3 +1,18 @@
+# app/services/chat_history.py
+#
+# Per-session conversation history stored in Firestore.
+#
+# Firestore path: chat_sessions/{session_id}/messages/{auto_id}
+# Each message doc: { role: "user"|"assistant", content: str, timestamp: datetime }
+#
+# get_history(session_id): returns the last max_history_turns*2 messages, ordered by timestamp.
+# add_message(session_id, role, content): appends a new message doc (auto-ID).
+# clear_session(session_id): deletes all messages for a session.
+#
+# The RAG engine owns this subcollection for storing conversation context that
+# is fed back into LLM calls. The server's Firestore (users/{uid}/chat_sessions)
+# is a separate collection for the user-facing session list.
+
 """Firestore-backed conversation history service."""
 from __future__ import annotations
 

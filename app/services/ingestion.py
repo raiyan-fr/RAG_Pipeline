@@ -1,3 +1,19 @@
+# app/services/ingestion.py
+#
+# Full scripture ingestion pipeline: clean → chunk → embed → store.
+#
+# ingest_document() steps:
+#   1. Create a `documents/{doc_id}` record in Firestore with status="processing"
+#   2. clean_scripture_text() — strip page numbers, decorative headers, NFC normalize
+#   3. ScriptureChunker.chunk_text() — shloka-aware chunking into ~512-token windows
+#   4. EmbeddingService.embed_batch() — Vertex AI batched embedding (768-dim)
+#   5. RetrievalService.store_chunk() — persist each chunk as Firestore Vector doc
+#   6. Update document status to "ready" (or "error" on any failure)
+#
+# On failure: status is set to "error" with error_message; partial chunks may exist.
+# Language: if language="auto", detect_language() sniffs the cleaned text.
+# Document IDs are random UUIDs; chunk IDs are also random UUIDs per chunk.
+
 """End-to-end document ingestion pipeline: text → chunks → embeddings → Firestore."""
 from __future__ import annotations
 

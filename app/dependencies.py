@@ -1,3 +1,19 @@
+# app/dependencies.py
+#
+# Singleton service providers for FastAPI dependency injection.
+# All services are created once and reused for the process lifetime.
+#
+# Services:
+#   get_firestore_client()     — async Firestore client (harehare-ai DB)
+#   get_language_config_service() — LanguageConfigService; must be loaded at startup via init_language_config()
+#   get_embedding_service()    — EmbeddingService wrapping Vertex AI
+#   get_retrieval_service()    — RetrievalService (KNN + rerank)
+#   get_llm_service()          — LLMService (Gemini streaming)
+#   get_chat_history_service() — ChatHistoryService (Firestore subcollection)
+#
+# init_vertex_ai() — called once in lifespan to init Vertex AI SDK.
+# init_language_config() — async, must be awaited in lifespan before first request.
+
 """FastAPI dependency providers — all services are singletons."""
 from __future__ import annotations
 
@@ -9,7 +25,6 @@ from google.cloud.firestore_v1 import AsyncClient
 from app.config import get_settings
 from app.services.chat_history import ChatHistoryService
 from app.services.embedding import EmbeddingService
-from app.services.ingestion import IngestionService
 from app.services.language_config import LanguageConfigService
 from app.services.llm import LLMService
 from app.services.retrieval import RetrievalService
@@ -77,15 +92,22 @@ def get_llm_service() -> LLMService:
 
 
 @lru_cache
-def get_ingestion_service() -> IngestionService:
-    settings = get_settings()
-    return IngestionService(
-        db=get_firestore_client(),
-        embedding_svc=get_embedding_service(),
-        retrieval_svc=get_retrieval_service(),
-        chunk_size=settings.chunk_size,
-        chunk_overlap=settings.chunk_overlap,
-    )
+def get_ingestion_service():
+    global _ingestion_service
+    if _ingestion_service is None:
+        from app.services.ingestion import IngestionService
+        from app.services.embedding import EmbeddingService
+        from app.services.retrieval import RetrievalService
+        from app.config import get_settings
+        settings = get_settings()
+        db = get_firestore_client()
+        emb = EmbeddingService(model_name=settings.embedding_model)
+        ret = RetrievalService(db, emb)
+        _ingestion_service = IngestionService(
+            db, emb, ret,
+            settings.chunk_size, settings.chunk_overlap,
+        )
+    return _ingestion_service
 
 
 @lru_cache

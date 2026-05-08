@@ -1,3 +1,20 @@
+# app/routers/ingestion.py
+#
+# Admin ingestion endpoints — thin HTTP controller over IngestionService.
+#
+# POST /admin/ingest/text (202 Accepted):
+#   Accepts raw text + metadata. Immediately returns a doc_id and status="processing".
+#   Actual ingestion runs in a BackgroundTask (non-blocking).
+#
+# POST /admin/ingest/file (202 Accepted):
+#   Accepts .txt or .pdf upload. PDF text is extracted via PyPDF2 (optional dep).
+#   Same background task processing as /ingest/text.
+#
+# GET /admin/documents: list all document records (with optional status filter).
+# GET /admin/documents/{doc_id}: get status/details for a specific document.
+#
+# These endpoints require X-API-Key (or X-Admin-Session) unless ENFORCE_API_KEYS=false.
+
 """Admin document ingestion API."""
 from __future__ import annotations
 

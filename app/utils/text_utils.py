@@ -1,3 +1,21 @@
+# app/utils/text_utils.py
+#
+# Text normalization and language detection for multilingual scripture text.
+#
+# normalize_text(text): NFC unicode normalization + collapse whitespace/newlines.
+#   Called by ScriptureChunker before chunking.
+#
+# detect_language(text): uses langdetect on the first 500 chars.
+#   Fallback: if text contains Devanagari script, returns "hi" (Hindi).
+#   Returns "unknown" if detection fails entirely.
+#
+# clean_scripture_text(text): removes page numbers (standalone digit lines)
+#   and decorative headers (===...===) common in scripture PDFs.
+#   Called by IngestionService before chunking.
+#
+# is_devanagari(text): checks for any Unicode chars in U+0900–U+097F range.
+#   Used by embedding.py for script-aware token estimation.
+
 """Text normalization and language detection utilities for multilingual scriptures."""
 import re
 import unicodedata

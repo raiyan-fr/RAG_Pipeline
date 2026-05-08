@@ -1,3 +1,17 @@
+# app/models/document.py
+#
+# Core data models for ingested documents and their chunks.
+#
+# DocumentChunk: a single embedded slice of scripture text.
+#   Stored in Firestore `chunks/{chunk_id}`.
+#   `embedding` field is a list[float] (768-dim); stored as Firestore Vector type
+#   by RetrievalService.store_chunk() to enable native KNN queries.
+#
+# Document: metadata record for the parent document.
+#   Stored in Firestore `documents/{doc_id}`.
+#   status: "processing" → "ready" | "error" (updated by IngestionService).
+#   total_chunks is set at completion; 0 during processing.
+
 """Firestore document and chunk data models."""
 from __future__ import annotations
 
