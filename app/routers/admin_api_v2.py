@@ -129,7 +129,10 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
     # 3. Nameless API key or bypassed middleware
     if key_name:
         return {"kind": "api_key", "name": key_name, "role": "super_admin"}
-    return {"kind": "anonymous", "name": "anonymous", "role": "super_admin"}
+    # Fail closed: middleware was bypassed AND no session — refuse rather than
+    # default to super_admin. Should never happen in prod (ENFORCE_API_KEYS=1),
+    # but defense in depth in case middleware is misconfigured or skipped.
+    raise HTTPException(status_code=403, detail="Authentication required")
 
 
 def _actor_label(identity: dict[str, Any]) -> str:

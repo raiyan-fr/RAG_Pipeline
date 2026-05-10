@@ -7,6 +7,7 @@ data/
 /venv
 .env
 .env.*
+env-vars.yaml
 firebase_key.json
 
 frontend/node_modules/
