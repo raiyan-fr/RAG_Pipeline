@@ -134,11 +134,28 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                     continue
 
+                # Defense-in-depth: the FastAPI server is supposed to forward
+                # the verified uid (so message-credit gating can be tied to a
+                # real user). Missing uid means an unauthenticated path slipped
+                # through. Refuse rather than silently allow it.
+                if not uid:
+                    logger.warning(
+                        "ws_query_missing_uid_rejected",
+                        session_id=session_id,
+                        query_len=len(query),
+                    )
+                    await websocket.send_text(
+                        WSErrorMessage(
+                            message="uid is required"
+                        ).model_dump_json()
+                    )
+                    continue
+
                 logger.info(
                     "ws_query_received",
                     session_id=session_id,
                     query_len=len(query),
-                    uid=uid or "anonymous",
+                    uid=uid,
                     language=language,
                 )
 
@@ -152,7 +169,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         "retrieval_failed_fallback",
                         error=str(exc),
                         session_id=session_id,
-                        uid=uid or "anonymous",
+                        uid=uid,
                         language=language,
                     )
                     chunks = []
@@ -193,7 +210,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 logger.info(
                     "ws_response_complete",
                     session_id=session_id,
-                    uid=uid or "anonymous",
+                    uid=uid,
                     sources=len(sources),
                     response_len=len(answer),
                 )

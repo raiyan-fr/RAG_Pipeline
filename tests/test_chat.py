@@ -106,7 +106,7 @@ def test_ws_chat_happy_path_streams_tokens_sources_done():
         with TestClient(app) as client:
             with client.websocket_connect("/ws/chat") as ws:
                 ws.send_text(json.dumps({"type": "auth", "api_key": "valid-key"}))
-                ws.send_text(json.dumps({"query": "What is bhakti?", "session_id": "s1"}))
+                ws.send_text(json.dumps({"query": "What is bhakti?", "session_id": "s1", "uid": "u1"}))
 
                 msg1 = json.loads(ws.receive_text())
                 msg2 = json.loads(ws.receive_text())

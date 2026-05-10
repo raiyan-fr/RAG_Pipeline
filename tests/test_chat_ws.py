@@ -205,6 +205,7 @@ class TestWSHistoryPersistence:
                 ws.send_text(json.dumps({
                     "query": "Tell me about Krishna",
                     "session_id": "sess-2",
+                    "uid": "uid-2",
                 }))
 
                 # Drain messages
@@ -240,6 +241,7 @@ class TestWSSources:
                 ws.send_text(json.dumps({
                     "query": "What is dharma?",
                     "session_id": "sess-3",
+                    "uid": "uid-3",
                 }))
 
                 sources_msg = None
