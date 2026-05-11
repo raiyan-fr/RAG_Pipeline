@@ -94,10 +94,12 @@ def get_book_title(book: str) -> str:
 
 async def _resolve_identity(request: Request) -> dict[str, Any]:
     """Return {kind, name, role, ...}. Order:
-       1. Admin session token header (humans with email/password login)
-       2. API key middleware's stored request.state.api_key_name
-       3. "anonymous" (middleware was bypassed — shouldn't happen in prod)
+       1. Admin session token (X-Admin-Session header — email/password login)
+       2. API key (X-API-Key header — validated directly against Firestore)
+       3. 403 — no valid credentials
     """
+    import hashlib  # noqa: PLC0415
+
     # 1. Session token?
     sess_token = request.headers.get("X-Admin-Session")
     if sess_token:
@@ -113,25 +115,23 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
                 "client_id": sess.get("client_id"),
             }
 
-    # 2. API key middleware put this on request.state
-    key_name = getattr(request.state, "api_key_name", None)
-    if key_name and key_name not in ("unknown", "fallback", "error_fallback"):
-        # A named key counts as super_admin-equivalent for now — humans with the
-        # shared team key get full access. When Tier 2/3 ships, this scope tightens.
-        return {
-            "kind": "api_key",
-            "name": key_name,
-            "email": None,
-            "role": "super_admin",  # team key = full access
-            "client_id": None,
-        }
+    # 2. API key — validate directly regardless of whether middleware is on/off
+    raw_key = (request.headers.get("X-API-Key") or "").strip()
+    if raw_key:
+        db = get_firestore_client()
+        key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+        doc = await db.collection("api_keys").document(key_hash).get()
+        if doc.exists:
+            key_data = doc.to_dict() or {}
+            if key_data.get("active", False):
+                return {
+                    "kind": "api_key",
+                    "name": key_data.get("name", "unknown"),
+                    "email": None,
+                    "role": "super_admin",
+                    "client_id": None,
+                }
 
-    # 3. Nameless API key or bypassed middleware
-    if key_name:
-        return {"kind": "api_key", "name": key_name, "role": "super_admin"}
-    # Fail closed: middleware was bypassed AND no session — refuse rather than
-    # default to super_admin. Should never happen in prod (ENFORCE_API_KEYS=1),
-    # but defense in depth in case middleware is misconfigured or skipped.
     raise HTTPException(status_code=403, detail="Authentication required")
 
 

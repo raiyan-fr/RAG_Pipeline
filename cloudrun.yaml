@@ -35,10 +35,8 @@ spec:
               value: "${VERTEX_LLM_MODEL}"
             - name: ALLOWED_ORIGINS
               value: "https://harehare.in,https://www.harehare.in,https://localhost,http://localhost,capacitor://localhost"
-            - name: API_KEY_HEADER
-              value: "X-API-Key"
             - name: ENFORCE_API_KEYS
-              value: "1"
+              value: "0"
             - name: LOG_LEVEL
               value: "INFO"
             - name: MAX_RETRIEVAL_DOCS

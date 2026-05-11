@@ -36,6 +36,8 @@ _EXEMPT_PREFIXES = (
     "/openapi.json",
     "/static",           # must stay — serves the admin UI itself unauthenticated
     "/ws",  # WebSocket handles auth in-protocol
+    "/admin/api/auth/login",   # login must be reachable before a key exists
+    "/admin/api/auth/logout",  # logout must work even with an expired/invalid key
 )
 
 
@@ -55,6 +57,11 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 
         # Skip exempt paths
         if any(path.startswith(p) for p in _EXEMPT_PREFIXES):
+            return await call_next(request)
+
+        # If a session token is present, let the request through — _resolve_identity()
+        # in the route handler validates it. We only enforce API key for non-session requests.
+        if (request.headers.get("X-Admin-Session") or "").strip():
             return await call_next(request)
 
         api_key = (request.headers.get(settings.api_key_header) or "").strip()

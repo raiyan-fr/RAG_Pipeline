@@ -114,7 +114,7 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=_allow_credentials,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key", "Accept", "Origin"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Admin-Session", "Accept", "Origin"],
 )
 
 # ── Routers ───────────────────────────────────────────────────────────────────
