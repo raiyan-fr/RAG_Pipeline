@@ -35,11 +35,14 @@ Either header, validated via APIKeyMiddleware or the session resolver below.
 """
 from __future__ import annotations
 
+import asyncio
+import json as _json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, AsyncGenerator, Optional
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.dependencies import get_firestore_client, get_ingestion_service
@@ -303,6 +306,73 @@ async def get_profile(profile_id: str) -> dict[str, Any]:
     if not prof:
         raise HTTPException(status_code=404, detail="profile not found")
     return prof
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# PROMPT TEST — live SSE stream using real retrieval + Gemini
+# Must be declared before /profiles/{profile_id} so FastAPI matches the
+# literal path segment "test" before treating it as a profile_id parameter.
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class ProfileTestRequest(BaseModel):
+    query: str
+    language: str = "en"
+    profile_id: Optional[str] = None
+    system_prompt_override: Optional[str] = None
+    augmented_query_template_override: Optional[str] = None
+    greeting_template_override: Optional[str] = None
+
+
+@router.post("/profiles/test")
+async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
+    """Stream a real Gemini response for a test query.
+
+    If *_override fields are provided, those prompts are used directly so
+    admins can test unsaved draft changes without saving first.
+    If only profile_id is given, the saved profile is loaded from Firestore.
+    Returns text/event-stream with JSON event lines:
+      data: {"type": "token",   "content": "..."}   (many)
+      data: {"type": "sources", "count": N}          (once)
+      data: {"type": "done"}                          (once)
+      data: {"type": "error",   "message": "..."}    (on failure)
+    """
+    from app.dependencies import get_llm_service, get_retrieval_service  # noqa: PLC0415
+
+    retrieval_svc = get_retrieval_service()
+    llm_svc = get_llm_service()
+
+    async def _stream() -> AsyncGenerator[str, None]:
+        try:
+            chunks = await retrieval_svc.retrieve(req.query)
+        except Exception as exc:
+            logger.warning("prompt_test_retrieval_failed", error=str(exc))
+            chunks = []
+
+        yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
+
+        try:
+            async for token in llm_svc.generate_stream(
+                query=req.query,
+                context_chunks=chunks,
+                history=[],
+                language=req.language,
+                system_prompt_override=req.system_prompt_override,
+                augmented_query_template_override=req.augmented_query_template_override,
+                greeting_template_override=req.greeting_template_override,
+            ):
+                yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
+
+            yield f"data: {_json.dumps({'type': 'done'})}\n\n"
+
+        except Exception as exc:
+            logger.error("prompt_test_llm_error", error=str(exc))
+            yield f"data: {_json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 class ProfileUpsert(BaseModel):

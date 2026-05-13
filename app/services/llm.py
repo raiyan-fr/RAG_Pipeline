@@ -199,13 +199,26 @@ class LLMService:
         history: list[dict],
         language: str = "en",
         user_tier: str = "all",
+        system_prompt_override: str | None = None,
+        augmented_query_template_override: str | None = None,
+        greeting_template_override: str | None = None,
     ) -> AsyncGenerator[str, None]:
         import asyncio
 
         max_words = 200
 
-        # Resolve active profile from Firestore config_profiles collection
-        profile = await _load_active_profile(user_tier=user_tier)
+        # If overrides are provided (e.g. from admin prompt-test endpoint), use
+        # them directly and skip the Firestore profile lookup entirely.
+        if system_prompt_override or augmented_query_template_override or greeting_template_override:
+            profile = {
+                "id": "override",
+                "system_prompt": system_prompt_override or _FALLBACK_SYSTEM_PROMPT,
+                "augmented_query_template": augmented_query_template_override or _FALLBACK_AUGMENTED_TEMPLATE,
+                "greeting_template": greeting_template_override or _FALLBACK_GREETING_TEMPLATE,
+            }
+        else:
+            # Resolve active profile from Firestore config_profiles collection
+            profile = await _load_active_profile(user_tier=user_tier)
         system_prompt       = profile["system_prompt"]
         augmented_template  = profile["augmented_query_template"]
         greeting_template   = profile["greeting_template"]

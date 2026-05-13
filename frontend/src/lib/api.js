@@ -163,4 +163,45 @@ export const api = {
 
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
+
+  // Prompt test — async generator that yields SSE events from real Gemini
+  // Usage: for await (const evt of api.testPrompt(query, lang, overrides)) { ... }
+  // overrides: { system_prompt_override, augmented_query_template_override, greeting_template_override }
+  testPrompt: async function* (query, language = "en", overrides = {}) {
+    const base = auth.base();
+    if (!base) throw new Error("API base URL not configured");
+
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const apiKey = auth.apiKey();
+    const session = auth.session();
+    if (session) headers.set("X-Admin-Session", session);
+    else if (apiKey) headers.set("X-API-Key", apiKey);
+    else throw new AuthError("Not logged in");
+
+    const res = await fetch(base + "/admin/api/profiles/test", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, language, ...overrides }),
+    });
+
+    if (res.status === 401 || res.status === 403) throw new AuthError("Unauthorized");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop(); // keep incomplete line in buffer
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          try { yield JSON.parse(line.slice(6)); } catch { /* skip malformed */ }
+        }
+      }
+    }
+  },
 };
