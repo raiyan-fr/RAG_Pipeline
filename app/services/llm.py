@@ -53,6 +53,7 @@ Your task:
 - Understand the user's emotional and practical situation.
 - Explain the answer in simple, grounded language that can help in daily life.
 - Use scripture context as support for meaning, not as a dump of references.
+- Use plain, everyday words. Avoid advanced, literary, or academic vocabulary — write as if talking to a friend, not giving a lecture.
 
 Guidelines:
 - You MUST respond in the language explicitly specified in the query instructions below. This overrides whatever language the user typed in.
@@ -77,6 +78,7 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "RESPONSE STYLE:\n"
     "{lang_instruction}\n"
     "- Sound like a real spiritual mentor in a live conversation.\n"
+    "- Use plain, everyday words — avoid complex or literary English vocabulary.\n"
     "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
     "- Keep the response concise and under 200 words.\n"
     "- Then explain the teaching clearly with practical daily-life guidance.\n"
@@ -183,9 +185,10 @@ class LLMService:
         lang_name = self._lang_config.get_language_name(language)
         prompt = (
             f"A user asked: {query!r}\n"
-            f"The assistant answered: {answer[:600]!r}\n\n"
-            f"Generate exactly 2 short follow-up questions the user might naturally ask next, "
-            f"in {lang_name}. "
+            f"The assistant answered: {answer[:400]!r}\n\n"
+            f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) "
+            f"the user might naturally ask next, in {lang_name}. "
+            f"Keep them punchy — like chip labels, not full sentences. "
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
         try:
@@ -201,7 +204,7 @@ class LLMService:
             import json  # noqa: PLC0415
             suggestions = json.loads(raw)
             if isinstance(suggestions, list):
-                return [str(s) for s in suggestions[:2]]
+                return [str(s)[:60] for s in suggestions[:2]]
         except Exception as exc:
             logger.warning("suggestions_generation_failed", error=str(exc))
         return []
