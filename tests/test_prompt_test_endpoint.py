@@ -35,6 +35,7 @@ def _make_app():
          patch("app.services.llm.LLMService.__init__", return_value=None), \
          patch.dict("os.environ", {"ENFORCE_API_KEYS": "false"}):
         get_settings.cache_clear()
+        get_settings()  # warm cache while env var is patched so middleware sees enforce_api_keys=False
         from app.main import app
         return app
 
