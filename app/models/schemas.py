@@ -57,6 +57,11 @@ class WSDoneMessage(BaseModel):
     type: Literal["done"] = "done"
 
 
+class WSSuggestionsMessage(BaseModel):
+    type: Literal["suggestions"] = "suggestions"
+    suggestions: list[str]
+
+
 class WSErrorMessage(BaseModel):
     type: Literal["error"] = "error"
     message: str

@@ -29,6 +29,8 @@ class DocumentChunk(BaseModel):
     text: str
     embedding: Optional[list[float]] = None
     language: str
+    god: Optional[str] = None        # e.g. "krishna", "shiva", "vishnu"
+    scripture: Optional[str] = None  # e.g. "bhagavad_gita", "mahabharata"
     chunk_index: int
     char_start: int
     char_end: int

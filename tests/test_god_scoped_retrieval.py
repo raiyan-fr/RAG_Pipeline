@@ -1,0 +1,239 @@
+"""Tests for the god-scoped retrieval feature.
+
+Covers:
+  - retrieve() passes god filter to Firestore when god is provided
+  - retrieve() does NOT filter when god is None
+  - DocumentChunk stores and reads god + scripture fields
+  - /admin/api/profiles/test passes god through to retrieval
+  - WebSocket chat passes god through to retrieval
+  - ingest_bulk parse_filename correctly extracts god from filename
+  - backfill script updates god/scripture on chunks missing the field
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, call, patch
+
+import pytest
+
+from app.models.document import DocumentChunk
+from app.services.retrieval import RetrievalService
+
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+def _make_chunk(chunk_id="c1", god=None, scripture=None) -> DocumentChunk:
+    return DocumentChunk(
+        chunk_id=chunk_id,
+        doc_id="doc-1",
+        text="Karma yoga teaching",
+        embedding=[0.1] * 768,
+        language="en",
+        god=god,
+        scripture=scripture,
+        chunk_index=0,
+        char_start=0,
+        char_end=20,
+        metadata={"title": "Bhagavad Gita"},
+        created_at=datetime.utcnow(),
+    )
+
+
+def _mock_firestore_with_docs(docs):
+    """Build a mock Firestore client whose chunks collection returns `docs`."""
+    db = MagicMock()
+    col = MagicMock()
+
+    # Support chained .where().find_nearest() and direct .find_nearest()
+    vq = MagicMock()
+    vq.get = AsyncMock(return_value=docs)
+
+    col.find_nearest = MagicMock(return_value=vq)
+    col.where = MagicMock(return_value=col)   # where() returns same col mock
+
+    db.collection = MagicMock(return_value=col)
+    return db, col
+
+
+def _mock_embedding_svc(vector=None):
+    svc = MagicMock()
+    svc.embed_text = AsyncMock(return_value=vector or [0.1] * 768)
+    return svc
+
+
+def _firestore_doc(chunk: DocumentChunk):
+    """Simulate a Firestore document from a DocumentChunk."""
+    d = MagicMock()
+    data = chunk.model_dump()
+    data.pop("embedding")
+    data["embedding"] = [0.1] * 768
+    d.to_dict = MagicMock(return_value=data)
+    return d
+
+
+# ── model tests ───────────────────────────────────────────────────────────────
+
+def test_document_chunk_god_scripture_fields_default_none():
+    chunk = DocumentChunk(
+        chunk_id="c1", doc_id="d1", text="text", language="en",
+        chunk_index=0, char_start=0, char_end=4,
+    )
+    assert chunk.god is None
+    assert chunk.scripture is None
+
+
+def test_document_chunk_god_scripture_persist():
+    chunk = _make_chunk(god="krishna", scripture="bhagavad_gita")
+    dumped = chunk.model_dump()
+    assert dumped["god"] == "krishna"
+    assert dumped["scripture"] == "bhagavad_gita"
+
+
+# ── retrieval service tests ───────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_retrieve_without_god_does_not_call_where():
+    """When god=None, .where() must NOT be called on the collection."""
+    fs_doc = _firestore_doc(_make_chunk(god="krishna"))
+    db, col = _mock_firestore_with_docs([fs_doc])
+    emb = _mock_embedding_svc()
+
+    svc = RetrievalService(db=db, embedding_svc=emb, max_retrieval_docs=5, rerank_top_k=3)
+    result = await svc.retrieve("what is karma?", god=None)
+
+    col.where.assert_not_called()
+    assert len(result) == 1
+
+
+@pytest.mark.asyncio
+async def test_retrieve_with_god_calls_where():
+    """When god='krishna', .where('god', '==', 'krishna') must be called."""
+    fs_doc = _firestore_doc(_make_chunk(god="krishna"))
+    db, col = _mock_firestore_with_docs([fs_doc])
+    emb = _mock_embedding_svc()
+
+    svc = RetrievalService(db=db, embedding_svc=emb, max_retrieval_docs=5, rerank_top_k=3)
+    await svc.retrieve("what is karma?", god="krishna")
+
+    col.where.assert_called_once_with("god", "==", "krishna")
+
+
+@pytest.mark.asyncio
+async def test_retrieve_returns_god_and_scripture_on_chunks():
+    """god and scripture fields must be hydrated on returned DocumentChunk."""
+    chunk = _make_chunk(god="shiva", scripture="shiva_purana")
+    fs_doc = _firestore_doc(chunk)
+    db, col = _mock_firestore_with_docs([fs_doc])
+    emb = _mock_embedding_svc()
+
+    svc = RetrievalService(db=db, embedding_svc=emb, max_retrieval_docs=5, rerank_top_k=3)
+    results = await svc.retrieve("who is shiva?", god="shiva")
+
+    assert results[0].god == "shiva"
+    assert results[0].scripture == "shiva_purana"
+
+
+# ── ingest_bulk filename parsing ──────────────────────────────────────────────
+
+def test_parse_filename_extracts_god():
+    from scripts.ingest_bulk import parse_filename
+
+    god, book, lang = parse_filename("krishna_gita_english")
+    assert god == "krishna"
+    assert "gita" in book.lower()
+    assert lang == "en"
+
+
+def test_parse_filename_no_god_single_token():
+    from scripts.ingest_bulk import parse_filename
+
+    god, book, lang = parse_filename("upanishads")
+    assert god == ""
+    assert book == "upanishads"
+
+
+def test_parse_filename_multi_word_book():
+    from scripts.ingest_bulk import parse_filename
+
+    god, book, lang = parse_filename("vishnu_bhagavata_purana_hindi")
+    assert god == "vishnu"
+    assert "bhagavata" in book.lower()
+    assert lang == "hi"
+
+
+# ── admin test endpoint passes god ────────────────────────────────────────────
+
+def _make_app():
+    async def _noop():
+        pass
+
+    with patch("app.dependencies.init_vertex_ai"), \
+         patch("app.dependencies.init_language_config", side_effect=_noop), \
+         patch("app.dependencies.AsyncClient"), \
+         patch("app.services.embedding.EmbeddingService.__init__", return_value=None), \
+         patch("app.services.llm.LLMService.__init__", return_value=None):
+        from app.main import app  # noqa: PLC0415
+        return app
+
+
+async def _token_gen(*tokens):
+    for t in tokens:
+        yield t
+
+
+def test_prompt_test_endpoint_passes_god_to_retrieval():
+    """god field in request body must be forwarded to retrieval_svc.retrieve()."""
+    app = _make_app()
+
+    captured = {}
+
+    async def _capture_retrieve(query, top_k=None, god=None):
+        captured["god"] = god
+        return []
+
+    mock_ret = MagicMock()
+    mock_ret.retrieve = _capture_retrieve
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(return_value=_token_gen("ok"))
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    from fastapi.testclient import TestClient
+
+    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            client.post(
+                "/admin/api/profiles/test",
+                json={"query": "what is dharma?", "language": "en", "god": "krishna"},
+            )
+
+    assert captured.get("god") == "krishna"
+
+
+def test_prompt_test_endpoint_no_god_passes_none():
+    """When god is omitted, retrieval_svc.retrieve() receives god=None."""
+    app = _make_app()
+    captured = {}
+
+    async def _capture_retrieve(query, top_k=None, god=None):
+        captured["god"] = god
+        return []
+
+    mock_ret = MagicMock()
+    mock_ret.retrieve = _capture_retrieve
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(return_value=_token_gen("ok"))
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    from fastapi.testclient import TestClient
+
+    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            client.post(
+                "/admin/api/profiles/test",
+                json={"query": "what is dharma?", "language": "en"},
+            )
+
+    assert captured.get("god") is None

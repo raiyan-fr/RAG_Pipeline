@@ -317,6 +317,8 @@ async def get_profile(profile_id: str) -> dict[str, Any]:
 class ProfileTestRequest(BaseModel):
     query: str
     language: str = "en"
+    session_id: Optional[str] = None   # enables multi-turn history in the preview chat
+    god: Optional[str] = None         # narrow retrieval to a specific deity
     profile_id: Optional[str] = None
     system_prompt_override: Optional[str] = None
     augmented_query_template_override: Optional[str] = None
@@ -330,39 +332,62 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     If *_override fields are provided, those prompts are used directly so
     admins can test unsaved draft changes without saving first.
     If only profile_id is given, the saved profile is loaded from Firestore.
+    If session_id is provided, conversation history is loaded and saved so
+    the preview chat retains context across turns.
     Returns text/event-stream with JSON event lines:
       data: {"type": "token",   "content": "..."}   (many)
       data: {"type": "sources", "count": N}          (once)
       data: {"type": "done"}                          (once)
       data: {"type": "error",   "message": "..."}    (on failure)
     """
-    from app.dependencies import get_llm_service, get_retrieval_service  # noqa: PLC0415
+    from app.dependencies import get_chat_history_service, get_llm_service, get_retrieval_service  # noqa: PLC0415
 
     retrieval_svc = get_retrieval_service()
     llm_svc = get_llm_service()
+    history_svc = get_chat_history_service() if req.session_id else None
 
     async def _stream() -> AsyncGenerator[str, None]:
+        # Load history for multi-turn context
+        history = await history_svc.get_history(req.session_id) if history_svc else []
+
         try:
-            chunks = await retrieval_svc.retrieve(req.query)
+            chunks = await retrieval_svc.retrieve(req.query, god=req.god)
         except Exception as exc:
-            logger.warning("prompt_test_retrieval_failed", error=str(exc))
+            logger.warning("prompt_test_retrieval_failed", error=str(exc), god=req.god)
             chunks = []
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
+        full_response: list[str] = []
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
                 context_chunks=chunks,
-                history=[],
+                history=history,
                 language=req.language,
                 system_prompt_override=req.system_prompt_override,
                 augmented_query_template_override=req.augmented_query_template_override,
                 greeting_template_override=req.greeting_template_override,
             ):
+                full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
 
             yield f"data: {_json.dumps({'type': 'done'})}\n\n"
+
+            answer = "".join(full_response)
+
+            # Suggested follow-up queries
+            try:
+                suggestions = await llm_svc.generate_suggestions(req.query, answer, req.language)
+                if suggestions:
+                    yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
+            except Exception as exc:
+                logger.warning("prompt_test_suggestions_failed", error=str(exc))
+
+            # Persist conversation turn so the next message sees this context
+            if history_svc and req.session_id:
+                await history_svc.add_message(req.session_id, "user", req.query)
+                await history_svc.add_message(req.session_id, "assistant", answer)
 
         except Exception as exc:
             logger.error("prompt_test_llm_error", error=str(exc))

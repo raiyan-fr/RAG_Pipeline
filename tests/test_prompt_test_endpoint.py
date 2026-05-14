@@ -80,6 +80,7 @@ def _mock_retrieval(chunks):
 def _mock_llm(tokens):
     svc = MagicMock()
     svc.generate_stream = MagicMock(return_value=_token_generator(*tokens))
+    svc.generate_suggestions = AsyncMock(return_value=[])
     return svc
 
 
@@ -180,6 +181,7 @@ def test_prompt_test_llm_error_emits_error_event():
     mock_ret = _mock_retrieval([])
     mock_llm = MagicMock()
     mock_llm.generate_stream = MagicMock(return_value=_failing_gen())
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
 
     with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
          patch("app.dependencies.get_llm_service", return_value=mock_llm):
@@ -220,6 +222,7 @@ def test_prompt_test_default_language_is_en():
 
     mock_llm = MagicMock()
     mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
 
     with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
          patch("app.dependencies.get_llm_service", return_value=mock_llm):

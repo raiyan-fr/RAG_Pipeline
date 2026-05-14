@@ -47,17 +47,33 @@ class RetrievalService:
         self._max_docs = max_retrieval_docs
         self._top_k = rerank_top_k
 
-    async def retrieve(self, query: str, top_k: int | None = None) -> list[DocumentChunk]:
+    async def retrieve(
+        self,
+        query: str,
+        top_k: int | None = None,
+        god: str | None = None,
+    ) -> list[DocumentChunk]:
         """
-        Embed query → KNN search → dot-product rerank → return top_k chunks.
+        Embed query → KNN search (optionally filtered by god) → dot-product rerank → return top_k chunks.
+
+        Args:
+            query:  User query string.
+            top_k:  Override default rerank_top_k if provided.
+            god:    When set, narrows the vector search to chunks tagged with
+                    this god name (e.g. "krishna", "shiva"). Requires a
+                    composite Firestore index on (god ASC, embedding VECTOR).
+                    When None, all chunks are searched.
         """
         top_k = top_k or self._top_k
         start = time.monotonic()
 
         query_embedding = await self._embedding_svc.embed_text(query)
 
-        # Firestore vector KNN search
+        # Firestore vector KNN search — optionally pre-filter by god
         chunks_ref = self._db.collection("chunks")
+        if god:
+            chunks_ref = chunks_ref.where("god", "==", god)
+            logger.info("retrieval_god_filter", god=god)
         vq = chunks_ref.find_nearest(
             vector_field="embedding",
             query_vector=Vector(query_embedding),
@@ -84,6 +100,8 @@ class RetrievalService:
                 doc_id=data["doc_id"],
                 text=data["text"],
                 language=data.get("language", "unknown"),
+                god=data.get("god"),
+                scripture=data.get("scripture"),
                 chunk_index=data.get("chunk_index", 0),
                 char_start=data.get("char_start", 0),
                 char_end=data.get("char_end", 0),

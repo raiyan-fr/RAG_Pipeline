@@ -3,10 +3,23 @@
 // Sends real queries to /admin/api/profiles/test and streams Gemini tokens
 // via SSE, passing the current unsaved draft prompts as overrides so admins
 // test exactly what they are editing — not what is saved in Firestore.
+// Supports god-scoped retrieval: selecting a deity narrows the vector search
+// to only chunks tagged with that god (e.g. Krishna → Gita + Mahabharata only).
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
 import { api } from "../lib/api.js";
+
+const GODS = [
+  { value: "",        label: "All Deities" },
+  { value: "krishna", label: "Krishna" },
+  { value: "shiva",   label: "Shiva" },
+  { value: "vishnu",  label: "Vishnu" },
+  { value: "rama",    label: "Rama" },
+  { value: "devi",    label: "Devi" },
+  { value: "hanuman", label: "Hanuman" },
+  { value: "ganesh",  label: "Ganesh" },
+];
 
 export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const t = useTheme();
@@ -14,20 +27,33 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [lang, setLang] = useState("en");
+  const [god, setGod] = useState("");
   const [sourceCount, setSourceCount] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
   const ref = useRef(null);
   const abortRef = useRef(null);
+  // Stable session ID — persists across messages so history is retained.
+  // Reset to a fresh UUID whenever the user clears the chat.
+  const sessionId = useRef(crypto.randomUUID());
+
+  function clearChat() {
+    sessionId.current = crypto.randomUUID();
+    setMsgs([]);
+    setSourceCount(null);
+    setSuggestions([]);
+  }
 
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
 
   // Clear chat when prompts change so stale results aren't confusing
-  useEffect(() => { setMsgs([]); setSourceCount(null); }, [sysTxt, augTxt, grtTxt]);
+  useEffect(() => { clearChat(); }, [sysTxt, augTxt, grtTxt]);
 
-  async function send() {
-    const q = input.trim();
+  async function send(overrideQuery) {
+    const q = (overrideQuery || input).trim();
     if (!q || loading) return;
     setInput("");
     setSourceCount(null);
+    setSuggestions([]);
     setMsgs(p => [...p, { role: "user", text: q }]);
     setLoading(true);
 
@@ -40,6 +66,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         system_prompt_override: sysTxt || undefined,
         augmented_query_template_override: augTxt || undefined,
         greeting_template_override: grtTxt || undefined,
+        god: god || undefined,
+        session_id: sessionId.current,
       };
 
       for await (const evt of api.testPrompt(q, lang, overrides)) {
@@ -53,6 +81,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           setMsgs(p => p.map((m, i) =>
             i === aiIdx ? { ...m, streaming: false } : m
           ));
+        } else if (evt.type === "suggestions") {
+          setSuggestions(evt.suggestions || []);
         } else if (evt.type === "error") {
           setMsgs(p => p.map((m, i) =>
             i === aiIdx ? { ...m, text: `Error: ${evt.message}`, error: true, streaming: false } : m
@@ -85,7 +115,10 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           <select value={lang} onChange={e => setLang(e.target.value)} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
             {["en", "hi", "sa", "te", "ta", "bn", "mr"].map(l => <option key={l} value={l}>{l}</option>)}
           </select>
-          <button onClick={() => { setMsgs([]); setSourceCount(null); }} title="Clear chat" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.7rem" }}>✕</button>
+          <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
+            {GODS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
+          </select>
+          <button onClick={clearChat} title="Clear chat" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.7rem" }}>✕</button>
         </div>
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -119,9 +152,32 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         )}
         <div ref={ref}/>
       </div>
-      <div style={{ padding: "7px 10px", borderTop: `1px solid ${t.border}`, display: "flex", gap: 6 }}>
+      {suggestions.length > 0 && (
+        <div style={{ padding: "4px 10px 6px", display: "flex", gap: 5, flexWrap: "wrap", borderTop: `1px solid ${t.border}` }}>
+          {suggestions.map((s, i) => (
+            <button
+              key={i}
+              onClick={() => send(s)}
+              style={{
+                background: t.surface2,
+                border: `1px solid ${t.accent2}44`,
+                borderRadius: 12,
+                color: t.accent2,
+                fontSize: "0.68rem",
+                padding: "3px 10px",
+                cursor: "pointer",
+                fontFamily: "inherit",
+                transition: "background 0.15s",
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      <div style={{ padding: "7px 10px", borderTop: suggestions.length > 0 ? "none" : `1px solid ${t.border}`, display: "flex", gap: 6 }}>
         <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} placeholder="Test query..." style={{ flex: 1, background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 6, padding: "7px 10px", color: t.text, fontSize: "0.8rem", outline: "none", fontFamily: "inherit" }}/>
-        <button onClick={send} disabled={loading} style={{ width: 32, height: 32, borderRadius: 6, background: t.accent2, border: "none", color: "#fff", cursor: loading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", opacity: loading ? 0.4 : 1, flexShrink: 0 }}>
+        <button onClick={() => send()} disabled={loading} style={{ width: 32, height: 32, borderRadius: 6, background: t.accent2, border: "none", color: "#fff", cursor: loading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", opacity: loading ? 0.4 : 1, flexShrink: 0 }}>
           <I.Send/>
         </button>
       </div>

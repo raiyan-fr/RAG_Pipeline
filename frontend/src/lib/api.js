@@ -171,6 +171,8 @@ export const api = {
     const base = auth.base();
     if (!base) throw new Error("API base URL not configured");
 
+    const { god, session_id, ...promptOverrides } = overrides;
+
     const headers = new Headers({ "Content-Type": "application/json" });
     const apiKey = auth.apiKey();
     const session = auth.session();
@@ -181,7 +183,13 @@ export const api = {
     const res = await fetch(base + "/admin/api/profiles/test", {
       method: "POST",
       headers,
-      body: JSON.stringify({ query, language, ...overrides }),
+      body: JSON.stringify({
+        query,
+        language,
+        ...(session_id ? { session_id } : {}),
+        ...(god ? { god } : {}),
+        ...promptOverrides,
+      }),
     });
 
     if (res.status === 401 || res.status === 403) throw new AuthError("Unauthorized");

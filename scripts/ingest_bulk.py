@@ -153,6 +153,7 @@ async def ingest_all(
                     "filename": path.name,
                     "god": god,
                     "book": book,
+                    "scripture": book.lower().replace(" ", "_") if book else None,
                     "language": language,
                 },
             )

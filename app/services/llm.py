@@ -171,6 +171,41 @@ class LLMService:
             contents.append({"role": role, "parts": [{"text": msg["content"]}]})
         return contents
 
+    async def generate_suggestions(
+        self,
+        query: str,
+        answer: str,
+        language: str = "en",
+    ) -> list[str]:
+        """Return 2 short follow-up question suggestions in the same language."""
+        import asyncio  # noqa: PLC0415
+
+        lang_name = self._lang_config.get_language_name(language)
+        prompt = (
+            f"A user asked: {query!r}\n"
+            f"The assistant answered: {answer[:600]!r}\n\n"
+            f"Generate exactly 2 short follow-up questions the user might naturally ask next, "
+            f"in {lang_name}. "
+            f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
+        )
+        try:
+            response = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: self._model.generate_content(prompt),
+            )
+            raw = response.text.strip()
+            # Strip markdown code fences if present
+            if raw.startswith("```"):
+                raw = re.sub(r"^```[^\n]*\n?", "", raw)
+                raw = re.sub(r"```$", "", raw).strip()
+            import json  # noqa: PLC0415
+            suggestions = json.loads(raw)
+            if isinstance(suggestions, list):
+                return [str(s) for s in suggestions[:2]]
+        except Exception as exc:
+            logger.warning("suggestions_generation_failed", error=str(exc))
+        return []
+
     def _is_simple_greeting(self, query: str) -> bool:
         normalized = re.sub(r"[\s!.,?।-]+", "", query.lower())
         return normalized in {

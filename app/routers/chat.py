@@ -47,6 +47,7 @@ from app.models.schemas import (
     WSDoneMessage,
     WSErrorMessage,
     WSSourcesMessage,
+    WSSuggestionsMessage,
     WSTokenMessage,
 )
 from app.utils.logging import get_logger, request_id_var
@@ -125,6 +126,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 session_id = data.get("session_id", "").strip()
                 language = data.get("language", "en").strip()
                 uid = data.get("uid", "").strip()
+                god = (data.get("god") or "").strip() or None
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -159,9 +161,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     language=language,
                 )
 
-                # Retrieve relevant chunks
+                # Retrieve relevant chunks — optionally narrow by god
                 try:
-                    chunks = await retrieval_svc.retrieve(query)
+                    chunks = await retrieval_svc.retrieve(query, god=god)
                 except Exception as exc:
                     # Most commonly: Firestore vector index missing / misconfigured.
                     # We still want the chat to work, so we fall back to LLM-only.
@@ -171,6 +173,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         session_id=session_id,
                         uid=uid,
                         language=language,
+                        god=god,
                     )
                     chunks = []
 
@@ -202,8 +205,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # Done
                 await websocket.send_text(WSDoneMessage().model_dump_json())
 
-                # Persist to history
                 answer = "".join(full_response)
+
+                # Suggested follow-up queries
+                try:
+                    suggestions = await llm_svc.generate_suggestions(query, answer, language)
+                    if suggestions:
+                        await websocket.send_text(
+                            WSSuggestionsMessage(suggestions=suggestions).model_dump_json()
+                        )
+                except Exception as exc:
+                    logger.warning("suggestions_send_failed", error=str(exc))
+
+                # Persist to history
                 await history_svc.add_message(session_id, "user", query)
                 await history_svc.add_message(session_id, "assistant", answer)
 

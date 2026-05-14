@@ -31,7 +31,7 @@ class FakeRetrievalService:
     def __init__(self, chunks=None):
         self._chunks = chunks or [FakeChunk()]
 
-    async def retrieve(self, query):
+    async def retrieve(self, query, **kwargs):
         return self._chunks
 
 
@@ -39,9 +39,12 @@ class FakeLLMService:
     def __init__(self, tokens=None):
         self._tokens = tokens or ["Hello ", "from ", "the divine."]
 
-    async def generate_stream(self, query, chunks, history, language):
+    async def generate_stream(self, query, chunks, history, language, **kwargs):
         for t in self._tokens:
             yield t
+
+    async def generate_suggestions(self, query, answer, language="en"):
+        return []
 
 
 class FakeChatHistoryService:

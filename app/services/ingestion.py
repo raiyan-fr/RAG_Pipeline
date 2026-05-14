@@ -95,7 +95,9 @@ class IngestionService:
             embeddings = await self._embedding_svc.embed_batch(texts)
             logger.info("embedding_complete", doc_id=doc_id, chunks=len(embeddings))
 
-            # 4. Store chunks
+            # 4. Store chunks — propagate god/scripture from doc-level metadata
+            god = metadata.get("god") or None
+            scripture = metadata.get("scripture") or None
             for raw, emb in zip(raw_chunks, embeddings):
                 chunk = DocumentChunk(
                     chunk_id=raw["chunk_id"],
@@ -103,6 +105,8 @@ class IngestionService:
                     text=raw["text"],
                     embedding=emb,
                     language=raw["language"],
+                    god=god,
+                    scripture=scripture,
                     chunk_index=raw["chunk_index"],
                     char_start=raw["char_start"],
                     char_end=raw["char_end"],
