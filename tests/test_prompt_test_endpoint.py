@@ -26,16 +26,11 @@ def _make_app():
     async def _noop():
         pass
 
-    from app.config import get_settings
-    get_settings.cache_clear()                        # clear the cache first
     with patch("app.dependencies.init_vertex_ai"), \
          patch("app.dependencies.init_language_config", side_effect=_noop), \
          patch("app.dependencies.AsyncClient"), \
          patch("app.services.embedding.EmbeddingService.__init__", return_value=None), \
-         patch("app.services.llm.LLMService.__init__", return_value=None), \
-         patch.dict("os.environ", {"ENFORCE_API_KEYS": "false"}):
-        get_settings.cache_clear()
-        get_settings()  # warm cache while env var is patched so middleware sees enforce_api_keys=False
+         patch("app.services.llm.LLMService.__init__", return_value=None):
         from app.main import app
         return app
 

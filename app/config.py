@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     vertex_embedding_model: str = "text-multilingual-embedding-002"
     vertex_llm_model: str = "gemini-2.5-flash"
     api_key_header: str = "X-API-Key"
-    enforce_api_keys: bool = True
+    enforce_api_keys: bool = False
     log_level: str = "INFO"
     max_retrieval_docs: int = 20
     rerank_top_k: int = 5

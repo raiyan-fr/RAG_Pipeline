@@ -6,7 +6,19 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.config import Settings, get_settings
+
+
+@pytest.fixture(autouse=True)
+def _reset_settings_cache():
+    """Clear the lru_cache on get_settings before every test.
+
+    Prevents a test that runs first from locking in settings (e.g. enforce_api_keys=True)
+    that then bleed into later tests regardless of env patches.
+    """
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture
