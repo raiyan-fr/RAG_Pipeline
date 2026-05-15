@@ -49,10 +49,40 @@ cd "path/to/rag-engine/Translation Pipeline"
 
 ---
 
-## Step 2: Install Python dependencies
+## Step 2: Create a virtual environment and install dependencies
+
+Using a venv keeps all dependencies isolated from your system Python — recommended.
+
+**macOS / Linux:**
 
 ```bash
+python3 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
+```
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**Windows (CMD):**
+
+```cmd
+python -m venv venv
+venv\Scripts\activate.bat
+pip install -r requirements.txt
+```
+
+Your terminal prompt will show `(venv)` when the environment is active. Always activate it before running `server.py`.
+
+To deactivate when you're done:
+
+```bash
+deactivate
 ```
 
 This installs:
@@ -64,8 +94,6 @@ This installs:
 - `pytesseract` — OCR for scanned images
 - `pdf2image` — converts PDF pages to images (fallback OCR)
 - `langdetect` — detects source language of your files
-
-If `pip` doesn't work, try `pip3` instead.
 
 ---
 
@@ -404,13 +432,33 @@ Re-upload via the Web UI. Already-translated output in `translated_corpus/` will
 
 ## Quick start (copy-paste)
 
+**macOS / Linux:**
+
 ```bash
 # One-time setup
+python3 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
-brew install tesseract tesseract-lang   # macOS
+brew install tesseract tesseract-lang   # macOS — skip if no image files
 export OPENAI_API_KEY="sk-proj-your-key"
 
-# Run the web UI
+# Every time you want to run it
+source venv/bin/activate
+python server.py
+# Open http://localhost:5000, upload files, done.
+```
+
+**Windows (PowerShell):**
+
+```powershell
+# One-time setup
+python -m venv venv
+venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:OPENAI_API_KEY = "sk-proj-your-key"
+
+# Every time you want to run it
+venv\Scripts\Activate.ps1
 python server.py
 # Open http://localhost:5000, upload files, done.
 ```
