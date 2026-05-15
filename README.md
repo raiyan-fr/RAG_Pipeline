@@ -266,10 +266,39 @@ curl -X POST http://localhost:8090/admin/ingest/text \
 
 ### Bulk ingest from files
 
+File naming convention: `{god}_{book}_{language}.txt` (e.g. `krishna_gita_english.txt`, `hanuman_hanumanchalisa_hindi.txt`)
+
+There are two translated corpus locations. Use whichever fits your situation:
+
+**Option A — `data/translated_corpus` (legacy, committed to git)**
+
+This corpus was generated earlier and pushed directly into the repo. It is a flat directory — no subdirectories.
+
 ```bash
-# File naming convention: Title_language.txt  (e.g. BhagavadGita_sa.txt)
-python scripts/ingest_bulk.py --project harehare-d441a --dir ./data/scriptures
+# Dry run first to verify parsed metadata
+python scripts/ingest_bulk.py --project harehare-d441a \
+  --dir ./data/translated_corpus --dry-run
+
+# Real ingest
+python scripts/ingest_bulk.py --project harehare-d441a \
+  --dir ./data/translated_corpus
 ```
+
+**Option B — `Translation Pipeline/translated_corpus` (preferred going forward)**
+
+Fresh output from the Translation Pipeline. Files exist both at the root and inside god-specific subdirectories (`hanuman/`, `krishna/`, etc.), so pass `--recursive`.
+
+```bash
+# Dry run first
+python scripts/ingest_bulk.py --project harehare-d441a \
+  --dir "./Translation Pipeline/translated_corpus" --recursive --dry-run
+
+# Real ingest
+python scripts/ingest_bulk.py --project harehare-d441a \
+  --dir "./Translation Pipeline/translated_corpus" --recursive
+```
+
+> Quote the path — the space in `Translation Pipeline` will break the shell otherwise.
 
 ---
 

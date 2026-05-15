@@ -1,0 +1,36 @@
+{
+  "god": "saraswati",
+  "book": "stotra",
+  "source_file": "saraswati_stotra.pdf",
+  "source_language": "hi",
+  "chapters_count": 1,
+  "translated_languages": [
+    "english",
+    "hindi",
+    "sanskrit"
+  ],
+  "files": {
+    "english": {
+      "filename": "saraswati_stotra_english.txt",
+      "char_count": 5762,
+      "word_count": 947,
+      "checksum": "2a78fcb5f2478d68a42cc3821bea904e"
+    },
+    "hindi": {
+      "filename": "saraswati_stotra_hindi.txt",
+      "char_count": 4482,
+      "word_count": 797,
+      "checksum": "3f210616587b1b28c7c4af06538fa557"
+    },
+    "sanskrit": {
+      "filename": "saraswati_stotra_sanskrit.txt",
+      "char_count": 3415,
+      "word_count": 382,
+      "checksum": "19e1f07e5cd50f61abd13b52ba121948"
+    }
+  },
+  "processing_time_seconds": 38.28,
+  "created_at": "2026-03-24T05:20:13.744527",
+  "pipeline_version": "2.0",
+  "model": "gpt-4.1"
+}

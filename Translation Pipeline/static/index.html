@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scripture Corpus Creator</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@300;400;600&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f0e0d;
+    --surface: #1a1816;
+    --surface-2: #252220;
+    --border: #3a3530;
+    --text: #e8e0d6;
+    --text-dim: #9a9088;
+    --accent: #d4a853;
+    --accent-dim: #b08a3a;
+    --success: #5cb85c;
+    --error: #d9534f;
+    --saffron: #e87f35;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Crimson Pro', Georgia, serif;
+    min-height: 100vh;
+    line-height: 1.6;
+  }
+
+  /* ── Header ────────────────────────────── */
+  .header {
+    text-align: center;
+    padding: 3rem 1rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #1a1510 0%, var(--bg) 100%);
+  }
+
+  .header h1 {
+    font-size: 2.4rem;
+    font-weight: 300;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 0.3rem;
+  }
+
+  .header .sanskrit {
+    font-family: 'Noto Sans Devanagari', serif;
+    font-size: 1.1rem;
+    color: var(--text-dim);
+    font-weight: 300;
+    letter-spacing: 0.05em;
+  }
+
+  .header .sub {
+    font-size: 0.9rem;
+    color: var(--text-dim);
+    margin-top: 0.5rem;
+    font-style: italic;
+  }
+
+  /* ── Container ─────────────────────────── */
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+  }
+
+  /* ── Config Panel ──────────────────────── */
+  .config-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  .config-panel h3 {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    margin-bottom: 1rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .config-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+
+  .config-field label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    margin-bottom: 0.3rem;
+    font-family: 'JetBrains Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .config-field input, .config-field select {
+    width: 100%;
+    padding: 0.6rem 0.8rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem;
+  }
+
+  .config-field input:focus, .config-field select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .config-field input::placeholder {
+    color: #5a5550;
+  }
+
+  /* ── Drop Zone ─────────────────────────── */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    background: var(--surface);
+    margin-bottom: 2rem;
+    position: relative;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: #1f1b15;
+  }
+
+  .drop-zone.dragover {
+    box-shadow: 0 0 30px rgba(212, 168, 83, 0.15);
+  }
+
+  .drop-zone .icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    display: block;
+  }
+
+  .drop-zone h2 {
+    font-size: 1.3rem;
+    font-weight: 400;
+    margin-bottom: 0.5rem;
+    color: var(--text);
+  }
+
+  .drop-zone p {
+    font-size: 0.9rem;
+    color: var(--text-dim);
+    font-style: italic;
+  }
+
+  .drop-zone .formats {
+    margin-top: 1rem;
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .drop-zone .formats span {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    padding: 0.2rem 0.6rem;
+    background: var(--surface-2);
+    border-radius: 3px;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+  }
+
+  #fileInput { display: none; }
+
+  /* ── File List ─────────────────────────── */
+  .file-list {
+    margin-bottom: 2rem;
+  }
+
+  .file-list h3 {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    margin-bottom: 0.8rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.7rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 0.5rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+  }
+
+  .file-item .name {
+    color: var(--text);
+    flex: 1;
+  }
+
+  .file-item .size {
+    color: var(--text-dim);
+    margin-left: 1rem;
+  }
+
+  .file-item .remove {
+    color: var(--error);
+    cursor: pointer;
+    margin-left: 1rem;
+    font-size: 1.1rem;
+    opacity: 0.6;
+    transition: opacity 0.2s;
+  }
+
+  .file-item .remove:hover { opacity: 1; }
+
+  /* ── Buttons ───────────────────────────── */
+  .btn-process {
+    width: 100%;
+    padding: 1rem;
+    background: linear-gradient(135deg, var(--accent-dim), var(--accent));
+    color: var(--bg);
+    border: none;
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+
+  .btn-process:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px rgba(212, 168, 83, 0.3);
+  }
+
+  .btn-process:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  /* ── Progress ──────────────────────────── */
+  .progress-section {
+    display: none;
+    margin-top: 2rem;
+  }
+
+  .progress-section.active { display: block; }
+
+  .progress-bar-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    height: 8px;
+    margin: 1rem 0;
+  }
+
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--saffron), var(--accent));
+    width: 0%;
+    transition: width 0.5s ease;
+    border-radius: 6px;
+  }
+
+  .status-text {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    text-align: center;
+  }
+
+  .status-text.error { color: var(--error); }
+  .status-text.success { color: var(--success); }
+
+  /* ── Results ───────────────────────────── */
+  .results-section {
+    display: none;
+    margin-top: 2rem;
+  }
+
+  .results-section.active { display: block; }
+
+  .results-section h3 {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--success);
+    margin-bottom: 1rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.2rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .result-card .title {
+    font-size: 1.1rem;
+    color: var(--accent);
+    margin-bottom: 0.5rem;
+  }
+
+  .result-card .meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+  }
+
+  .output-files {
+    margin-top: 1rem;
+  }
+
+  .output-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.8rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    margin-bottom: 0.3rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+  }
+
+  .output-file a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .output-file a:hover {
+    text-decoration: underline;
+  }
+
+  .lang-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 3px;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .lang-badge.english { background: #1a3a5c; color: #6db3f8; }
+  .lang-badge.hindi   { background: #5c3a1a; color: #f8a86d; }
+  .lang-badge.sanskrit { background: #3a5c1a; color: #a8f86d; }
+
+  /* ── Stats ─────────────────────────────── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.8rem;
+    margin-top: 1.5rem;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem;
+    text-align: center;
+  }
+
+  .stat-card .value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.4rem;
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .stat-card .label {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 0.3rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Footer ────────────────────────────── */
+  .footer {
+    text-align: center;
+    padding: 2rem;
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    font-style: italic;
+    border-top: 1px solid var(--border);
+    margin-top: 3rem;
+  }
+
+  @media (max-width: 600px) {
+    .config-grid { grid-template-columns: 1fr; }
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .header h1 { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Scripture Corpus Creator</h1>
+  <div class="sanskrit">शास्त्र-संग्रह-निर्माता</div>
+  <p class="sub">Automated translation pipeline for RAG vector ingestion</p>
+</div>
+
+<div class="container">
+
+  <!-- Config -->
+  <div class="config-panel">
+    <h3>⚙ Configuration</h3>
+    <div class="config-grid">
+      <div class="config-field">
+        <label>OpenAI API Key</label>
+        <input type="password" id="apiKey" placeholder="sk-..." />
+      </div>
+      <div class="config-field">
+        <label>Model</label>
+        <select id="model">
+          <option value="gpt-4.1-mini" selected>gpt-4.1-mini (cost-effective)</option>
+          <option value="gpt-4.1">gpt-4.1 (highest quality)</option>
+          <option value="gpt-4o">gpt-4o</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drop Zone -->
+  <div class="drop-zone" id="dropZone">
+    <span class="icon">📜</span>
+    <h2>Drop your scripture files here</h2>
+    <p>or click to browse files</p>
+    <div class="formats">
+      <span>.pdf</span>
+      <span>.png</span>
+      <span>.jpg</span>
+      <span>.txt</span>
+      <span>.md</span>
+      <span>.tiff</span>
+    </div>
+    <input type="file" id="fileInput" multiple
+      accept=".pdf,.png,.jpg,.jpeg,.tiff,.bmp,.webp,.txt,.md" />
+  </div>
+
+  <!-- File List -->
+  <div class="file-list" id="fileList" style="display:none">
+    <h3>📁 Selected Files</h3>
+    <div id="fileItems"></div>
+    <p style="font-size: 0.75rem; color: var(--text-dim); margin-top: 0.5rem; font-family: 'JetBrains Mono', monospace;">
+      ⚡ Name files as: <strong>godName_bookName.ext</strong> — e.g., krishna_gita.pdf, shiva_shivpurana.txt
+    </p>
+  </div>
+
+  <!-- Process Button -->
+  <button class="btn-process" id="btnProcess" disabled onclick="startProcessing()">
+    ✦ Begin Translation Pipeline ✦
+  </button>
+
+  <!-- Progress -->
+  <div class="progress-section" id="progressSection">
+    <div class="progress-bar-container">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <p class="status-text" id="statusText">Initializing pipeline...</p>
+  </div>
+
+  <!-- Results -->
+  <div class="results-section" id="resultsSection">
+    <h3>✓ Translation Complete</h3>
+
+    <div class="stats-grid" id="statsGrid"></div>
+    <div class="output-files" id="outputFiles"></div>
+
+    <button class="btn-process" id="btnDownloadAll" style="margin-top: 1.5rem"
+      onclick="downloadAll()">
+      ↓ Download All Translations (ZIP)
+    </button>
+  </div>
+</div>
+
+<div class="footer">
+  Translation powered by OpenAI &middot; Built for RAG vector systems
+</div>
+
+<script>
+  // ── State ─────────────────────────────────
+  let selectedFiles = [];
+  let currentJobId = null;
+  let pollInterval = null;
+
+  const dropZone   = document.getElementById('dropZone');
+  const fileInput   = document.getElementById('fileInput');
+  const fileList    = document.getElementById('fileList');
+  const fileItems   = document.getElementById('fileItems');
+  const btnProcess  = document.getElementById('btnProcess');
+  const progressSec = document.getElementById('progressSection');
+  const progressBar = document.getElementById('progressBar');
+  const statusText  = document.getElementById('statusText');
+  const resultsSec  = document.getElementById('resultsSection');
+
+  // ── Drag & Drop ───────────────────────────
+  dropZone.addEventListener('click', () => fileInput.click());
+
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+
+  fileInput.addEventListener('change', (e) => {
+    handleFiles(e.target.files);
+  });
+
+  function handleFiles(fileListObj) {
+    for (const f of fileListObj) {
+      if (!selectedFiles.find(sf => sf.name === f.name)) {
+        selectedFiles.push(f);
+      }
+    }
+    renderFileList();
+  }
+
+  function removeFile(idx) {
+    selectedFiles.splice(idx, 1);
+    renderFileList();
+  }
+
+  function renderFileList() {
+    if (selectedFiles.length === 0) {
+      fileList.style.display = 'none';
+      btnProcess.disabled = true;
+      return;
+    }
+
+    fileList.style.display = 'block';
+    btnProcess.disabled = false;
+
+    fileItems.innerHTML = selectedFiles.map((f, i) => `
+      <div class="file-item">
+        <span class="name">${f.name}</span>
+        <span class="size">${(f.size / 1024).toFixed(1)} KB</span>
+        <span class="remove" onclick="removeFile(${i})">×</span>
+      </div>
+    `).join('');
+  }
+
+  // ── Upload & Process ──────────────────────
+  async function startProcessing() {
+    const apiKey = document.getElementById('apiKey').value;
+    const model  = document.getElementById('model').value;
+
+    if (!apiKey) {
+      alert('Please enter your OpenAI API key');
+      return;
+    }
+
+    btnProcess.disabled = true;
+    progressSec.classList.add('active');
+    resultsSec.classList.remove('active');
+
+    // Build form data
+    const formData = new FormData();
+    formData.append('api_key', apiKey);
+    formData.append('model', model);
+    selectedFiles.forEach(f => formData.append('files', f));
+
+    statusText.textContent = 'Uploading files...';
+    statusText.className = 'status-text';
+    progressBar.style.width = '10%';
+
+    try {
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData
+      });
+
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      currentJobId = data.job_id;
+      statusText.textContent = 'Pipeline started. Processing...';
+      progressBar.style.width = '25%';
+
+      // Poll for status
+      pollInterval = setInterval(checkStatus, 2000);
+
+    } catch (err) {
+      statusText.textContent = `Error: ${err.message}`;
+      statusText.className = 'status-text error';
+      btnProcess.disabled = false;
+    }
+  }
+
+  async function checkStatus() {
+    if (!currentJobId) return;
+
+    try {
+      const res = await fetch(`/api/status/${currentJobId}`);
+      const data = await res.json();
+
+      if (data.status === 'processing') {
+        progressBar.style.width = '60%';
+        statusText.textContent = 'Translating... (this may take a few minutes per file)';
+
+      } else if (data.status === 'completed') {
+        clearInterval(pollInterval);
+        progressBar.style.width = '100%';
+        statusText.textContent = 'Translation complete!';
+        statusText.className = 'status-text success';
+        showResults(data);
+
+      } else if (data.status === 'failed') {
+        clearInterval(pollInterval);
+        statusText.textContent = `Pipeline failed: ${data.error}`;
+        statusText.className = 'status-text error';
+        btnProcess.disabled = false;
+      }
+
+    } catch (err) {
+      console.error('Status check failed:', err);
+    }
+  }
+
+  // ── Results ───────────────────────────────
+  function showResults(data) {
+    resultsSec.classList.add('active');
+
+    const stats = data.stats || {};
+    const results = data.results || [];
+
+    document.getElementById('statsGrid').innerHTML = `
+      <div class="stat-card">
+        <div class="value">${results.length}</div>
+        <div class="label">Files Processed</div>
+      </div>
+      <div class="stat-card">
+        <div class="value">${stats.calls || 0}</div>
+        <div class="label">API Calls</div>
+      </div>
+      <div class="stat-card">
+        <div class="value">${((stats.tokens_in || 0) / 1000).toFixed(1)}k</div>
+        <div class="label">Tokens In</div>
+      </div>
+      <div class="stat-card">
+        <div class="value">${((stats.tokens_out || 0) / 1000).toFixed(1)}k</div>
+        <div class="label">Tokens Out</div>
+      </div>
+    `;
+
+    const files = data.output_files || [];
+    document.getElementById('outputFiles').innerHTML = files.map(f => {
+      const name = f.split('/').pop();
+      let langClass = '';
+      if (name.includes('english')) langClass = 'english';
+      else if (name.includes('hindi')) langClass = 'hindi';
+      else if (name.includes('sanskrit')) langClass = 'sanskrit';
+
+      return `
+        <div class="output-file">
+          <span>${name}</span>
+          ${langClass ? `<span class="lang-badge ${langClass}">${langClass}</span>` : ''}
+          <a href="/api/download/${f}" download>Download</a>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function downloadAll() {
+    if (currentJobId) {
+      window.location.href = `/api/download-all/${currentJobId}`;
+    }
+  }
+</script>
+
+</body>
+</html>

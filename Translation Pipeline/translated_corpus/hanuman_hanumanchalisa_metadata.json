@@ -1,0 +1,43 @@
+{
+  "god": "hanuman",
+  "book": "hanumanchalisa",
+  "source_file": "hanumanchalisa (1 files)",
+  "source_language": "id",
+  "chapters_count": 1,
+  "translated_languages": [
+    "english",
+    "hindi",
+    "sanskrit"
+  ],
+  "files": {
+    "english": {
+      "filename": "hanuman_hanumanchalisa_english.txt",
+      "char_count": 4485,
+      "word_count": 832,
+      "verse_count": 55,
+      "checksum": "0b4e437d80d41c8d1e4de2c3b89f9bea"
+    },
+    "hindi": {
+      "filename": "hanuman_hanumanchalisa_hindi.txt",
+      "char_count": 2719,
+      "word_count": 562,
+      "verse_count": 56,
+      "checksum": "d299d16e421879534e575471e6ba1a6c"
+    },
+    "sanskrit": {
+      "filename": "hanuman_hanumanchalisa_sanskrit.txt",
+      "char_count": 2753,
+      "word_count": 513,
+      "verse_count": 56,
+      "checksum": "8463eee30c222a255ab4a1b6d67e8795"
+    }
+  },
+  "processing_time_seconds": 51.53,
+  "created_at": "2026-05-14T12:55:33.232637",
+  "pipeline_version": "2.0",
+  "model": "gpt-4.1",
+  "structure": {
+    "flat": "hanuman_hanumanchalisa_english.txt",
+    "chapter_wise": "hanuman/hanumanchalisa/chapter_XX/"
+  }
+}

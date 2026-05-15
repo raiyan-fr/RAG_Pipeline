@@ -1,0 +1,5 @@
+{
+  "_comment": "Filename to god/book mappings. Auto-populated by the pipeline when it classifies content via OpenAI. You can also add entries manually here.",
+  "_usage": "Add entries like: \"actual_filename.pdf\": {\"god\": \"krishna\", \"book\": \"gita\"}",
+  "_how_auto_detection_works": "When a file like scan_003.jpg is uploaded and the filename gives no clue, the pipeline reads the first 800 chars of extracted text, sends it to OpenAI for classification, and saves the result here automatically. Next time you run with the same file, it skips classification and uses this cached mapping."
+}

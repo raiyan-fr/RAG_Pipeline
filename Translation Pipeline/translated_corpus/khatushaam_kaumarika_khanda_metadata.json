@@ -1,0 +1,43 @@
+{
+  "god": "khatushaam",
+  "book": "kaumarika_khanda",
+  "source_file": "kaumarika_khanda (1 files)",
+  "source_language": "en",
+  "chapters_count": 1,
+  "translated_languages": [
+    "english",
+    "hindi",
+    "sanskrit"
+  ],
+  "files": {
+    "english": {
+      "filename": "khatushaam_kaumarika_khanda_english.txt",
+      "char_count": 15512,
+      "word_count": 2795,
+      "verse_count": 107,
+      "checksum": "f3df0ad59cd5b43bfab9c68a723e71e1"
+    },
+    "hindi": {
+      "filename": "khatushaam_kaumarika_khanda_hindi.txt",
+      "char_count": 13786,
+      "word_count": 2726,
+      "verse_count": 107,
+      "checksum": "eb9693d92ce96f215591e371e358b295"
+    },
+    "sanskrit": {
+      "filename": "khatushaam_kaumarika_khanda_sanskrit.txt",
+      "char_count": 11709,
+      "word_count": 1748,
+      "verse_count": 109,
+      "checksum": "7160366a4850a93dbd1ab951725e8832"
+    }
+  },
+  "processing_time_seconds": 214.25,
+  "created_at": "2026-04-09T14:39:31.964274",
+  "pipeline_version": "2.0",
+  "model": "gpt-4.1",
+  "structure": {
+    "flat": "khatushaam_kaumarika_khanda_english.txt",
+    "chapter_wise": "khatushaam/kaumarika_khanda/chapter_XX/"
+  }
+}
