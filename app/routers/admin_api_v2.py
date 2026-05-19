@@ -438,7 +438,8 @@ async def text_to_speech(req: TTSRequest) -> Response:
     Gemini is still generating — dramatically cuts perceived latency.
     Returns a streaming WAV response (24 kHz 16-bit mono).
     """
-    import re, wave, struct, io  # noqa: PLC0415
+    import re  # noqa: PLC0415
+    import struct  # noqa: PLC0415
 
     # ── 1. Clean text ──────────────────────────────────────────────────────
     # Drop blockquote lines (Sanskrit verses) — long & mispronounced.
@@ -478,7 +479,8 @@ async def text_to_speech(req: TTSRequest) -> Response:
     from google import genai          # noqa: PLC0415
     from google.genai import types as _gtypes  # noqa: PLC0415
     from app.config import get_settings  # noqa: PLC0415
-    import queue as _queue, threading  # noqa: PLC0415
+    import queue as _queue  # noqa: PLC0415
+    import threading  # noqa: PLC0415
 
     _settings = get_settings()
     _gai = genai.Client(vertexai=True, project=_settings.google_cloud_project, location="us-central1")

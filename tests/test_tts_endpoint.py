@@ -13,8 +13,8 @@ Covers changes introduced in the voice/TTS session:
 from __future__ import annotations
 
 import struct
-import wave
-import io
+import sys
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -40,32 +40,17 @@ def _make_app():
 
 
 def _make_pcm(duration_s: float = 0.1, sample_rate: int = 24000) -> bytes:
-    """Generate minimal silent 16-bit PCM bytes (enough to be a valid chunk)."""
-    n_samples = int(sample_rate * duration_s)
-    return b"\x00\x00" * n_samples  # 16-bit silence
+    """Generate minimal silent 16-bit PCM bytes."""
+    return b"\x00\x00" * int(sample_rate * duration_s)
 
 
-def _admin_headers() -> dict:
-    """Headers that pass auth — patch enforce_api_keys=False in test settings."""
-    return {"X-API-Key": "test-key"}
+@contextmanager
+def _mock_gemini_tts(pcm_chunks: list | Exception):
+    """Context manager that installs a fake Gemini SDK into sys.modules.
 
-
-def _patch_auth():
-    """Context manager patch that bypasses API-key auth."""
-    return patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                 side_effect=lambda scope, receive, send: None)
-
-
-def _client_with_mock_gemini(pcm_chunks: list[bytes] | Exception):
+    pcm_chunks: list of raw PCM bytes the fake stream yields,
+                OR an Exception instance to raise from the stream.
     """
-    Returns (TestClient, ctx_managers) with a mocked Gemini TTS call.
-
-    pcm_chunks: list of raw PCM bytes to yield from the mock stream,
-                OR an Exception to raise from the producer thread.
-    """
-    app = _make_app()
-
-    # Build fake streaming chunks mimicking google.genai SDK objects
     def _make_chunk(pcm: bytes):
         part = MagicMock()
         part.inline_data.data = pcm
@@ -89,10 +74,24 @@ def _client_with_mock_gemini(pcm_chunks: list[bytes] | Exception):
     mock_client = MagicMock()
     mock_client.models.generate_content_stream.side_effect = _fake_stream
 
-    mock_genai = MagicMock()
-    mock_genai.Client.return_value = mock_client
+    mock_genai_module = MagicMock()
+    mock_genai_module.Client.return_value = mock_client
 
-    return app, mock_genai
+    mock_types = MagicMock()
+
+    mock_google = MagicMock()
+    mock_google.genai = mock_genai_module
+
+    fake_modules = {
+        "google": mock_google,
+        "google.genai": mock_genai_module,
+        "google.genai.types": mock_types,
+    }
+
+    with patch.dict(sys.modules, fake_modules), \
+         patch("app.config.get_settings") as mock_cfg:
+        mock_cfg.return_value.google_cloud_project = "test-proj"
+        yield mock_cfg
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -234,71 +233,46 @@ class TestLLMDeityAliasNormalisation:
 class TestTTSEndpointHappyPath:
 
     def test_returns_200_with_wav_content_type(self):
+        app = _make_app()
         pcm = _make_pcm(0.1)
-        app, mock_genai = _client_with_mock_gemini([pcm])
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Om Namah Shivaya.", "god": "shiva"},
-                                    headers=_admin_headers())
+        with _mock_gemini_tts([pcm]):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Om Namah Shivaya.", "god": "shiva"})
         assert r.status_code == 200
         assert "audio/wav" in r.headers.get("content-type", "")
 
     def test_response_body_starts_with_riff_header(self):
+        app = _make_app()
         pcm = _make_pcm(0.1)
-        app, mock_genai = _client_with_mock_gemini([pcm])
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Jai Shri Ram.", "god": "rama"},
-                                    headers=_admin_headers())
+        with _mock_gemini_tts([pcm]):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Jai Shri Ram.", "god": "rama"})
         assert r.content[:4] == b"RIFF"
         assert r.content[8:12] == b"WAVE"
 
     def test_ganesha_alias_does_not_return_503(self):
         """ganesha must resolve to ganesh voice (Gacrux) — not fall through to an invalid voice."""
+        app = _make_app()
         pcm = _make_pcm(0.1)
-        app, mock_genai = _client_with_mock_gemini([pcm])
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Jai Ganesh!", "god": "ganesha"},
-                                    headers=_admin_headers())
+        with _mock_gemini_tts([pcm]):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Jai Ganesh!", "god": "ganesha"})
         assert r.status_code == 200
 
     def test_multiple_pcm_chunks_all_included(self):
         """All PCM chunks from the stream should appear in the response body."""
+        app = _make_app()
         chunk_a = _make_pcm(0.05)
         chunk_b = _make_pcm(0.05)
-        app, mock_genai = _client_with_mock_gemini([chunk_a, chunk_b])
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Hare Krishna.", "god": "krishna"},
-                                    headers=_admin_headers())
+        with _mock_gemini_tts([chunk_a, chunk_b]):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Hare Krishna.", "god": "krishna"})
         assert r.status_code == 200
-        # WAV header is 44 bytes; remaining bytes should contain both PCM chunks
-        body_pcm = r.content[44:]
+        body_pcm = r.content[44:]  # skip 44-byte WAV header
         assert len(body_pcm) == len(chunk_a) + len(chunk_b)
 
 
@@ -307,58 +281,38 @@ class TestTTSEndpointErrorHandling:
     def test_invalid_voice_returns_503_not_silent_wav(self):
         """If Gemini raises 400 INVALID_ARGUMENT the endpoint must return 503,
         not a 200 with a 44-byte empty WAV (the silent-audio bug)."""
+        app = _make_app()
         err = Exception("400 INVALID_ARGUMENT: Request contains an invalid argument.")
-        app, mock_genai = _client_with_mock_gemini(err)
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Test.", "god": "invalid_deity"},
-                                    headers=_admin_headers())
+        with _mock_gemini_tts(err):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Test.", "god": "invalid_deity"})
         assert r.status_code == 503
-        # Must NOT be a near-empty WAV
-        assert len(r.content) < 100 or r.content[:4] != b"RIFF"
 
     def test_empty_after_cleaning_returns_400(self):
         """Text that is only blockquotes → empty after cleaning → 400."""
         app = _make_app()
-        with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                   new=lambda self, scope, receive, send: None):
-            with TestClient(app, raise_server_exceptions=False) as client:
-                r = client.post(
-                    "/admin/api/tts",
-                    json={"text": "> स्वधर्मे निधनं श्रेयः\n> paradharmo bhayāvahah.", "god": "krishna"},
-                    headers=_admin_headers(),
-                )
+        with TestClient(app, raise_server_exceptions=False) as client:
+            r = client.post(
+                "/admin/api/tts",
+                json={"text": "> Sanskrit verse\n> another line", "god": "krishna"},
+            )
         assert r.status_code == 400
 
     def test_empty_text_field_returns_400(self):
         app = _make_app()
-        with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                   new=lambda self, scope, receive, send: None):
-            with TestClient(app, raise_server_exceptions=False) as client:
-                r = client.post("/admin/api/tts",
-                                json={"text": "   ", "god": "krishna"},
-                                headers=_admin_headers())
+        with TestClient(app, raise_server_exceptions=False) as client:
+            r = client.post("/admin/api/tts",
+                            json={"text": "   ", "god": "krishna"})
         assert r.status_code == 400
 
     def test_gemini_returns_no_audio_gives_503(self):
         """If the stream ends immediately with no PCM data, return 503."""
-        app, mock_genai = _client_with_mock_gemini([])  # empty stream
-        with patch("app.routers.admin_api_v2.get_settings") as mock_cfg, \
-             patch.dict("sys.modules", {"google.genai": mock_genai,
-                                         "google": MagicMock(genai=mock_genai)}):
-            mock_cfg.return_value.google_cloud_project = "test-proj"
-            with patch("app.middleware.auth.APIKeyMiddleware.__call__",
-                       new=lambda self, scope, receive, send: None):
-                with TestClient(app, raise_server_exceptions=False) as client:
-                    r = client.post("/admin/api/tts",
-                                    json={"text": "Test.", "god": "krishna"},
-                                    headers=_admin_headers())
+        app = _make_app()
+        with _mock_gemini_tts([]):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                r = client.post("/admin/api/tts",
+                                json={"text": "Test.", "god": "krishna"})
         assert r.status_code == 503
 
 

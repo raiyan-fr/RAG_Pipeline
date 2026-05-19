@@ -205,7 +205,7 @@ def test_prompt_test_missing_query_returns_422():
 
 
 def test_prompt_test_default_language_is_en():
-    """language defaults to 'en' when not provided."""
+    """When query has no Hindi script or Hindi Roman words, language passed to LLM is 'en'."""
     app = _make_app()
     mock_ret = _mock_retrieval([])
 
@@ -219,9 +219,12 @@ def test_prompt_test_default_language_is_en():
     mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
     mock_llm.generate_suggestions = AsyncMock(return_value=[])
 
+    # Patch _HINDI_ROMAN_WORDS_TTS to empty so no Hindi-word detection fires,
+    # making the test deterministic regardless of word-list contents.
     with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
-         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+         patch("app.dependencies.get_llm_service", return_value=mock_llm), \
+         patch("app.routers.admin_api_v2._HINDI_ROMAN_WORDS_TTS", new=set()):
         with TestClient(app) as client:
-            client.post("/admin/api/profiles/test", json={"query": "namaste"})
+            client.post("/admin/api/profiles/test", json={"query": "Tell me about dharma."})
 
     assert captured.get("language") == "en"
