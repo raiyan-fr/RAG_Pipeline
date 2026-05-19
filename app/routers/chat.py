@@ -182,7 +182,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
                 # Stream LLM response
                 full_response = []
-                async for token in llm_svc.generate_stream(query, chunks, history, language):
+                async for token in llm_svc.generate_stream(query, chunks, history, language, god=god):
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
                     )

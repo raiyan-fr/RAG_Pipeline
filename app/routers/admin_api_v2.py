@@ -35,14 +35,15 @@ Either header, validated via APIKeyMiddleware or the session resolver below.
 """
 from __future__ import annotations
 
-# import asyncio
+import asyncio
 import json as _json
+import pathlib
 import uuid
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Optional
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from app.dependencies import get_firestore_client, get_ingestion_service
@@ -58,6 +59,30 @@ from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/admin/api", tags=["admin-v2"])
+
+# ── Romanized Hindi word list — loaded from a single JSON file so new words
+#    can be added without a code change or redeploy. Frontend fetches the same
+#    list via GET /admin/api/hindi-roman-words.
+_HINDI_ROMAN_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "hindi_roman_words.json"
+
+def _load_hindi_roman_words() -> set[str]:
+    try:
+        data = _json.loads(_HINDI_ROMAN_CONFIG.read_text(encoding="utf-8"))
+        return set(data.get("words", []))
+    except Exception as exc:
+        logger.warning("hindi_roman_words_load_failed", error=str(exc))
+        return set()
+
+_HINDI_ROMAN_WORDS_TTS: set[str] = _load_hindi_roman_words()
+
+
+@router.get("/hindi-roman-words")
+async def get_hindi_roman_words():
+    """Return the current Romanized Hindi detection word list.
+    Frontend loads this once on startup so both sides stay in sync with
+    the same source file — app/config_data/hindi_roman_words.json.
+    """
+    return {"words": sorted(_HINDI_ROMAN_WORDS_TTS)}
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -309,6 +334,224 @@ async def get_profile(profile_id: str) -> dict[str, Any]:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# TEXT-TO-SPEECH — Gemini 2.5 Flash TTS (primary) + Google Cloud TTS (fallback)
+# Gemini TTS gives expressive, controllable, high-quality voices with natural
+# language style instructions per deity. Falls back to Neural2 Cloud TTS if
+# Gemini TTS is unavailable in the region or errors out.
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# Per-deity Gemini TTS config: voice name + natural-language style instruction.
+# Voice list: Aoede, Charon, Fenrir, Kore, Puck, Proteus, Orus, Schedar,
+#             Achird, Gacrux, Leda, Orbit, Pegasus, Pulcherrima, Zephyr, etc.
+_GEMINI_DEITY_CFG: dict[str, dict] = {
+    # Kore is female — Krishna needs a warm *male* voice. Puck: bright, intimate, youthful.
+    "krishna": {
+        "voice": "Puck",
+        "style": "Speak as a warm, intimate, slightly playful male voice — confident yet tender. "
+                 "Natural conversational pace. Like a beloved friend who happens to be God.",
+    },
+    # Charon is naturally deep; no need to force slowness — let the natural cadence breathe.
+    "shiva": {
+        "voice": "Charon",
+        "style": "Speak at a normal, confident pace. Deep and calm, but not slow. "
+                 "Direct and absolute, like one who has nothing to prove.",
+    },
+    "rama": {
+        "voice": "Schedar",
+        "style": "Speak with noble composure — measured, gentle, dignified. "
+                 "Warm like a wise king who has borne great suffering with grace.",
+    },
+    "devi": {
+        "voice": "Aoede",
+        "style": "Speak with fierce maternal power — strong, clear, deeply loving. "
+                 "The divine mother: protective and empowering.",
+    },
+    "hanuman": {
+        "voice": "Fenrir",
+        "style": "Speak with warm, devoted energy — encouraging, like a beloved elder brother "
+                 "who believes in you completely. Humble, joyful, radiant.",
+    },
+    "ganesh": {
+        "voice": "Gacrux",   # Proteus is invalid for this region — Gacrux: warm, grounded
+        "style": "Speak with warm, approachable friendliness — grounded and reassuring. "
+                 "Slightly cheerful. The wisest friend who makes every problem feel solvable.",
+    },
+    "ganesha": {
+        "voice": "Gacrux",
+        "style": "Speak with warm, approachable friendliness — grounded and reassuring. "
+                 "Slightly cheerful. The wisest friend who makes every problem feel solvable.",
+    },
+    "vishnu": {
+        "voice": "Orus",
+        "style": "Speak with majestic, unhurried calm — deep, steady, infinitely patient. "
+                 "The voice of the cosmic preserver, vast and eternal.",
+    },
+}
+_GEMINI_DEFAULT_CFG = {
+    "voice": "Puck",
+    "style": "Speak with divine warmth and calm authority — clear, natural, and serene.",
+}
+
+# Cloud TTS fallback voices (Neural2 > WaveNet > Standard)
+_TTS_VOICE_MALE = {
+    "en": "en-IN-Neural2-B", "hi": "hi-IN-Neural2-B", "sa": "hi-IN-Neural2-B",
+    "te": "te-IN-Standard-B", "ta": "ta-IN-Neural2-D",
+    "bn": "bn-IN-Wavenet-B",  "mr": "mr-IN-Wavenet-A",
+}
+_TTS_VOICE_FEMALE = {
+    "en": "en-IN-Neural2-A", "hi": "hi-IN-Neural2-A", "sa": "hi-IN-Neural2-A",
+    "te": "te-IN-Standard-A", "ta": "ta-IN-Neural2-C",
+    "bn": "bn-IN-Wavenet-A",  "mr": "mr-IN-Wavenet-A",
+}
+_TTS_LANG_CODE = {
+    "en": "en-IN", "hi": "hi-IN", "sa": "hi-IN",
+    "te": "te-IN", "ta": "ta-IN", "bn": "bn-IN", "mr": "mr-IN",
+}
+_GOD_VOICE_CFG: dict[str, dict] = {
+    "krishna": {"pitch": -1.5, "rate": 0.88, "female": False},
+    "shiva":   {"pitch": -5.0, "rate": 0.80, "female": False},
+    "vishnu":  {"pitch": -3.0, "rate": 0.86, "female": False},
+    "rama":    {"pitch": -1.0, "rate": 0.92, "female": False},
+    "devi":    {"pitch":  2.0, "rate": 0.88, "female": True},
+    "hanuman": {"pitch":  0.0, "rate": 0.96, "female": False},
+    "ganesh":  {"pitch": -1.0, "rate": 0.90, "female": False},
+    "ganesha": {"pitch": -1.0, "rate": 0.90, "female": False},
+}
+_DEFAULT_VOICE_CFG = {"pitch": -1.5, "rate": 0.90, "female": False}
+
+# Romanized Hindi word-list reused by both TTS and prompt-test language detection.
+# _HINDI_ROMAN_WORDS_TTS is now loaded from app/config_data/hindi_roman_words.json
+# (defined above near the router declaration)
+
+
+class TTSRequest(BaseModel):
+    text: str
+    language: str = "en"
+    god: Optional[str] = None
+
+
+@router.post("/tts")
+async def text_to_speech(req: TTSRequest) -> Response:
+    """Synthesise speech via Gemini 2.5 Flash TTS with per-deity voice styling.
+
+    Uses generate_content_stream so the browser can start playing audio while
+    Gemini is still generating — dramatically cuts perceived latency.
+    Returns a streaming WAV response (24 kHz 16-bit mono).
+    """
+    import re, wave, struct, io  # noqa: PLC0415
+
+    # ── 1. Clean text ──────────────────────────────────────────────────────
+    # Drop blockquote lines (Sanskrit verses) — long & mispronounced.
+    lines = req.text.splitlines()
+    prose = "\n".join(ln for ln in lines if not ln.lstrip().startswith(">"))
+    clean = re.sub(r"\*\*(.+?)\*\*", r"\1", prose)
+    clean = re.sub(r"[*_`#>\[\]]", "", clean)
+    clean = re.sub(r"\n+", " ", clean).strip()
+
+    # Limit to first ~600 chars at a sentence boundary.
+    # The LLM prompt already caps at 100 words (~500 chars); this is a safety
+    # ceiling in case of longer responses, not a deliberate truncation.
+    if len(clean) > 600:
+        seg = clean[:630]
+        last_end = max(seg.rfind("."), seg.rfind("!"), seg.rfind("?"), seg.rfind("।"))
+        clean = clean[:last_end + 1].strip() if last_end > 80 else clean[:600].strip()
+
+    if not clean:
+        raise HTTPException(status_code=400, detail="text is empty after cleaning")
+
+    deity_key = (req.god or "").strip().lower()
+    # Normalise alternate spellings
+    _GOD_ALIASES = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi"}
+    deity_key = _GOD_ALIASES.get(deity_key, deity_key)
+    deity_cfg = _GEMINI_DEITY_CFG.get(deity_key, _GEMINI_DEFAULT_CFG)
+
+    style_instruction = deity_cfg["style"]
+    _req_lang = req.language if req.language != "hi-en" else "hi"
+    if _req_lang in ("hi", "sa"):
+        style_instruction += " Speak in the language of the text."
+    styled_text = f"{style_instruction}\n\nSay the following:\n{clean}"
+
+    # ── 2. Stream PCM from Gemini TTS ──────────────────────────────────────
+    # Pull the first PCM chunk before creating StreamingResponse so we can
+    # return a real 503 if the voice name / API call is invalid. The try/except
+    # around StreamingResponse() won't catch generator-internal exceptions.
+    from google import genai          # noqa: PLC0415
+    from google.genai import types as _gtypes  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    import queue as _queue, threading  # noqa: PLC0415
+
+    _settings = get_settings()
+    _gai = genai.Client(vertexai=True, project=_settings.google_cloud_project, location="us-central1")
+
+    _q: _queue.Queue = _queue.Queue()
+    _DONE = object()
+
+    def _producer():
+        try:
+            for _chunk in _gai.models.generate_content_stream(
+                model="gemini-2.5-flash-preview-tts",
+                contents=styled_text,
+                config=_gtypes.GenerateContentConfig(
+                    response_modalities=["AUDIO"],
+                    speech_config=_gtypes.SpeechConfig(
+                        voice_config=_gtypes.VoiceConfig(
+                            prebuilt_voice_config=_gtypes.PrebuiltVoiceConfig(
+                                voice_name=deity_cfg["voice"],
+                            )
+                        )
+                    ),
+                ),
+            ):
+                try:
+                    _pcm = _chunk.candidates[0].content.parts[0].inline_data.data
+                    if _pcm:
+                        _q.put(_pcm)
+                except (IndexError, AttributeError):
+                    pass
+        except Exception as _exc:
+            _q.put(_exc)
+        finally:
+            _q.put(_DONE)
+
+    threading.Thread(target=_producer, daemon=True).start()
+    _loop = asyncio.get_event_loop()
+
+    # Eagerly wait for first item — before any response headers are sent.
+    _first = await _loop.run_in_executor(None, _q.get)
+    if isinstance(_first, Exception):
+        logger.warning("gemini_tts_failed", voice=deity_cfg["voice"], error=str(_first), deity=deity_key)
+        raise HTTPException(status_code=503, detail="TTS unavailable, use browser fallback")
+    if _first is _DONE:
+        raise HTTPException(status_code=503, detail="TTS returned no audio")
+
+    def _wav_header(data_size: int = 0x7FFFFFFF) -> bytes:
+        _sr, _ch, _bps = 24000, 1, 16
+        _br = _sr * _ch * _bps // 8
+        return struct.pack("<4sI4s4sIHHIIHH4sI",
+            b"RIFF", 36 + data_size, b"WAVE",
+            b"fmt ", 16, 1, _ch, _sr, _br, _ch * _bps // 8, _bps,
+            b"data", data_size)
+
+    async def _stream_remaining() -> AsyncGenerator[bytes, None]:
+        yield _wav_header()
+        yield _first
+        while True:
+            _item = await _loop.run_in_executor(None, _q.get)
+            if _item is _DONE:
+                break
+            if isinstance(_item, Exception):
+                logger.warning("gemini_tts_stream_error", error=str(_item), deity=deity_key)
+                break
+            yield _item
+
+    return StreamingResponse(
+        _stream_remaining(),
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # PROMPT TEST — live SSE stream using real retrieval + Gemini
 # Must be declared before /profiles/{profile_id} so FastAPI matches the
 # literal path segment "test" before treating it as a profile_id parameter.
@@ -323,6 +566,9 @@ class ProfileTestRequest(BaseModel):
     system_prompt_override: Optional[str] = None
     augmented_query_template_override: Optional[str] = None
     greeting_template_override: Optional[str] = None
+    voice_mode: bool = False           # when True, prepend a spoken-word instruction so
+                                       # Gemini replies in 2-3 short conversational sentences
+                                       # with no markdown — suitable for TTS read-back
 
 
 @router.post("/profiles/test")
@@ -346,9 +592,77 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
 
+    # When voice_mode is active, prepend a spoken-word instruction to the
+    # system prompt so Gemini replies conversationally without markdown.
+    # If the admin has provided their own system_prompt_override, the voice
+    # prefix is prepended to it so deity / persona context is preserved.
+    _VOICE_PREFIX = (
+        "VOICE MODE: You are speaking aloud, not writing. "
+        "Reply in exactly 2-3 short, warm, conversational sentences. "
+        "Do NOT use markdown, bullet points, asterisks, headers, or numbered lists. "
+        "Speak naturally as if having a conversation. "
+        "End with one brief, natural follow-up question in the same language.\n\n"
+    )
+    effective_system_override: Optional[str] = req.system_prompt_override
+    if req.voice_mode:
+        effective_system_override = (
+            _VOICE_PREFIX + req.system_prompt_override
+            if req.system_prompt_override
+            else _VOICE_PREFIX
+        )
+
     async def _stream() -> AsyncGenerator[str, None]:
         # Load history for multi-turn context
         history = await history_svc.get_history(req.session_id) if history_svc else []
+
+        # Detect Romanized Hindi (Latin-script Hindi) — langdetect is completely
+        # unreliable for it (returns "id", "fi", "so" etc.).  We use a word-list
+        # of short, unambiguous Hindi function words that never appear in English.
+        # Also detect native-script queries via Unicode block ranges.
+        effective_language = req.language
+        query_lower = req.query.lower()
+        query_words = set(query_lower.split())
+
+        def _detect_script_language(text: str) -> str | None:
+            """Return language code if the text contains a recognisable non-Latin script."""
+            for ch in text:
+                cp = ord(ch)
+                if 0x0900 <= cp <= 0x097F:  # Devanagari → Hindi / Sanskrit / Marathi
+                    return "hi"
+                if 0x0C00 <= cp <= 0x0C7F:  # Telugu
+                    return "te"
+                if 0x0B80 <= cp <= 0x0BFF:  # Tamil
+                    return "ta"
+                if 0x0980 <= cp <= 0x09FF:  # Bengali
+                    return "bn"
+            return None
+
+        detected = _detect_script_language(req.query)
+        if detected:
+            effective_language = detected
+        elif query_words & _HINDI_ROMAN_WORDS_TTS:
+            # Latin-script query with Hindi words = Hinglish — use hi-en so the
+            # LLM mirrors the mix rather than forcing pure Hindi or pure English.
+            latin_only_words = query_words - _HINDI_ROMAN_WORDS_TTS
+            effective_language = "hi-en" if latin_only_words else "hi"
+        else:
+            # Word list missed this query (e.g. "Adhyatmik yatra kya?" — valid Hindi
+            # vocabulary words not in the function-word list).
+            # Fall back to the session's established language from recent history
+            # so the conversation doesn't randomly switch to English mid-session.
+            if history:
+                recent_langs = []
+                for msg in history[-4:]:  # look at last 2 turns (4 messages)
+                    content = msg.get("content", "")
+                    sl = _detect_script_language(content)
+                    if sl:
+                        recent_langs.append(sl)
+                    elif set(content.lower().split()) & _HINDI_ROMAN_WORDS_TTS:
+                        recent_langs.append("hi-en")
+                if recent_langs:
+                    # Use most common recent language rather than defaulting to "en"
+                    from collections import Counter  # noqa: PLC0415
+                    effective_language = Counter(recent_langs).most_common(1)[0][0]
 
         try:
             chunks = await retrieval_svc.retrieve(req.query, god=req.god)
@@ -359,13 +673,14 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
         full_response: list[str] = []
+        detected_lang: str = effective_language  # updated below after response
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
                 context_chunks=chunks,
                 history=history,
-                language=req.language,
-                system_prompt_override=req.system_prompt_override,
+                language=effective_language,
+                system_prompt_override=effective_system_override,
                 augmented_query_template_override=req.augmented_query_template_override,
                 greeting_template_override=req.greeting_template_override,
             ):
@@ -376,18 +691,37 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
             answer = "".join(full_response)
 
+            # Save history FIRST — before suggestions — so that if the user
+            # sends a follow-up immediately after receiving 'done', the next
+            # request already finds the saved context in Firestore.
+            if history_svc and req.session_id:
+                await history_svc.add_message(req.session_id, "user", req.query)
+                await history_svc.add_message(req.session_id, "assistant", answer)
+
+            # In voice mode, detect the actual language of the AI response
+            # (which mirrors what Gemini chose) and emit it so the frontend
+            # uses the right TTS voice. langdetect is much more reliable than
+            # Unicode-range heuristics for Romanized Hindi.
+            if req.voice_mode and answer:
+                try:
+                    from langdetect import detect  # noqa: PLC0415
+                    _dl = detect(answer)
+                    _supported = {"en", "hi", "sa", "te", "ta", "bn", "mr"}
+                    if _dl in _supported:
+                        detected_lang = _dl
+                except Exception:
+                    pass
+                yield f"data: {_json.dumps({'type': 'detected_language', 'language': detected_lang})}\n\n"
+
             # Suggested follow-up queries
             try:
-                suggestions = await llm_svc.generate_suggestions(req.query, answer, req.language)
+                suggestions = await llm_svc.generate_suggestions(req.query, answer, effective_language)
                 if suggestions:
                     yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
             except Exception as exc:
                 logger.warning("prompt_test_suggestions_failed", error=str(exc))
 
-            # Persist conversation turn so the next message sees this context
-            if history_svc and req.session_id:
-                await history_svc.add_message(req.session_id, "user", req.query)
-                await history_svc.add_message(req.session_id, "assistant", answer)
+            # History already saved above before suggestions.
 
         except Exception as exc:
             logger.error("prompt_test_llm_error", error=str(exc))

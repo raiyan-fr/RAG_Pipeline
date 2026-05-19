@@ -41,7 +41,6 @@ Guidelines:
 - Keep a warm, humble, and respectful tone; never sound robotic.
 - Greeting policy: greet only once at the very start of a new chat session; do not greet in every answer.
 - If the user only sends a greeting (e.g., "नमस्ते", "Hello"), reply briefly and naturally, without assumptions.
-- Keep responses concise with a hard maximum of 200 words.
 - Start with a direct response to the user's concern before mentioning references.
 - Include scripture references briefly and naturally (1-2 strong references when available).
 - Never say or imply that the user supplied the retrieval context.
@@ -60,7 +59,6 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "{lang_instruction}\n"
     "- Sound like a real spiritual mentor in a live conversation.\n"
     "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
-    "- Keep the response concise and under 200 words.\n"
     "- Then explain the teaching clearly with practical daily-life guidance.\n"
     "- Keep references concise; do not overload the answer with verse listings.\n"
     "- Do not mention retrieval mechanics or numbered context blocks.\n"
@@ -75,7 +73,6 @@ _FALLBACK_GREETING_TEMPLATE = (
     "RESPONSE STYLE:\n"
     "{lang_instruction}\n"
     "- Reply briefly in 1-2 sentences.\n"
-    "- Keep total response under 200 words.\n"
     "{greeting_rule}\n"
     "- Do not assume user problems, emotions, or life situations.\n"
     "- Do not quote scripture unless the user asks a real question.\n"
@@ -329,7 +326,6 @@ class LLMService:
 # - Keep a warm, humble, and respectful tone; never sound robotic.
 # - Greeting policy: greet only once at the very start of a new chat session; do not greet in every answer.
 # - If the user only sends a greeting (e.g., "नमस्ते", "Hello"), reply briefly and naturally, without assumptions.
-# - Keep responses concise with a hard maximum of 200 words.
 # - Start with a direct response to the user's concern before mentioning references.
 # - Include scripture references briefly and naturally (1-2 strong references when available).
 # - Never say or imply that the user supplied the retrieval context.
@@ -427,7 +423,6 @@ class LLMService:
 #                 "RESPONSE STYLE:\n"
 #                 f"{lang_instruction}\n"
 #                 "- Reply briefly in 1-2 sentences.\n"
-#                 "- Keep total response under 200 words.\n"
 #                 f"{greeting_rule}\n"
 #                 "- Do not assume user problems, emotions, or life situations.\n"
 #                 "- Do not quote scripture unless the user asks a real question.\n"
@@ -442,7 +437,6 @@ class LLMService:
 #                 f"{lang_instruction}\n"
 #                 "- Sound like a real spiritual mentor in a live conversation.\n"
 #                 "- Acknowledge the user's intent briefly without inventing personal circumstances.\n"
-#                 "- Keep the response concise and under 200 words.\n"
 #                 "- Then explain the teaching clearly with practical daily-life guidance.\n"
 #                 "- Keep references concise; do not overload the answer with verse listings.\n"
 #                 "- Do not mention retrieval mechanics or numbered context blocks.\n"

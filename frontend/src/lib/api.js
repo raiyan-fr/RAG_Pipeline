@@ -84,6 +84,7 @@ async function publicRequest(path, body) {
 export const api = {
   // Auth
   whoami: () => request("/admin/api/whoami"),
+  getHindiRomanWords: () => request("/admin/api/hindi-roman-words").then(r => r.words),
   login:  (email, password) => publicRequest("/admin/api/auth/login", { email, password }),
   logout: () => request("/admin/api/auth/logout", { method: "POST" }),
   listUsers: () => request("/admin/api/auth/users"),
@@ -164,6 +165,50 @@ export const api = {
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
 
+  // Text-to-speech — calls Google Cloud TTS via the backend proxy (keeps API
+  // key server-side). Returns a blob URL (audio/mpeg) ready for `new Audio(url)`.
+  // Caller is responsible for revoking the URL after playback.
+  tts: async (text, language = "en", god = null) => {
+    const base = auth.base();
+    if (!base) throw new Error("API base URL not configured");
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const apiKey = auth.apiKey();
+    const session = auth.session();
+    if (session) headers.set("X-Admin-Session", session);
+    else if (apiKey) headers.set("X-API-Key", apiKey);
+    else throw new AuthError("Not logged in");
+    const res = await fetch(base + "/admin/api/tts", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text, language, god: god || null }),
+    });
+    if (res.status === 401 || res.status === 403) throw new AuthError("Unauthorized");
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  // Like tts() but returns the raw fetch Response immediately (headers received,
+  // body not yet buffered). Used by VoiceChat to start streaming PCM as it arrives.
+  ttsFetch: async (text, language = "en", god = null) => {
+    const base = auth.base();
+    if (!base) throw new Error("API base URL not configured");
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const apiKey = auth.apiKey();
+    const session = auth.session();
+    if (session) headers.set("X-Admin-Session", session);
+    else if (apiKey) headers.set("X-API-Key", apiKey);
+    else throw new AuthError("Not logged in");
+    const res = await fetch(base + "/admin/api/tts", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text, language, god: god || null }),
+    });
+    if (res.status === 401 || res.status === 403) throw new AuthError("Unauthorized");
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+    return res;  // caller streams res.body
+  },
+
   // Prompt test — async generator that yields SSE events from real Gemini
   // Usage: for await (const evt of api.testPrompt(query, lang, overrides)) { ... }
   // overrides: { system_prompt_override, augmented_query_template_override, greeting_template_override }
@@ -171,7 +216,7 @@ export const api = {
     const base = auth.base();
     if (!base) throw new Error("API base URL not configured");
 
-    const { god, session_id, ...promptOverrides } = overrides;
+    const { god, session_id, voice_mode, ...promptOverrides } = overrides;
 
     const headers = new Headers({ "Content-Type": "application/json" });
     const apiKey = auth.apiKey();
@@ -186,8 +231,9 @@ export const api = {
       body: JSON.stringify({
         query,
         language,
-        ...(session_id ? { session_id } : {}),
-        ...(god ? { god } : {}),
+        ...(session_id  ? { session_id }          : {}),
+        ...(god         ? { god }                  : {}),
+        ...(voice_mode  ? { voice_mode: true }     : {}),
         ...promptOverrides,
       }),
     });

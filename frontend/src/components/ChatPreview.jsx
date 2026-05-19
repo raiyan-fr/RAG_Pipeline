@@ -5,10 +5,15 @@
 // test exactly what they are editing — not what is saved in Firestore.
 // Supports god-scoped retrieval: selecting a deity narrows the vector search
 // to only chunks tagged with that god (e.g. Krishna → Gita + Mahabharata only).
+// Voice chat: click the phone button to open a full-screen voice conversation
+// overlay (VoiceChat.jsx) that uses STT + TTS with the same RAG backend.
 import { useState, useEffect, useRef } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
 import { api } from "../lib/api.js";
+import VoiceChat from "./VoiceChat.jsx";
+import MdText from "../lib/MdText.jsx";
+import { detectLangFromText, HINDI_ROMAN_SEED } from "../lib/detectLang.js";
 
 const GODS = [
   { value: "",        label: "All Deities" },
@@ -26,21 +31,82 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [lang, setLang] = useState("en");
   const [god, setGod] = useState("");
   const [sourceCount, setSourceCount] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState(null);
+  const [voiceChatOpen, setVoiceChatOpen] = useState(false);
   const ref = useRef(null);
   const abortRef = useRef(null);
+  const recognitionRef = useRef(null);
   // Stable session ID — persists across messages so history is retained.
   // Reset to a fresh UUID whenever the user clears the chat.
   const sessionId = useRef(crypto.randomUUID());
+  const hindiWordsRef = useRef(HINDI_ROMAN_SEED);
+
+  // Keep Romanized Hindi word list in sync with backend config
+  useEffect(() => {
+    api.getHindiRomanWords().then(words => {
+      if (words?.length) hindiWordsRef.current = new Set(words);
+    }).catch(() => {});
+  }, []);
 
   function clearChat() {
     sessionId.current = crypto.randomUUID();
     setMsgs([]);
     setSourceCount(null);
     setSuggestions([]);
+  }
+
+  function toggleVoice() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError("Voice input not supported in this browser.");
+      return;
+    }
+
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+
+    setVoiceError(null);
+    const recognition = new SpeechRecognition();
+    recognition.lang = "";
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.continuous = false;
+    recognitionRef.current = recognition;
+
+    let finalTranscript = "";
+
+    recognition.onstart = () => setListening(true);
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      finalTranscript = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalTranscript += t;
+        else interim += t;
+      }
+      // Show interim results in input as user speaks
+      setInput((finalTranscript || interim).trim());
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event.error !== "no-speech" && event.error !== "aborted") {
+        setVoiceError(`Mic error: ${event.error}`);
+      }
+    };
+
+    recognition.start();
   }
 
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
@@ -70,7 +136,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         session_id: sessionId.current,
       };
 
-      for await (const evt of api.testPrompt(q, lang, overrides)) {
+      for await (const evt of api.testPrompt(q, detectLangFromText(q, hindiWordsRef.current), overrides)) {
         if (evt.type === "token") {
           setMsgs(p => p.map((m, i) =>
             i === aiIdx ? { ...m, text: m.text + evt.content } : m
@@ -99,7 +165,16 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: t.bg, borderRadius: 9, border: `1px solid ${t.border}`, overflow: "hidden" }}>
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: t.bg, borderRadius: 9, border: `1px solid ${t.border}`, overflow: "hidden", position: "relative" }}>
+      {voiceChatOpen && (
+        <VoiceChat
+          god={god}
+          sysTxt={sysTxt}
+          augTxt={augTxt}
+          grtTxt={grtTxt}
+          onClose={() => setVoiceChatOpen(false)}
+        />
+      )}
       <div style={{ padding: "7px 12px", borderBottom: `1px solid ${t.border}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <I.Eye style={{ color: t.accent2 }} size={14}/>
@@ -112,12 +187,16 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <select value={lang} onChange={e => setLang(e.target.value)} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
-            {["en", "hi", "sa", "te", "ta", "bn", "mr"].map(l => <option key={l} value={l}>{l}</option>)}
-          </select>
           <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
             {GODS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>
+          <button
+            onClick={() => setVoiceChatOpen(true)}
+            title="Voice conversation"
+            style={{ background: "none", border: "none", color: t.accent2, cursor: "pointer", padding: "2px 4px", display: "flex", alignItems: "center" }}
+          >
+            <I.Phone size={13}/>
+          </button>
           <button onClick={clearChat} title="Clear chat" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.7rem" }}>✕</button>
         </div>
       </div>
@@ -135,13 +214,14 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "85%" }}>
             <div style={{
               padding: "8px 12px", borderRadius: 9, fontSize: "0.8rem", lineHeight: 1.55,
-              whiteSpace: "pre-wrap",
               background: m.role === "user" ? t.userBubble : m.error ? "#3d1515" : t.aiBubble,
               color: m.error ? "#ff8080" : t.text,
               border: m.role === "ai" ? `1px solid ${m.error ? "#7d2020" : t.border}` : "none",
             }}>
-              {m.text}
-              {m.streaming && <span style={{ opacity: 0.5, animation: "pulse 1s infinite" }}>▌</span>}
+              {m.role === "ai" && !m.error
+                ? <MdText text={m.text} streaming={m.streaming} color={t.text}/>
+                : <span style={{ whiteSpace: "pre-wrap" }}>{m.text}{m.streaming && <span style={{ opacity: 0.5 }}>▌</span>}</span>
+              }
             </div>
           </div>
         ))}
@@ -175,8 +255,46 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           ))}
         </div>
       )}
+      {voiceError && (
+        <div style={{ padding: "3px 12px", fontSize: "0.65rem", color: "#ff8080", background: "#3d1515", borderTop: `1px solid ${t.border}` }}>
+          {voiceError}
+        </div>
+      )}
       <div style={{ padding: "7px 10px", borderTop: suggestions.length > 0 ? "none" : `1px solid ${t.border}`, display: "flex", gap: 6 }}>
-        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} placeholder="Test query..." style={{ flex: 1, background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 6, padding: "7px 10px", color: t.text, fontSize: "0.8rem", outline: "none", fontFamily: "inherit" }}/>
+        <input
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => e.key === "Enter" && send()}
+          placeholder={listening ? "Listening…" : "Test query…"}
+          style={{
+            flex: 1,
+            background: listening ? `${t.accent2}18` : t.surface2,
+            border: `1px solid ${listening ? t.accent2 : t.border}`,
+            borderRadius: 6,
+            padding: "7px 10px",
+            color: t.text,
+            fontSize: "0.8rem",
+            outline: "none",
+            fontFamily: "inherit",
+            transition: "border-color 0.2s, background 0.2s",
+          }}
+        />
+        <button
+          onClick={toggleVoice}
+          title={listening ? "Stop recording" : "Voice input"}
+          style={{
+            width: 32, height: 32, borderRadius: 6, border: "none",
+            background: listening ? "#c0392b" : t.surface2,
+            color: listening ? "#fff" : t.textSoft,
+            cursor: "pointer",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            flexShrink: 0,
+            boxShadow: listening ? "0 0 0 2px #c0392b55" : "none",
+            transition: "background 0.2s, box-shadow 0.2s",
+          }}
+        >
+          {listening ? <I.MicStop size={15}/> : <I.Mic size={15}/>}
+        </button>
         <button onClick={() => send()} disabled={loading} style={{ width: 32, height: 32, borderRadius: 6, background: t.accent2, border: "none", color: "#fff", cursor: loading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", opacity: loading ? 0.4 : 1, flexShrink: 0 }}>
           <I.Send/>
         </button>

@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import AsyncClient, Query
 
 from app.utils.logging import get_logger
 
@@ -42,11 +42,12 @@ class ChatHistoryService:
             msgs_ref = (
                 self._session_ref(session_id)
                 .collection("messages")
-                .order_by("timestamp")
-                .limit_to_last(self._max_turns * 2)
+                .order_by("timestamp", direction=Query.DESCENDING)
+                .limit(self._max_turns * 2)
             )
             docs = await msgs_ref.get()
-            history = [d.to_dict() for d in docs]
+            # Reverse so messages are in chronological order (oldest first)
+            history = [d.to_dict() for d in reversed(docs)]
             logger.info(
                 "history_loaded",
                 session_id=session_id,
