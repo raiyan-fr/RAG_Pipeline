@@ -15,7 +15,7 @@ from __future__ import annotations
 import struct
 import sys
 from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,8 +89,16 @@ def _mock_gemini_tts(pcm_chunks: list | Exception):
     }
 
     with patch.dict(sys.modules, fake_modules), \
-         patch("app.config.get_settings") as mock_cfg:
+         patch("app.config.get_settings") as mock_cfg, \
+         patch("app.routers.admin_api_v2.get_firestore_client") as mock_fs:
         mock_cfg.return_value.google_cloud_project = "test-proj"
+        # Return a mock Firestore client whose doc.exists=False so
+        # _load_deity_cfg_from_firestore falls back to hardcoded defaults.
+        mock_doc = MagicMock()
+        mock_doc.exists = False
+        mock_db = MagicMock()
+        mock_db.collection.return_value.document.return_value.get = AsyncMock(return_value=mock_doc)
+        mock_fs.return_value = mock_db
         yield mock_cfg
 
 
