@@ -15,15 +15,8 @@ import VoiceChat from "./VoiceChat.jsx";
 import MdText from "../lib/MdText.jsx";
 import { detectLangFromText, HINDI_ROMAN_SEED } from "../lib/detectLang.js";
 
-const GODS = [
-  { value: "",        label: "All Deities" },
-  { value: "krishna", label: "Krishna" },
-  { value: "shiva",   label: "Shiva" },
-  { value: "vishnu",  label: "Vishnu" },
-  { value: "rama",    label: "Rama" },
-  { value: "devi",    label: "Devi" },
-  { value: "hanuman", label: "Hanuman" },
-  { value: "ganesh",  label: "Ganesh" },
+const DEFAULT_GODS = [
+  { value: "", label: "All Deities" },
 ];
 
 export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
@@ -32,6 +25,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [god, setGod] = useState("");
+  const [gods, setGods] = useState(DEFAULT_GODS);
+  const [deityBg, setDeityBg] = useState(null); // URL for current god's bg image
   const [sourceCount, setSourceCount] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [listening, setListening] = useState(false);
@@ -44,6 +39,32 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   // Reset to a fresh UUID whenever the user clears the chat.
   const sessionId = useRef(crypto.randomUUID());
   const hindiWordsRef = useRef(HINDI_ROMAN_SEED);
+
+  // Fetch deity list dynamically so newly-added custom deities appear here too
+  // Only include deities where enabled !== false
+  useEffect(() => {
+    api.listVoiceProfiles().then(res => {
+      const deities = res.deities || {};
+      const items = [
+        { value: "", label: "All Deities" },
+        ...Object.entries(deities)
+          .filter(([k, v]) => k !== "_default" && v.enabled !== false)
+          .map(([k, v]) => ({ value: k, label: v.label || k }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
+      ];
+      setGods(items);
+    }).catch(() => { /* keep DEFAULT_GODS on error */ });
+  }, []);
+
+  // Load deity background image when god selection changes
+  useEffect(() => {
+    if (!god) { setDeityBg(null); return; }
+    // Try fetching the deity media list to get the image URL
+    api.listDeityMedia().then(res => {
+      const m = (res.media || {})[god];
+      setDeityBg(m?.image_url || null);
+    }).catch(() => setDeityBg(null));
+  }, [god]);
 
   // Keep Romanized Hindi word list in sync with backend config
   useEffect(() => {
@@ -166,6 +187,13 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", background: t.bg, borderRadius: 9, border: `1px solid ${t.border}`, overflow: "hidden", position: "relative" }}>
+      {/* Deity background image */}
+      {deityBg && (
+        <>
+          <div style={{ position: "absolute", inset: 0, zIndex: 0, backgroundImage: `url(${deityBg})`, backgroundSize: "cover", backgroundPosition: "center top", opacity: 0.28, pointerEvents: "none", borderRadius: 9 }}/>
+          <div style={{ position: "absolute", inset: 0, zIndex: 0, background: "linear-gradient(to bottom, transparent 30%, rgba(0,0,0,0.55) 100%)", pointerEvents: "none", borderRadius: 9 }}/>
+        </>
+      )}
       {voiceChatOpen && (
         <VoiceChat
           god={god}
@@ -188,7 +216,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
-            {GODS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
+            {gods.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>
           <button
             onClick={() => setVoiceChatOpen(true)}

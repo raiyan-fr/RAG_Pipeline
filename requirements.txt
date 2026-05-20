@@ -12,6 +12,7 @@ google-cloud-aiplatform==1.70.0
 vertexai==1.70.0
 langdetect==1.0.9
 python-multipart==0.0.12
+Pillow==12.2.0
 aiofiles==24.1.0
 httpx>=0.28.1,<1.0.0
 tenacity==9.0.0

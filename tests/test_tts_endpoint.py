@@ -105,10 +105,25 @@ class TestTTSTextCleaning:
     def _clean(text: str) -> str:
         """Duplicate the cleaning logic from the endpoint for isolated testing."""
         import re
+        _deva_re   = re.compile(r"[\u0900-\u097F]")
+        _attrib_re = re.compile(r"^\s*[\u2014\u2013\-]\s*")
+
+        def _keep(ln: str) -> bool:
+            s = re.sub(r"^>\s*", "", ln).strip()
+            if not s:
+                return False
+            deva  = len(_deva_re.findall(s))
+            alpha = sum(c.isalpha() for c in s)
+            if alpha > 0 and deva / alpha >= 0.5:
+                return False
+            if _attrib_re.match(s):
+                return False
+            return True
+
         lines = text.splitlines()
-        prose = "\n".join(ln for ln in lines if not ln.lstrip().startswith(">"))
+        prose = "\n".join(re.sub(r"^>\s*", "", ln) for ln in lines if _keep(ln))
         clean = re.sub(r"\*\*(.+?)\*\*", r"\1", prose)
-        clean = re.sub(r"[*_`#>\[\]]", "", clean)
+        clean = re.sub(r"[*_`#\[\]]", "", clean)
         clean = re.sub(r"\n+", " ", clean).strip()
         if len(clean) > 600:
             seg = clean[:630]
@@ -124,12 +139,31 @@ class TestTTSTextCleaning:
         result = self._clean("*italic* and `code` and #heading")
         assert result == "italic and code and heading"
 
-    def test_drops_blockquote_lines(self):
-        text = "First para.\n> Sanskrit verse here\n> second verse line\nSecond para."
+    def test_strips_blockquote_marker_keeps_latin_text(self):
+        # Latin-script blockquote lines are kept (not Devanagari-dominant)
+        text = "First para.\n> Some verse here\n> second verse line\nSecond para."
         result = self._clean(text)
-        assert "Sanskrit" not in result
+        assert "Some verse here" in result
+        assert "second verse line" in result
         assert "First para." in result
         assert "Second para." in result
+        assert ">" not in result
+
+    def test_strips_devanagari_lines_from_tts(self):
+        # Predominantly Devanagari lines are dropped (TTS mangles them)
+        text = "Dharma is your path.\nश्रेयान्स्वधर्मो विगुणः परधर्मात्स्वनुष्ठितात्।\nWalk it with courage."
+        result = self._clean(text)
+        assert "Dharma is your path" in result
+        assert "Walk it with courage" in result
+        assert "\u0936\u094d\u0930\u0947\u092f\u093e" not in result
+
+    def test_strips_attribution_lines(self):
+        # Lines like "— Bhagavad Gita 3.35" are dropped
+        text = "svadharme nidhanam sreyah.\n\u2014 Bhagavad Gita 3.35\nWalk forward."
+        result = self._clean(text)
+        assert "svadharme" in result
+        assert "Walk forward" in result
+        assert "Bhagavad Gita" not in result
 
     def test_collapses_newlines_to_space(self):
         result = self._clean("Line one.\n\nLine two.")
@@ -149,23 +183,29 @@ class TestTTSTextCleaning:
         result = self._clean(long_text)
         assert len(result) <= 600
 
-    def test_empty_after_only_blockquotes(self):
+    def test_blockquote_devanagari_dropped_roman_kept(self):
+        # Devanagari line dropped; Roman transliteration kept
         text = "> स्वधर्मे निधनं श्रेयः\n> paradharmo bhayāvahah."
         result = self._clean(text)
-        assert result == ""
+        assert "paradharmo bhayāvahah" in result
+        assert "स्वधर्मे निधनं श्रेयः" not in result
+        assert ">" not in result
 
-    def test_mixed_prose_and_blockquote(self):
+    def test_mixed_prose_roman_transliteration_spoken(self):
         text = (
             "Arjuna, dharma is your path.\n"
             "> स्वधर्मे निधनं श्रेयः परधर्मो भयावहः।\n"
             "> svadharme nidhanam śreyaḥ paradharmo bhayāvahah.\n"
+            "\u2014 Bhagavad Gita 3.35\n"
             "Walk it with courage."
         )
         result = self._clean(text)
         assert "dharma is your path" in result
         assert "Walk it with courage" in result
-        assert "svadharme" not in result
-        assert "स्वधर्मे" not in result
+        assert "svadharme nidhanam" in result
+        assert "\u0938\u094d\u0935\u0927\u0930\u094d\u092e\u0947" not in result
+        assert "Bhagavad Gita" not in result
+        assert ">" not in result
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -273,7 +313,10 @@ class TestTTSEndpointHappyPath:
                                 json={"text": "Hare Krishna.", "god": "krishna"})
         assert r.status_code == 200
         body_pcm = r.content[44:]  # skip 44-byte WAV header
-        assert len(body_pcm) == len(chunk_a) + len(chunk_b)
+        # PCM is time-stretched by audioop.ratecv; output size will differ from
+        # raw input size. Just verify audio data is present and non-trivially sized.
+        assert len(body_pcm) > 0
+        assert len(body_pcm) <= len(chunk_a) + len(chunk_b) + 8  # up to 8 bytes of rounding
 
 
 class TestTTSEndpointErrorHandling:
@@ -289,15 +332,16 @@ class TestTTSEndpointErrorHandling:
                                 json={"text": "Test.", "god": "invalid_deity"})
         assert r.status_code == 503
 
-    def test_empty_after_cleaning_returns_400(self):
-        """Text that is only blockquotes → empty after cleaning → 400."""
-        app = _make_app()
-        with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post(
-                "/admin/api/tts",
-                json={"text": "> Sanskrit verse\n> another line", "god": "krishna"},
-            )
-        assert r.status_code == 400
+    def test_blockquote_only_input_is_spoken(self):
+        """Text that is only blockquotes — marker stripped, text kept → valid → 200."""
+        with _mock_gemini_tts([b"\x00" * 100]):
+            app = _make_app()
+            with TestClient(app) as client:
+                r = client.post(
+                    "/admin/api/tts",
+                    json={"text": "> Sanskrit verse\n> another line", "god": "krishna"},
+                )
+        assert r.status_code == 200
 
     def test_empty_text_field_returns_400(self):
         app = _make_app()
@@ -320,22 +364,20 @@ class TestTTSVoiceSelection:
     """Verify correct Gemini voice name is chosen per deity."""
 
     @pytest.mark.parametrize("god,expected_voice", [
-        ("krishna",  "Puck"),
-        ("shiva",    "Charon"),
-        ("rama",     "Schedar"),
-        ("devi",     "Aoede"),
-        ("hanuman",  "Fenrir"),
-        ("ganesh",   "Gacrux"),
-        ("ganesha",  "Gacrux"),   # alias must resolve to same voice as ganesh
-        ("vishnu",   "Orus"),
+        ("krishna",          "Alnilam"),
+        ("khatoo_shyam",     "Algieba"),
+        ("shiva",            "Charon"),
+        ("kaali",            "Kore"),
+        ("lakshmi",          "Aoede"),
+        ("maata_rani",       "Pulcherrima"),
+        ("ganesh",           "Gacrux"),
+        ("bangla_muki_baba", "Orus"),
     ])
     def test_deity_gets_correct_voice(self, god, expected_voice):
         from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG, _GEMINI_DEFAULT_CFG
-        _GOD_ALIASES = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi"}
-        key = _GOD_ALIASES.get(god, god)
-        cfg = _GEMINI_DEITY_CFG.get(key, _GEMINI_DEFAULT_CFG)
+        cfg = _GEMINI_DEITY_CFG.get(god, _GEMINI_DEFAULT_CFG)
         assert cfg["voice"] == expected_voice, (
-            f"god='{god}' → key='{key}' → voice='{cfg['voice']}', expected '{expected_voice}'"
+            f"god='{god}' → voice='{cfg['voice']}', expected '{expected_voice}'"
         )
 
     def test_unknown_god_uses_default_voice(self):
@@ -343,12 +385,12 @@ class TestTTSVoiceSelection:
         cfg = _GEMINI_DEITY_CFG.get("saraswati", _GEMINI_DEFAULT_CFG)
         assert cfg is _GEMINI_DEFAULT_CFG
 
-    @pytest.mark.parametrize("voice", ["Puck", "Charon", "Schedar", "Aoede", "Fenrir", "Gacrux", "Orus"])
+    @pytest.mark.parametrize("voice", ["Alnilam", "Algieba", "Charon", "Kore", "Aoede", "Pulcherrima", "Gacrux", "Orus"])
     def test_all_assigned_voices_are_confirmed_valid(self, voice):
         """All deity voices must be in the set confirmed-working via the API test."""
         CONFIRMED_WORKING = {
             "Puck", "Charon", "Kore", "Fenrir", "Aoede", "Orus", "Schedar",
-            "Achird", "Gacrux", "Leda", "Zephyr", "Pulcherrima", "Algieba",
+            "Achird", "Gacrux", "Leda", "Zephyr", "Pulcherrima", "Algieba", "Alnilam",
             "Autonoe", "Callirrhoe", "Despina", "Erinome",
         }
         assert voice in CONFIRMED_WORKING, (

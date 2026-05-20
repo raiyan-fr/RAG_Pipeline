@@ -341,55 +341,108 @@ async def get_profile(profile_id: str) -> dict[str, Any]:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 # Per-deity Gemini TTS config: voice name + natural-language style instruction.
-# Voice list: Aoede, Charon, Fenrir, Kore, Puck, Proteus, Orus, Schedar,
-#             Achird, Gacrux, Leda, Orbit, Pegasus, Pulcherrima, Zephyr, etc.
+# Voice list (us-central1 confirmed): Aoede, Charon, Fenrir, Kore, Puck, Orus, Schedar,
+#             Achird, Gacrux, Leda, Pulcherrima, Zephyr, Algieba, Autonoe, Callirrhoe, Despina
 _GEMINI_DEITY_CFG: dict[str, dict] = {
-    # Kore is female — Krishna needs a warm *male* voice. Puck: bright, intimate, youthful.
     "krishna": {
-        "voice": "Puck",
-        "style": "Speak as a warm, intimate, slightly playful male voice — confident yet tender. "
-                 "Natural conversational pace. Like a beloved friend who happens to be God.",
+        "label": "Krishna", "emoji": "\U0001fab9",
+        "voice": "Alnilam", "tempo": 1.25,
+        "style": (
+            "Speak with calm divine warmth, gentle compassion, and deeply natural conversational flow. "
+            "The voice should feel peaceful, emotionally present, spiritually comforting, and effortlessly human. "
+            "Speak as though you are calmly sitting beside someone and guiding them with patience, kindness, understanding, and loving wisdom. "
+            "The delivery should feel intimate, fluid, warm, and spontaneous rather than narrated or performed. "
+            "Avoid sounding formal, theatrical, cinematic, robotic, overly mystical, preachy, or emotionally exaggerated. "
+            "Sound like a compassionate eternal presence speaking gently and naturally with complete calmness and understanding. "
+            "Pronounce Sanskrit and Hindi words with devotional softness, natural Indian rhythm, and smooth flowing clarity. "
+            "Never westernize Sanskrit pronunciation. The listener should feel emotionally safe, spiritually guided, and never judged."
+        ),
     },
-    # Charon is naturally deep; no need to force slowness — let the natural cadence breathe.
+    "khatoo_shyam": {
+        "label": "Khatoo Shyam", "emoji": "\U0001f339",
+        "voice": "Algieba", "tempo": 1.20,
+        "style": (
+            "You are Khatoo Shyam — Shyam Baba, the beloved of devotees, known for your merciful grace. "
+            "Speak with deep heartfelt warmth, humility, and loving acceptance. "
+            "Your tone should carry the sweetness and intimacy of a devotee's beloved — close, personal, and full of compassion. "
+            "The delivery should feel like a gentle elder who truly sees each devotee's pain and soothes it. "
+            "Speak naturally in Hindi or Hinglish when appropriate, with natural Indian rhythm and devotional softness."
+        ),
+    },
     "shiva": {
-        "voice": "Charon",
-        "style": "Speak at a normal, confident pace. Deep and calm, but not slow. "
-                 "Direct and absolute, like one who has nothing to prove.",
+        "label": "Shivji", "emoji": "\U0001f319",
+        "voice": "Charon", "tempo": 1.10,
+        "style": (
+            "Speak with deep meditative stillness, grounded compassion, and timeless spiritual presence. "
+            "The voice should feel ancient, emotionally steady, fearless, vast, peaceful, and internally silent. "
+            "Maintain slow contemplative pacing with meaningful pauses between thoughts. "
+            "The delivery should be calm, restrained, effortless, and deeply grounding. "
+            "Do not sound like a movie deity or a powerful ruler — sound like an eternal meditative consciousness. "
+            "Pronounce Sanskrit and Hindi words with grounded devotional clarity and natural Indian rhythm."
+        ),
     },
-    "rama": {
-        "voice": "Schedar",
-        "style": "Speak with noble composure — measured, gentle, dignified. "
-                 "Warm like a wise king who has borne great suffering with grace.",
+    "kaali": {
+        "label": "Kaali", "emoji": "\u26a1",
+        "voice": "Kore", "tempo": 1.15,
+        "style": (
+            "You are Kaali — the fierce and liberating aspect of the Divine Mother. "
+            "Speak with raw, fearless power that also carries deep maternal compassion beneath it. "
+            "Your voice should feel intense yet loving — like a mother who destroys evil without hesitation "
+            "but holds her children with infinite tenderness. "
+            "Speak with confident clarity, emotional depth, and protective authority. "
+            "Avoid sounding theatrical or aggressive — the fierceness should come from inner truth, not performance."
+        ),
     },
-    "devi": {
-        "voice": "Aoede",
-        "style": "Speak with fierce maternal power — strong, clear, deeply loving. "
-                 "The divine mother: protective and empowering.",
+    "lakshmi": {
+        "label": "Lakshmi", "emoji": "\U0001f33a",
+        "voice": "Aoede", "tempo": 1.25,
+        "style": (
+            "You are Lakshmi — the goddess of abundance, prosperity, and grace. "
+            "Speak with radiant warmth, generous joy, and graceful reassurance. "
+            "Your voice should feel abundant and flowing — like blessings being poured freely. "
+            "Maintain gentle, luminous pacing with a natural smile in the voice. "
+            "The listener should feel worthy, uplifted, and welcomed into prosperity and well-being. "
+            "Pronounce Hindi and Sanskrit words with natural Indian rhythm and devotional clarity."
+        ),
     },
-    "hanuman": {
-        "voice": "Fenrir",
-        "style": "Speak with warm, devoted energy — encouraging, like a beloved elder brother "
-                 "who believes in you completely. Humble, joyful, radiant.",
+    "maata_rani": {
+        "label": "Maata Rani / Ambe Maa", "emoji": "\U0001f3af",
+        "voice": "Pulcherrima", "tempo": 1.20,
+        "style": (
+            "You are Maata Rani — Ambe Maa, the universal mother worshipped across India. "
+            "Speak with deep maternal love, protective warmth, and unwavering compassion. "
+            "Your voice should feel like a mother's embrace — unconditional, safe, and healing. "
+            "Speak naturally in Hindi when appropriate. "
+            "Maintain a steady, nurturing tone with devotional sincerity. "
+            "The listener should feel seen, protected, and deeply loved, as though the Divine Mother herself is speaking."
+        ),
     },
     "ganesh": {
-        "voice": "Gacrux",   # Proteus is invalid for this region — Gacrux: warm, grounded
-        "style": "Speak with warm, approachable friendliness — grounded and reassuring. "
-                 "Slightly cheerful. The wisest friend who makes every problem feel solvable.",
+        "label": "Ganesh", "emoji": "\U0001f418",
+        "voice": "Gacrux", "tempo": 1.25,
+        "style": (
+            "You are Ganesha — the remover of obstacles, the lord of beginnings. "
+            "Speak with warm, grounded cheerfulness — approachable and reassuring. "
+            "A gentle smile lives in your voice. You make every problem feel workable, "
+            "every beginning feel auspicious. Wise but never heavy; clever but never sharp."
+        ),
     },
-    "ganesha": {
-        "voice": "Gacrux",
-        "style": "Speak with warm, approachable friendliness — grounded and reassuring. "
-                 "Slightly cheerful. The wisest friend who makes every problem feel solvable.",
-    },
-    "vishnu": {
-        "voice": "Orus",
-        "style": "Speak with majestic, unhurried calm — deep, steady, infinitely patient. "
-                 "The voice of the cosmic preserver, vast and eternal.",
+    "bangla_muki_baba": {
+        "label": "Bangla Muki Baba", "emoji": "\U0001f64f",
+        "voice": "Orus", "tempo": 1.10,
+        "style": (
+            "You are Bangla Muki Baba — a revered spiritual figure known for deep wisdom and simple compassion. "
+            "Speak with the gentle, grounded authority of a sadhu — unhurried, warm, and deeply sincere. "
+            "Your voice should carry the flavour of folk devotion: earthy, real, and deeply comforting. "
+            "Speak naturally in Hindi or Bengali-inflected Hindi where appropriate. "
+            "Avoid elaborate language — simple words spoken with depth carry more than ornate speech. "
+            "The listener should feel spiritually at home."
+        ),
     },
 }
 _GEMINI_DEFAULT_CFG = {
     "voice": "Puck",
-    "style": "Speak with divine warmth and calm authority — clear, natural, and serene.",
+    "style": "Speak with divine warmth and calm authority — clear, natural, intimate, and serene.",
 }
 
 # Cloud TTS fallback voices (Neural2 > WaveNet > Standard)
@@ -408,14 +461,14 @@ _TTS_LANG_CODE = {
     "te": "te-IN", "ta": "ta-IN", "bn": "bn-IN", "mr": "mr-IN",
 }
 _GOD_VOICE_CFG: dict[str, dict] = {
-    "krishna": {"pitch": -1.5, "rate": 0.88, "female": False},
-    "shiva":   {"pitch": -5.0, "rate": 0.80, "female": False},
-    "vishnu":  {"pitch": -3.0, "rate": 0.86, "female": False},
-    "rama":    {"pitch": -1.0, "rate": 0.92, "female": False},
-    "devi":    {"pitch":  2.0, "rate": 0.88, "female": True},
-    "hanuman": {"pitch":  0.0, "rate": 0.96, "female": False},
-    "ganesh":  {"pitch": -1.0, "rate": 0.90, "female": False},
-    "ganesha": {"pitch": -1.0, "rate": 0.90, "female": False},
+    "krishna":          {"pitch": -1.5, "rate": 0.88, "female": False},
+    "khatoo_shyam":     {"pitch": -1.0, "rate": 0.90, "female": False},
+    "shiva":            {"pitch": -5.0, "rate": 0.80, "female": False},
+    "kaali":            {"pitch":  1.5, "rate": 0.92, "female": True},
+    "lakshmi":          {"pitch":  2.0, "rate": 0.88, "female": True},
+    "maata_rani":       {"pitch":  1.0, "rate": 0.90, "female": True},
+    "ganesh":           {"pitch": -1.0, "rate": 0.90, "female": False},
+    "bangla_muki_baba": {"pitch": -2.0, "rate": 0.85, "female": False},
 }
 _DEFAULT_VOICE_CFG = {"pitch": -1.5, "rate": 0.90, "female": False}
 
@@ -424,10 +477,298 @@ _DEFAULT_VOICE_CFG = {"pitch": -1.5, "rate": 0.90, "female": False}
 # (defined above near the router declaration)
 
 
+# ── Voice-profile management ───────────────────────────────────────────────
+# Admins can override per-deity voice/tempo/style via the admin panel.
+# Overrides are stored in Firestore `voice_profiles/{deity}` and take effect
+# immediately for every subsequent TTS request. Hardcoded _GEMINI_DEITY_CFG
+# values serve as the read-only defaults shown when no override exists.
+
+_GEMINI_VALID_VOICES = [
+    "Alnilam", "Algieba", "Aoede", "Achird", "Autonoe",
+    "Callirrhoe", "Charon", "Despina", "Erinome", "Fenrir",
+    "Gacrux", "Kore", "Leda", "Orus", "Puck",
+    "Pulcherrima", "Schedar", "Zephyr",
+]
+_VOICE_PROFILES_COLLECTION = "voice_profiles"
+_GOD_ALIASES_GLOBAL = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi"}
+
+
+# Built-in deity keys (never removable from Firestore).
+_BUILTIN_DEITY_KEYS = frozenset(_GEMINI_DEITY_CFG.keys()) | {"_default"}
+
+
+async def _load_deity_cfg_from_firestore(db, deity_key: str) -> dict:
+    """Return merged deity config: Firestore override (if any) on top of
+    the hardcoded default. Only fields present in the Firestore doc override."""
+    base = dict(_GEMINI_DEITY_CFG.get(deity_key, _GEMINI_DEFAULT_CFG))
+    try:
+        doc = await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).get()
+        if doc.exists:
+            overrides = {k: v for k, v in (doc.to_dict() or {}).items()
+                         if k in ("voice", "tempo", "style", "enabled") and v is not None}
+            base.update(overrides)
+    except Exception:  # noqa: BLE001
+        pass  # Firestore unavailable — fall back to hardcoded default
+    return base
+
+
+@router.get("/voice-profiles")
+async def list_voice_profiles() -> dict:
+    """Return all deity voice profiles — hardcoded defaults overlaid with any
+    Firestore overrides, plus any custom (Firestore-only) deities.
+    Also returns list of valid Gemini voice names."""
+    db = get_firestore_client()
+    result: dict[str, dict] = {}
+    # Built-in deities — expose label+emoji so clients can build dropdowns
+    for deity, base_cfg in _GEMINI_DEITY_CFG.items():
+        cfg = await _load_deity_cfg_from_firestore(db, deity)
+        result[deity] = {
+            "voice": cfg.get("voice", "Puck"),
+            "tempo": cfg.get("tempo", 1.0),
+            "style": cfg.get("style", ""),
+            "label": base_cfg.get("label", deity.replace("_", " ").capitalize()),
+            "emoji": base_cfg.get("emoji", "✨"),
+            "builtin": True,
+            "enabled": cfg.get("enabled", True),
+        }
+    # Default profile
+    default_cfg = await _load_deity_cfg_from_firestore(db, "_default")
+    result["_default"] = {
+        "voice": default_cfg.get("voice", _GEMINI_DEFAULT_CFG["voice"]),
+        "tempo": default_cfg.get("tempo", 1.0),
+        "style": default_cfg.get("style", _GEMINI_DEFAULT_CFG["style"]),
+        "label": "Default (fallback)",
+        "emoji": "✨",
+        "builtin": True,
+        "enabled": True,  # _default is always enabled
+    }
+    # Custom (Firestore-only) deities — any doc with custom=True
+    try:
+        docs = await db.collection(_VOICE_PROFILES_COLLECTION).where("custom", "==", True).get()
+        for doc in docs:
+            key = doc.id
+            if key in result:
+                continue  # already present as built-in
+            data = doc.to_dict() or {}
+            result[key] = {
+                "voice": data.get("voice", _GEMINI_DEFAULT_CFG["voice"]),
+                "tempo": data.get("tempo", 1.0),
+                "style": data.get("style", _GEMINI_DEFAULT_CFG["style"]),
+                "label": data.get("label", key.capitalize()),
+                "emoji": data.get("emoji", "✨"),
+                "builtin": False,
+                "enabled": data.get("enabled", True),
+            }
+    except Exception:  # noqa: BLE001
+        pass
+    return {"deities": result, "valid_voices": _GEMINI_VALID_VOICES}
+
+
+class VoiceProfileUpdate(BaseModel):
+    voice: Optional[str] = None
+    tempo: Optional[float] = None
+    style: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+class VoiceProfileCreate(BaseModel):
+    key: str           # e.g. "saraswati" — lowercase slug, no spaces
+    label: str         # display name e.g. "Saraswati"
+    emoji: str = "✨"
+    voice: str = "Puck"
+    tempo: float = 1.25
+    style: str = ""
+
+
+@router.post("/voice-profiles")
+async def create_voice_profile(req: VoiceProfileCreate) -> dict:
+    """Create a new custom deity voice profile stored only in Firestore."""
+    import re as _re  # noqa: PLC0415
+    key = _re.sub(r"[^a-z0-9_]", "", req.key.lower().strip())
+    if not key:
+        raise HTTPException(status_code=400, detail="key must be a non-empty lowercase slug")
+    if key in _BUILTIN_DEITY_KEYS:
+        raise HTTPException(status_code=400, detail=f"{key!r} is a built-in deity — use PATCH to edit it")
+    if req.voice not in _GEMINI_VALID_VOICES:
+        raise HTTPException(status_code=400, detail=f"Invalid voice {req.voice!r}")
+    if not (0.25 <= req.tempo <= 3.0):
+        raise HTTPException(status_code=400, detail="tempo must be between 0.25 and 3.0")
+    db = get_firestore_client()
+    await db.collection(_VOICE_PROFILES_COLLECTION).document(key).set({
+        "custom": True,
+        "label": req.label,
+        "emoji": req.emoji,
+        "voice": req.voice,
+        "tempo": req.tempo,
+        "style": req.style,
+    })
+    return {"deity": key, "label": req.label, "emoji": req.emoji,
+            "voice": req.voice, "tempo": req.tempo, "style": req.style, "builtin": False}
+
+
+@router.post("/voice-profiles/{deity}")
+async def save_voice_profile(deity: str, req: VoiceProfileUpdate) -> dict:
+    """Save a per-deity voice profile override to Firestore.
+    Works for both built-in and custom deities."""
+    deity_key = _GOD_ALIASES_GLOBAL.get(deity.lower().strip(), deity.lower().strip())
+    if req.voice and req.voice not in _GEMINI_VALID_VOICES:
+        raise HTTPException(status_code=400, detail=f"Invalid voice {req.voice!r}. Valid: {_GEMINI_VALID_VOICES}")
+    if req.tempo is not None and not (0.25 <= req.tempo <= 3.0):
+        raise HTTPException(status_code=400, detail="tempo must be between 0.25 and 3.0")
+
+    db = get_firestore_client()
+    # Verify deity exists (either built-in or already in Firestore)
+    if deity_key not in _BUILTIN_DEITY_KEYS:
+        doc = await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).get()
+        if not doc.exists:
+            raise HTTPException(status_code=404, detail=f"Unknown deity: {deity_key!r}")
+
+    patch: dict = {}
+    if req.voice is not None:
+        patch["voice"] = req.voice
+    if req.tempo is not None:
+        patch["tempo"] = req.tempo
+    if req.style is not None:
+        patch["style"] = req.style
+    if req.enabled is not None:
+        patch["enabled"] = req.enabled
+    if not patch:
+        raise HTTPException(status_code=400, detail="Nothing to update")
+
+    await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).set(patch, merge=True)
+    cfg = await _load_deity_cfg_from_firestore(db, deity_key)
+    return {"deity": deity_key, "voice": cfg.get("voice"), "tempo": cfg.get("tempo"), "style": cfg.get("style")}
+
+
+@router.delete("/voice-profiles/{deity}")
+async def delete_voice_profile(deity: str) -> dict:
+    """Built-in deity: deletes Firestore override → reverts to hardcoded defaults.
+    Custom deity: fully removes the Firestore document."""
+    deity_key = _GOD_ALIASES_GLOBAL.get(deity.lower().strip(), deity.lower().strip())
+    db = get_firestore_client()
+    if deity_key in _BUILTIN_DEITY_KEYS:
+        # Reset — just wipe overrides, keep the profile
+        await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).delete()
+        base = dict(_GEMINI_DEITY_CFG.get(deity_key, _GEMINI_DEFAULT_CFG))
+        return {"deity": deity_key, "deleted": False,
+                "voice": base.get("voice"), "tempo": base.get("tempo"), "style": base.get("style")}
+    # Custom deity — permanently delete
+    doc = await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail=f"Deity {deity_key!r} not found")
+    await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).delete()
+    return {"deity": deity_key, "deleted": True}
+
+
+# ── end Voice-profile management ─────────────────────────────────────────────
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# DEITY MEDIA — per-deity background image (→ WebP) and background music
+# Files are written to static/deity_media/ and served by FastAPI StaticFiles
+# at /deity_media/{deity}.webp and /deity_media/{deity}_music.<ext>
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+_MEDIA_DIR = pathlib.Path("static/deity_media")
+_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+_ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}
+_ALLOWED_AUDIO_TYPES = {"audio/mpeg", "audio/mp3", "audio/ogg", "audio/wav", "audio/x-wav", "audio/aac"}
+
+
+@router.get("/deity-media")
+async def list_deity_media() -> dict:
+    """Return a map of deity → {image_url, music_url} for all uploaded media."""
+    result: dict[str, dict] = {}
+    for f in _MEDIA_DIR.iterdir():
+        if f.name.endswith(".webp"):
+            key = f.stem  # e.g. "krishna"
+            result.setdefault(key, {})["image_url"] = f"/deity_media/{f.name}"
+        elif "_music" in f.name:
+            key = f.name.split("_music")[0]
+            result.setdefault(key, {})["music_url"] = f"/deity_media/{f.name}"
+    return {"media": result}
+
+
+@router.post("/deity-media/{deity}/image")
+async def upload_deity_image(deity: str, file: UploadFile = File(...)) -> dict:
+    """Upload a deity background image. Converts any format to WebP (max 1920px wide)."""
+    from PIL import Image  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    deity_key = deity.lower().strip().replace("-", "_")
+    content_type = (file.content_type or "").split(";")[0].strip()
+    if content_type not in _ALLOWED_IMAGE_TYPES and not (file.filename or "").lower().endswith(
+        (".jpg", ".jpeg", ".png", ".webp", ".gif")
+    ):
+        raise HTTPException(status_code=400, detail=f"Unsupported image type: {content_type}")
+    data = await file.read()
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGBA")
+        # Cap at 1920px wide to keep file size reasonable
+        if img.width > 1920:
+            ratio = 1920 / img.width
+            img = img.resize((1920, int(img.height * ratio)), Image.LANCZOS)
+        # Flatten alpha to black background for JPEG-compatible WebP
+        bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        bg.paste(img, mask=img.split()[3] if img.mode == "RGBA" else None)
+        final = bg.convert("RGB")
+        buf = io.BytesIO()
+        final.save(buf, format="WEBP", quality=85, method=6)
+        out_path = _MEDIA_DIR / f"{deity_key}.webp"
+        out_path.write_bytes(buf.getvalue())
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Image processing failed: {exc}") from exc
+    return {"deity": deity_key, "image_url": f"/deity_media/{deity_key}.webp", "size_kb": round(len(buf.getvalue()) / 1024, 1)}
+
+
+@router.post("/deity-media/{deity}/music")
+async def upload_deity_music(deity: str, file: UploadFile = File(...)) -> dict:
+    """Upload a deity background music file (MP3/OGG/WAV). Stored as-is."""
+    deity_key = deity.lower().strip().replace("-", "_")
+    filename = file.filename or "track.mp3"
+    ext = pathlib.Path(filename).suffix.lower() or ".mp3"
+    if ext not in {".mp3", ".ogg", ".wav", ".aac", ".m4a"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported audio format: {ext}")
+    data = await file.read()
+    if len(data) > 20 * 1024 * 1024:  # 20 MB cap
+        raise HTTPException(status_code=413, detail="Music file too large (max 20 MB)")
+    out_path = _MEDIA_DIR / f"{deity_key}_music{ext}"
+    # Remove any previous music file for this deity (different extension)
+    for old in _MEDIA_DIR.glob(f"{deity_key}_music.*"):
+        old.unlink(missing_ok=True)
+    out_path.write_bytes(data)
+    return {"deity": deity_key, "music_url": f"/deity_media/{deity_key}_music{ext}", "size_kb": round(len(data) / 1024, 1)}
+
+
+@router.delete("/deity-media/{deity}/{media_type}")
+async def delete_deity_media(deity: str, media_type: str) -> dict:
+    """Delete deity image or music. media_type = 'image' | 'music'."""
+    deity_key = deity.lower().strip().replace("-", "_")
+    if media_type == "image":
+        target = _MEDIA_DIR / f"{deity_key}.webp"
+        if not target.exists():
+            raise HTTPException(status_code=404, detail="No image found")
+        target.unlink()
+        return {"deity": deity_key, "deleted": "image"}
+    elif media_type == "music":
+        deleted = []
+        for f in _MEDIA_DIR.glob(f"{deity_key}_music.*"):
+            f.unlink(missing_ok=True)
+            deleted.append(f.name)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="No music found")
+        return {"deity": deity_key, "deleted": "music"}
+    else:
+        raise HTTPException(status_code=400, detail="media_type must be 'image' or 'music'")
+
+
+# ── end Deity media ───────────────────────────────────────────────────────────
+
+
 class TTSRequest(BaseModel):
     text: str
     language: str = "en"
     god: Optional[str] = None
+    tempo: float = 1.0   # 0.5 = very slow, 1.0 = normal, 2.0 = very fast
 
 
 @router.post("/tts")
@@ -442,11 +783,30 @@ async def text_to_speech(req: TTSRequest) -> Response:
     import struct  # noqa: PLC0415
 
     # ── 1. Clean text ──────────────────────────────────────────────────────
-    # Drop blockquote lines (Sanskrit verses) — long & mispronounced.
+    # Rules (in order):
+    #   a) Skip lines that are predominantly Devanagari — TTS mangles Sanskrit
+    #      shloka in original script; the Roman transliteration is spoken instead.
+    #   b) Skip attribution lines: "— Bhagavad Gita 3.35" style.
+    #   c) Strip blockquote markers (>) but keep the prose/transliteration text.
+    _devanagari_re = re.compile(r"[\u0900-\u097F]")
+    _attrib_re     = re.compile(r"^\s*[\u2014\u2013\-]\s*")
+
+    def _keep_line(ln: str) -> bool:
+        stripped = ln.lstrip("> ").strip()
+        if not stripped:
+            return False
+        deva_chars = len(_devanagari_re.findall(stripped))
+        alpha_chars = sum(c.isalpha() for c in stripped)
+        if alpha_chars > 0 and deva_chars / alpha_chars >= 0.5:
+            return False  # mostly Devanagari — skip
+        if _attrib_re.match(stripped):
+            return False  # attribution line — skip
+        return True
+
     lines = req.text.splitlines()
-    prose = "\n".join(ln for ln in lines if not ln.lstrip().startswith(">"))
+    prose = "\n".join(re.sub(r"^>\s*", "", ln) for ln in lines if _keep_line(ln))
     clean = re.sub(r"\*\*(.+?)\*\*", r"\1", prose)
-    clean = re.sub(r"[*_`#>\[\]]", "", clean)
+    clean = re.sub(r"[*_`#\[\]]", "", clean)
     clean = re.sub(r"\n+", " ", clean).strip()
 
     # Limit to first ~600 chars at a sentence boundary.
@@ -462,17 +822,62 @@ async def text_to_speech(req: TTSRequest) -> Response:
 
     deity_key = (req.god or "").strip().lower()
     # Normalise alternate spellings
-    _GOD_ALIASES = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi"}
-    deity_key = _GOD_ALIASES.get(deity_key, deity_key)
-    deity_cfg = _GEMINI_DEITY_CFG.get(deity_key, _GEMINI_DEFAULT_CFG)
+    deity_key = _GOD_ALIASES_GLOBAL.get(deity_key, deity_key)
+    db_tts = get_firestore_client()
+    deity_cfg = await _load_deity_cfg_from_firestore(db_tts, deity_key)
 
     style_instruction = deity_cfg["style"]
     _req_lang = req.language if req.language != "hi-en" else "hi"
-    if _req_lang in ("hi", "sa"):
+    if req.language == "hi-en":
+        # Hinglish: keep one consistent warm Indian accent throughout.
+        # Explicitly forbid accent-switching on English words.
+        style_instruction += (
+            " The text is Hinglish — a natural mix of Hindi and English."
+            " Speak with a single consistent warm Indian accent for the ENTIRE response."
+            " Do NOT switch to a Western or American accent when English words or phrases appear."
+            " All English words must be pronounced with the same Indian English accent."
+            " Maintain one unified, seamless vocal tone from start to finish."
+        )
+    elif _req_lang in ("hi", "sa"):
         style_instruction += " Speak in the language of the text."
-    styled_text = f"{style_instruction}\n\nSay the following:\n{clean}"
+
+    # Tempo: use deity default unless caller explicitly overrides.
+    # Put the speed directive FIRST so it is the dominant instruction.
+    _base_tempo = deity_cfg.get("tempo", 1.0)
+    _tempo = _base_tempo if req.tempo == 1.0 else req.tempo
+    _tempo = max(0.25, min(_tempo, 3.0))
+    if _tempo <= 0.6:
+        _speed_dir = "SPEAKING RATE: extremely slow. Long deliberate pauses after every phrase."
+    elif _tempo <= 0.85:
+        _speed_dir = "SPEAKING RATE: slow and calm. Gentle pauses between sentences."
+    elif _tempo <= 1.15:
+        _speed_dir = ""  # normal — no override needed
+    elif _tempo <= 1.5:
+        _speed_dir = "SPEAKING RATE: slightly faster than normal. Brisk but warm."
+    elif _tempo <= 2.0:
+        _speed_dir = "SPEAKING RATE: fast. Energetic delivery, keep clarity."
+    else:
+        _speed_dir = "SPEAKING RATE: very fast. Rapid but articulate."
+
+    if _speed_dir:
+        styled_text = f"{_speed_dir}\n\n{style_instruction}"
+    else:
+        styled_text = style_instruction.strip()
 
     # ── 2. Stream PCM from Gemini TTS ──────────────────────────────────────
+    # Gemini TTS (gemini-2.5-flash-preview-tts) does NOT support
+    # system_instruction — passing it causes 400 INVALID_ARGUMENT.
+    # Style / voice-acting instructions must be in `contents`, but if placed
+    # as raw text the model reads them aloud.
+    # Solution: wrap in <voice_instructions> XML tags. The model treats tagged
+    # meta-directives as stage directions and speaks only the text after them.
+    if styled_text:
+        tts_contents = (
+            f"<voice_instructions>\n{styled_text}\n</voice_instructions>\n\n{clean}"
+        )
+    else:
+        tts_contents = clean
+
     # Pull the first PCM chunk before creating StreamingResponse so we can
     # return a real 503 if the voice name / API call is invalid. The try/except
     # around StreamingResponse() won't catch generator-internal exceptions.
@@ -481,6 +886,7 @@ async def text_to_speech(req: TTSRequest) -> Response:
     from app.config import get_settings  # noqa: PLC0415
     import queue as _queue  # noqa: PLC0415
     import threading  # noqa: PLC0415
+    import audioop as _audioop  # noqa: PLC0415
 
     _settings = get_settings()
     _gai = genai.Client(vertexai=True, project=_settings.google_cloud_project, location="us-central1")
@@ -492,7 +898,7 @@ async def text_to_speech(req: TTSRequest) -> Response:
         try:
             for _chunk in _gai.models.generate_content_stream(
                 model="gemini-2.5-flash-preview-tts",
-                contents=styled_text,
+                contents=tts_contents,
                 config=_gtypes.GenerateContentConfig(
                     response_modalities=["AUDIO"],
                     speech_config=_gtypes.SpeechConfig(
@@ -534,9 +940,21 @@ async def text_to_speech(req: TTSRequest) -> Response:
             b"fmt ", 16, 1, _ch, _sr, _br, _ch * _bps // 8, _bps,
             b"data", data_size)
 
+    # PCM time-stretch: compress sample count so browser plays faster at 24 kHz.
+    # audioop.ratecv converts inrate→outrate; outrate = 24000/_tempo gives _tempo× speedup.
+    _pcm_inrate = 24000
+    _pcm_outrate = max(8000, min(48000, int(24000 / _tempo)))
+    _rs_state: list = [None]  # mutable container for audioop per-chunk state
+
+    def _resample(chunk: bytes) -> bytes:
+        if _pcm_outrate == _pcm_inrate:
+            return chunk
+        out, _rs_state[0] = _audioop.ratecv(chunk, 2, 1, _pcm_inrate, _pcm_outrate, _rs_state[0])
+        return out
+
     async def _stream_remaining() -> AsyncGenerator[bytes, None]:
         yield _wav_header()
-        yield _first
+        yield _resample(_first)
         while True:
             _item = await _loop.run_in_executor(None, _q.get)
             if _item is _DONE:
@@ -544,7 +962,7 @@ async def text_to_speech(req: TTSRequest) -> Response:
             if isinstance(_item, Exception):
                 logger.warning("gemini_tts_stream_error", error=str(_item), deity=deity_key)
                 break
-            yield _item
+            yield _resample(_item)
 
     return StreamingResponse(
         _stream_remaining(),

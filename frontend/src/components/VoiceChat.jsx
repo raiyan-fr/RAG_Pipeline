@@ -45,7 +45,7 @@ const LANG_TO_BCP47 = {
 
 const S = { IDLE: "idle", LISTENING: "listening", PROCESSING: "processing", SPEAKING: "speaking" };
 
-export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
+export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt, tempo = 1.0 }) {
   const t = useTheme();
   const [phase, setPhase]             = useState(S.IDLE);
   const [transcript, setTranscript]   = useState("");
@@ -60,9 +60,13 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
   const audioCtxRef      = useRef(null);      // Web Audio API AudioContext (streaming TTS)
   const ttsReaderRef     = useRef(null);      // ReadableStreamDefaultReader (cancel on abort)
   const ttsPromiseRef    = useRef(null);      // pre-fired ttsFetch Promise<Response>
+  const ambientRef       = useRef(null);      // { source, gainNode } for tanpura drone
+  const ambientBufRef    = useRef(null);      // decoded AudioBuffer cached on mount (no re-fetch per speak)
   const fns              = useRef({});        // mutual-recursion bridge
   const detectedLangRef  = useRef("en");      // ref copy so speak/processQuery always see latest value
   const hindiWordsRef    = useRef(HINDI_ROMAN_SEED); // populated from backend JSON on mount
+  const [deityBgImg, setDeityBgImg] = useState(null);
+  const ambientUrlRef = useRef(null); // resolved deity music URL (or null)
 
   // Fetch the Romanized Hindi word list from the backend once on mount.
   // Editing app/config_data/hindi_roman_words.json is all that's needed to add words.
@@ -72,11 +76,107 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
     }).catch(() => { /* keep seed set on failure */ });
   }, []);
 
-  // ── speak — Gemini TTS streamed via Web Audio API ─────────────────
-  fns.current.speak = async (_text) => {
+  // Fetch deity-specific media (bg image + music) then pre-decode audio.
+  // Runs whenever `god` changes so switching deity updates both immediately.
+  useEffect(() => {
+    ambientBufRef.current = null; // invalidate cached buffer
+    const musicFallback = god ? null : "/bgMusic/krishna_bg.mp3";
+    api.listDeityMedia().then(res => {
+      const m = (res.media || {})[god] || {};
+      setDeityBgImg(m.image_url || null);
+      const musicUrl = m.music_url || musicFallback;
+      ambientUrlRef.current = musicUrl;
+      if (!musicUrl) return;
+      (async () => {
+        try {
+          const resp = await fetch(musicUrl);
+          const arrayBuf = await resp.arrayBuffer();
+          const tmpCtx = new (window.AudioContext || window.webkitAudioContext)();
+          ambientBufRef.current = await tmpCtx.decodeAudioData(arrayBuf);
+          tmpCtx.close();
+        } catch (_) { /* ambient is best-effort */ }
+      })();
+    }).catch(() => {
+      // Fall back to krishna default if media API is unavailable
+      const fallback = "/bgMusic/krishna_bg.mp3";
+      ambientUrlRef.current = fallback;
+      (async () => {
+        try {
+          const resp = await fetch(fallback);
+          const arrayBuf = await resp.arrayBuffer();
+          const tmpCtx = new (window.AudioContext || window.webkitAudioContext)();
+          ambientBufRef.current = await tmpCtx.decodeAudioData(arrayBuf);
+          tmpCtx.close();
+        } catch (_) {}
+      })();
+    });
+  }, [god]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── ambient tanpura helpers ───────────────────────────────────────
+  const AMBIENT_GAIN = 0.18;
+
+  const startAmbient = (ctx) => {
+    if (!ambientBufRef.current) return; // not yet cached — skip silently
+    try {
+      const gainNode = ctx.createGain();
+      gainNode.gain.setValueAtTime(0, ctx.currentTime);
+      gainNode.gain.linearRampToValueAtTime(AMBIENT_GAIN, ctx.currentTime + 1.5);
+      gainNode.connect(ctx.destination);
+      const source = ctx.createBufferSource();
+      source.buffer = ambientBufRef.current;
+      source.loop = true;
+      source.connect(gainNode);
+      source.start();
+      ambientRef.current = { source, gainNode };
+    } catch (_) { /* ambient is best-effort; never block TTS */ }
+  };
+
+  const stopAmbient = (ctx, immediate = false) => {
+    if (!ambientRef.current) return;
+    const { source, gainNode } = ambientRef.current;
+    ambientRef.current = null;
+    try {
+      if (immediate) {
+        source.stop();
+      } else {
+        const now = ctx?.currentTime ?? 0;
+        gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+        gainNode.gain.linearRampToValueAtTime(0, now + 1.2);
+        setTimeout(() => { try { source.stop(); } catch (_) {} }, 1400);
+      }
+    } catch (_) {}
+  };
+
+  // Shared TTS text cleaner — mirrors backend logic so the fallback SpeechSynthesis
+  // path and the fireSentence payload both skip the same content.
+  const cleanForTTS = (text) => text
+    .split("\n")
+    .filter(ln => {
+      const s = ln.replace(/^>\s*/, "").trim();
+      if (!s) return false;
+      // Skip lines that are predominantly Devanagari (TTS mangles Sanskrit script)
+      const deva = (s.match(/[\u0900-\u097F]/g) || []).length;
+      const alpha = [...s].filter(c => /[a-zA-Z\u0900-\u097F]/.test(c)).length;
+      if (alpha > 0 && deva / alpha >= 0.5) return false;
+      // Skip attribution lines: "— Bhagavad Gita 3.35"
+      if (/^\s*[\u2014\u2013\-]\s*/.test(s)) return false;
+      return true;
+    })
+    .map(ln => ln.replace(/^>\s*/, ""))
+    .join(" ")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/[*_`#[\]]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // ── speakOne — play a single TTS chunk, returns when audio finishes ──────
+  // prePromise: already-fired api.ttsFetch() Response promise for this chunk.
+  // Does NOT call startListening — the caller owns the queue and lifecycle.
+  fns.current.speakOne = async (text, prePromise) => {
     if (abortRef.current) return;
 
-    // Stop any currently playing Web Audio context
+    // Stop any in-progress playback (e.g. barge-in)
+    stopAmbient(audioCtxRef.current, true);
     if (audioCtxRef.current) {
       try { audioCtxRef.current.close(); } catch (_) {}
       audioCtxRef.current = null;
@@ -87,21 +187,13 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
     }
 
     // Clean text — also used as browser SpeechSynthesis fallback
-    const clean = _text
-      .split("\n").filter((ln) => !ln.trimStart().startsWith(">")).join("\n")
-      .replace(/\*\*(.+?)\*\*/g, "$1")
-      .replace(/[*_`#>[\]]/g, "")
-      .replace(/\n+/g, " ")
-      .trim();
+    const clean = cleanForTTS(text);
+    if (!clean) return;
 
     setPhase(S.SPEAKING);
 
     try {
-      // Use the pre-fired Response promise if available, else start a new fetch.
-      const resPromise = ttsPromiseRef.current
-        || api.ttsFetch(clean, detectedLangRef.current, god || null);
-      ttsPromiseRef.current = null;
-      const res = await resPromise;
+      const res = await prePromise;
       if (abortRef.current) return;
 
       // ── Web Audio API streaming playback ───────────────────────────
@@ -115,6 +207,7 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       audioCtxRef.current = ctx;
       if (ctx.state === "suspended") await ctx.resume();
+      startAmbient(ctx); // synchronous — uses pre-decoded buffer, zero latency
 
       const reader = res.body.getReader();
       ttsReaderRef.current = reader;
@@ -170,20 +263,22 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
       // Play any leftover bytes after stream ends
       if (!abortRef.current && buf.length >= 2) playPcm(buf);
 
-      // Wait until scheduled audio finishes, then transition to listening.
+      // Wait until scheduled audio finishes, then transition to listening immediately.
       // Use a deterministic sleep rather than onended (which can misfire).
       if (!abortRef.current) {
-        const remainMs = Math.max(0, (schedAt - ctx.currentTime) * 1000) + 200;
+        const remainMs = Math.max(0, (schedAt - ctx.currentTime) * 1000);
         await new Promise((r) => setTimeout(r, remainMs));
       }
 
-      try { ctx.close(); } catch (_) {}
+      // Fade ambient out in the background — don't wait for it, caller resumes immediately.
+      stopAmbient(ctx);
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 1400);
       audioCtxRef.current = null;
       ttsReaderRef.current = null;
-      if (!abortRef.current) fns.current.startListening();
+      // caller (processQuery) handles startListening after the full queue
 
     } catch (_err) {
-      // Fallback: browser speechSynthesis if Gemini TTS fails
+      // Fallback: browser speechSynthesis
       const locale = LANG_TO_BCP47[detectedLangRef.current] || "en-US";
       const utt = new SpeechSynthesisUtterance(clean);
       utt.lang = locale;
@@ -191,10 +286,20 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
       const voices = window.speechSynthesis?.getVoices() || [];
       const match = voices.find((v) => v.lang === locale) || voices.find((v) => v.lang.startsWith(locale.split("-")[0]));
       if (match) utt.voice = match;
-      utt.onend  = () => { if (!abortRef.current) fns.current.startListening(); };
-      utt.onerror = () => { if (!abortRef.current) fns.current.startListening(); };
-      window.speechSynthesis?.speak(utt);
+      await new Promise((res) => {
+        utt.onend  = res;
+        utt.onerror = res;
+        window.speechSynthesis?.speak(utt);
+      });
     }
+  };
+
+  // ── speak — legacy single-shot wrapper (fallback / barge-in) ─────────────
+  fns.current.speak = async (_text) => {
+    const clean = cleanForTTS(_text);
+    const prom = api.ttsFetch(clean, detectedLangRef.current, god || null, tempo);
+    await fns.current.speakOne(_text, prom);
+    if (!abortRef.current) fns.current.startListening();
   };
 
   // ── process query through RAG ────────────────────────────────────────────
@@ -214,6 +319,23 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
     try {
       // Pass the frontend-detected lang as a hint; backend will override via
       // langdetect and emit a detected_language event with the authoritative value.
+
+      // ── Sentence-pipeline: fire TTS per sentence as tokens arrive ──────
+      // Each sentence's TTS fetch starts immediately when the sentence ends,
+      // while the LLM is still generating the rest — overlapping LLM + TTS.
+      const SENTENCE_END = /[.!?।॥…]+(?:\s|$)/;
+      const ttsQueue = [];    // [{resPromise}]
+      let sentenceBuf = "";
+
+      const fireSentence = (raw) => {
+        const chunk = cleanForTTS(raw);
+        if (!chunk) return;
+        ttsQueue.push({
+          raw,
+          resPromise: api.ttsFetch(chunk, detectedLangRef.current, god || null, tempo),
+        });
+      };
+
       for await (const evt of api.testPrompt(query, lang, {
         god:            god || undefined,
         session_id:     sessionId.current,
@@ -224,42 +346,38 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
       })) {
         if (abortRef.current) break;
         if (evt.type === "token") {
-          fullText += evt.content;
+          fullText     += evt.content;
+          sentenceBuf  += evt.content;
           setAiResponse(fullText);
+          // Fire TTS for each completed sentence immediately
+          let m;
+          while ((m = SENTENCE_END.exec(sentenceBuf)) !== null) {
+            const end = m.index + m[0].length;
+            fireSentence(sentenceBuf.slice(0, end));
+            sentenceBuf = sentenceBuf.slice(end);
+          }
         } else if (evt.type === "detected_language") {
-          // Backend confirmed the real language (langdetect beats Unicode heuristics
-          // for Romanized Hindi like "mera naam"). Update ref immediately so the
-          // upcoming speak() call uses the correct TTS voice.
           detectedLangRef.current = evt.language;
           setDetectedLang(evt.language);
         } else if (evt.type === "error") {
           throw new Error(evt.message);
         }
       }
+      // Flush any trailing text that didn't end with punctuation
+      if (sentenceBuf.trim()) fireSentence(sentenceBuf);
 
-      if (!abortRef.current && fullText) {
-        // Start TTS fetch immediately (parallel with setHistory update).
-        // Strip blockquote lines client-side too so the fetch payload is small.
-        const ttsText = fullText
-          .split("\n")
-          .filter((ln) => !ln.trimStart().startsWith(">"))
-          .join("\n");
-        // Pre-fire the fetch (returns Response with headers, body not yet buffered)
-        ttsPromiseRef.current = api.ttsFetch(
-          ttsText
-            .replace(/\*\*(.+?)\*\*/g, "$1")
-            .replace(/[*_`#>[\]]/g, "")
-            .replace(/\n+/g, " ")
-            .trim(),
-          detectedLangRef.current,
-          god || null,
-        );
+      if (!abortRef.current && ttsQueue.length > 0) {
         setHistory((h) => [
           ...h,
           { role: "user", text: query },
           { role: "ai",   text: fullText },
         ]);
-        await fns.current.speak(fullText);
+        // Play sentences in order; each TTS fetch was already in-flight
+        for (const item of ttsQueue) {
+          if (abortRef.current) break;
+          await fns.current.speakOne(item.raw, item.resPromise);
+        }
+        if (!abortRef.current) fns.current.startListening();
       }
     } catch (err) {
       if (!abortRef.current) {
@@ -379,6 +497,10 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
       background: t.bg, display: "flex", flexDirection: "column",
       borderRadius: 9, overflow: "hidden",
     }}>
+      {/* Deity background image */}
+      {deityBgImg && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 0, backgroundImage: `url(${deityBgImg})`, backgroundSize: "cover", backgroundPosition: "center top", opacity: 0.3, pointerEvents: "none" }}/>
+      )}
       {/* ── Header ── */}
       <div style={{
         padding: "8px 12px", borderBottom: `1px solid ${t.border}`,
@@ -398,6 +520,8 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
             {detectedLang ? `${LANG_TO_BCP47[detectedLang] || detectedLang} ✓` : "auto-detect"}
           </span>
         </div>
+
+        {/* Exit button */}
         <button
           onClick={handleClose}
           style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", fontSize: "0.7rem", padding: "2px 6px" }}
@@ -450,15 +574,39 @@ export default function VoiceChat({ god, onClose, sysTxt, augTxt, grtTxt }) {
           </div>
         )}
 
-        {/* AI response bubble */}
-        {aiResponse && (
+        {/* Deity speaking animation — replaces text bubble during voice mode */}
+        {phase === S.SPEAKING && (
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 32, marginLeft: "4%", alignSelf: "flex-start" }}>
+            {[0.3, 0.6, 1.0, 0.7, 0.4].map((h, i) => (
+              <div key={i} style={{
+                width: 4, borderRadius: 2,
+                background: "#27ae60",
+                height: `${h * 28}px`,
+                animation: `voiceBar 0.9s ease-in-out ${i * 0.12}s infinite alternate`,
+              }}/>
+            ))}
+            <style>{`
+              @keyframes voiceBar {
+                from { transform: scaleY(0.25); opacity: 0.5; }
+                to   { transform: scaleY(1.0);  opacity: 1.0; }
+              }
+            `}</style>
+          </div>
+        )}
+
+        {/* Processing indicator */}
+        {phase === S.PROCESSING && (
           <div style={{
-            maxWidth: "82%", padding: "8px 14px",
-            background: t.aiBubble, border: `1px solid ${t.border}`,
-            borderRadius: 10, fontSize: "0.8rem", color: t.text,
-            lineHeight: 1.55, alignSelf: "flex-start", marginLeft: "4%",
+            alignSelf: "flex-start", marginLeft: "4%",
+            fontSize: "0.72rem", color: t.textFaint,
+            display: "flex", alignItems: "center", gap: 6,
           }}>
-            <MdText text={aiResponse} streaming={phase === S.PROCESSING} color={t.text} />
+            <div style={{
+              width: 6, height: 6, borderRadius: "50%", background: "#e67e22",
+              animation: "pulse 1s ease-in-out infinite",
+            }}/>
+            <style>{`@keyframes pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }`}</style>
+            Searching scriptures…
           </div>
         )}
 

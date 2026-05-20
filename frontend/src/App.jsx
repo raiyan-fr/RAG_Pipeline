@@ -16,6 +16,7 @@ import AnalyticsPage from "./pages/AnalyticsPage.jsx";
 import ConfigsPage from "./pages/ConfigsPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import ClientsPage from "./pages/ClientsPage.jsx";
+import VoiceProfilesPage from "./pages/VoiceProfilesPage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
 export const AuthContext = createContext();
@@ -93,6 +94,7 @@ export default function App() {
             {page === "books"     && <ScripturePage />}
             {page === "analytics" && <AnalyticsPage />}
             {page === "configs"   && <ConfigsPage />}
+            {page === "voice"    && <VoiceProfilesPage />}
             {page === "settings"  && <SettingsPage />}
             {page === "clients"   && <ClientsPage />}
           </main>
