@@ -14,7 +14,12 @@ class PipelineConfig:
     output_folder: str = "translated_corpus"
 
     model: str = "gpt-4.1-mini"
+    # --- GEMINI PIVOT (commented out) ---
+    # model: str = "gemini-2.5-flash"
     api_key: str = ""
+    # --- GEMINI PIVOT (commented out) ---
+    # When pivoting, server.py reads GEMINI_API_KEY (see server.py upload handler)
+    # and passes it here. The field name stays `api_key` to avoid touching call sites.
     max_retries: int = 3
     retry_delay: float = 2.0
     request_timeout: int = 120

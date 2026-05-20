@@ -1,5 +1,8 @@
 """
 Translation services using OpenAI API.
+(Gemini pivot: equivalent google-genai code is included commented out below each
+OpenAI block. To switch providers, comment out the OpenAI lines and uncomment the
+Gemini lines.)
 """
 
 import asyncio
@@ -12,6 +15,19 @@ try:
 except ImportError:
     OPENAI_AVAILABLE = False
 
+# --- GEMINI PIVOT (commented out) ---
+# try:
+#     from google import genai
+#     from google.genai import types as genai_types
+#     GEMINI_AVAILABLE = True
+# except ImportError:
+#     GEMINI_AVAILABLE = False
+
+
+class QuotaExhaustedError(Exception):
+    """Raised when the OpenAI account has no remaining quota — non-retryable."""
+    # Gemini pivot: same class is reused for Gemini quota errors (RESOURCE_EXHAUSTED).
+
 
 # OpenAI pricing (approximate, per 1M tokens)
 PRICING = {
@@ -20,6 +36,14 @@ PRICING = {
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-4o-mini": {"input": 0.150, "output": 0.600},
 }
+
+# --- GEMINI PIVOT (commented out) ---
+# Gemini pricing (approximate, per 1M tokens) — verify on https://ai.google.dev/pricing
+# GEMINI_PRICING = {
+#     "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
+#     "gemini-2.5-pro":   {"input": 1.25, "output": 10.00},
+#     "gemini-2.0-flash": {"input": 0.10, "output": 0.40},
+# }
 
 
 class PromptBuilder:
@@ -167,6 +191,15 @@ If source ends at verse {final_verse_num or '?'}, your last line MUST be that nu
             {"role": "user", "content": user_prompt}
         ]
 
+        # --- GEMINI PIVOT (commented out) ---
+        # Gemini's google-genai SDK doesn't take a system role inside `contents`.
+        # The system prompt goes into GenerateContentConfig(system_instruction=...).
+        # Returning just the user prompt string is the cleanest shape for the caller.
+        # return {
+        #     "system_instruction": cls.SYSTEM_PROMPT,
+        #     "user_prompt": user_prompt,
+        # }
+
 
 class TranslationEngine:
     """Async translation with retry logic."""
@@ -187,7 +220,15 @@ class TranslationEngine:
         if OPENAI_AVAILABLE and config.api_key:
             self.client = AsyncOpenAI(api_key=config.api_key, timeout=config.request_timeout)
 
+        # --- GEMINI PIVOT (commented out) ---
+        # if GEMINI_AVAILABLE and config.api_key:
+        #     # google-genai client; the SDK reads GEMINI_API_KEY env var if api_key is omitted,
+        #     # but we pass it explicitly for parity with the OpenAI path.
+        #     self.client = genai.Client(api_key=config.api_key)
+
         self._pricing = PRICING.get(config.model, PRICING["gpt-4.1-mini"])
+        # --- GEMINI PIVOT (commented out) ---
+        # self._pricing = GEMINI_PRICING.get(config.model, GEMINI_PRICING["gemini-2.5-flash"])
 
     def _calculate_cost(self, tokens_in: int, tokens_out: int) -> float:
         """Calculate cost in dollars."""
@@ -200,6 +241,8 @@ class TranslationEngine:
         """Translate text to target language."""
         if not self.client:
             self.log.error("OpenAI client not initialized")
+            # --- GEMINI PIVOT (commented out) ---
+            # self.log.error("Gemini client not initialized")
             return ""
 
         messages = PromptBuilder.build(
@@ -218,7 +261,22 @@ class TranslationEngine:
                         max_tokens=32000,
                     )
 
+                    # --- GEMINI PIVOT (commented out) ---
+                    # `messages` is a dict ({"system_instruction": ..., "user_prompt": ...})
+                    # when the Gemini PromptBuilder return-branch is active.
+                    # response = await self.client.aio.models.generate_content(
+                    #     model=self.config.model,
+                    #     contents=messages["user_prompt"],
+                    #     config=genai_types.GenerateContentConfig(
+                    #         system_instruction=messages["system_instruction"],
+                    #         temperature=temp,
+                    #         max_output_tokens=32000,
+                    #     ),
+                    # )
+
                 result = response.choices[0].message.content.strip()
+                # --- GEMINI PIVOT (commented out) ---
+                # result = response.text.strip()
                 result = self._normalize_verse_numbering(result, chapter_num)
 
                 is_valid, reason = self._validate_translation(result, target_lang)
@@ -240,14 +298,51 @@ class TranslationEngine:
                     self.stats["cost_dollars"] += chunk_cost
 
                     self.log.info(
-                        "  ✓ {target_lang} chunk {chunk_idx+1}/{total_chunks}: "
-                        "{tokens_in} in / {tokens_out} out tokens | "
-                        "~${chunk_cost:.4f}"
+                        f"  ✓ {target_lang} chunk {chunk_idx+1}/{total_chunks}: "
+                        f"{tokens_in} in / {tokens_out} out tokens | "
+                        f"~${chunk_cost:.4f}"
                     )
+
+                # --- GEMINI PIVOT (commented out) ---
+                # Gemini exposes token counts on response.usage_metadata, not response.usage.
+                # usage = getattr(response, "usage_metadata", None)
+                # if usage:
+                #     tokens_in = usage.prompt_token_count or 0
+                #     tokens_out = usage.candidates_token_count or 0
+                #     self.stats["tokens_in"] += tokens_in
+                #     self.stats["tokens_out"] += tokens_out
+                #     chunk_cost = self._calculate_cost(tokens_in, tokens_out)
+                #     self.stats["cost_dollars"] += chunk_cost
+                #
+                #     self.log.info(
+                #         f"  ✓ {target_lang} chunk {chunk_idx+1}/{total_chunks}: "
+                #         f"{tokens_in} in / {tokens_out} out tokens | "
+                #         f"~${chunk_cost:.4f}"
+                #     )
 
                 return result
 
             except Exception as e:
+                msg = str(e)
+                if "insufficient_quota" in msg or "exceeded your current quota" in msg:
+                    self.log.error(
+                        "OpenAI quota exhausted — aborting run. "
+                        "Top up billing and re-run; completed chunks are cached on disk."
+                    )
+                    raise QuotaExhaustedError(msg) from e
+                # --- GEMINI PIVOT (commented out) ---
+                # Gemini surfaces quota errors as RESOURCE_EXHAUSTED (HTTP 429) via
+                # google.genai.errors.ClientError. Free-tier exhaustion and billed-quota
+                # exhaustion both land here; the message contains "RESOURCE_EXHAUSTED"
+                # or "quota". Same QuotaExhaustedError is raised so the rest of the
+                # pipeline (server.py catch + resume-from-disk) keeps working unchanged.
+                # if "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+                #     self.log.error(
+                #         "Gemini quota exhausted — aborting run. "
+                #         "Check billing at https://aistudio.google.com/app/apikey "
+                #         "and re-run; completed chunks are cached on disk."
+                #     )
+                #     raise QuotaExhaustedError(msg) from e
                 self.log.warning(f"  Attempt {attempt} failed: {e}")
                 self.stats["errors"] += 1
                 if attempt < self.config.max_retries:

@@ -439,7 +439,9 @@
     <div class="config-grid">
       <div class="config-field">
         <label>OpenAI API Key</label>
+        <!-- GEMINI PIVOT (commented out): <label>Gemini API Key</label> -->
         <input type="password" id="apiKey" placeholder="sk-..." />
+        <!-- GEMINI PIVOT (commented out): <input type="password" id="apiKey" placeholder="AIza..." /> -->
       </div>
       <div class="config-field">
         <label>Model</label>
@@ -448,6 +450,10 @@
           <option value="gpt-4.1">gpt-4.1 (highest quality)</option>
           <option value="gpt-4o">gpt-4o</option>
           <option value="gpt-4o-mini">gpt-4o-mini</option>
+          <!-- GEMINI PIVOT (commented out) -->
+          <!-- <option value="gemini-2.5-flash" selected>gemini-2.5-flash (cost-effective)</option> -->
+          <!-- <option value="gemini-2.5-pro">gemini-2.5-pro (highest quality)</option> -->
+          <!-- <option value="gemini-2.0-flash">gemini-2.0-flash (cheapest)</option> -->
         </select>
       </div>
     </div>
@@ -508,6 +514,7 @@
 
 <div class="footer">
   Translation powered by OpenAI &middot; Built for RAG vector systems
+  <!-- GEMINI PIVOT (commented out): Translation powered by Gemini &middot; Built for RAG vector systems -->
 </div>
 
 <script>
@@ -588,6 +595,7 @@
 
     if (!apiKey) {
       alert('Please enter your OpenAI API key');
+      // GEMINI PIVOT (commented out): alert('Please enter your Gemini API key');
       return;
     }
 

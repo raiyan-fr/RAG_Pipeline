@@ -3,6 +3,8 @@
  
 # Core
 openai>=1.30.0
+# --- GEMINI PIVOT (commented out) ---
+# google-genai>=0.3.0
 flask>=3.0.0
 werkzeug>=3.0.0
  

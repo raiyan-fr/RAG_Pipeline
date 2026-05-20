@@ -89,6 +89,9 @@ def upload_files():
     # Get config from form data
     model = request.form.get("model", "gpt-4.1-mini")
     api_key = request.form.get("api_key", os.getenv("OPENAI_API_KEY", ""))
+    # --- GEMINI PIVOT (commented out) ---
+    # model = request.form.get("model", "gemini-2.5-flash")
+    # api_key = request.form.get("api_key", os.getenv("GEMINI_API_KEY", ""))
 
     # Save uploaded files
     job_id = str(uuid.uuid4())[:8]
@@ -200,6 +203,6 @@ def download_all(job_id):
 if __name__ == "__main__":
     print("═" * 50)
     print("  Scripture Corpus Creator — Web UI")
-    print("  http://localhost:5000")
+    print("  http://localhost:5001")
     print("═" * 50)
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5001, debug=True)

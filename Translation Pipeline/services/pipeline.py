@@ -27,14 +27,42 @@ class OutputStorage:
         self.base = Path(config.output_folder)
         self.base.mkdir(parents=True, exist_ok=True)
 
+    def _chapter_dir(self, god: str, book: str, chapter_idx: int) -> Path:
+        god_safe = god.lower().replace("-", "_")
+        book_safe = book.lower().replace("-", "_")
+        d = self.base / god_safe / book_safe / f"chapter_{chapter_idx:02d}"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def chunk_path(self, god: str, book: str, chapter_idx: int,
+                   lang: str, chunk_idx: int) -> Path:
+        return self._chapter_dir(god, book, chapter_idx) / f"{lang}.part_{chunk_idx:02d}.txt"
+
+    def save_chunk(self, god: str, book: str, chapter_idx: int,
+                   lang: str, chunk_idx: int, text: str) -> Path:
+        path = self.chunk_path(god, book, chapter_idx, lang, chunk_idx)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def load_chunk(self, god: str, book: str, chapter_idx: int,
+                   lang: str, chunk_idx: int) -> str | None:
+        path = self.chunk_path(god, book, chapter_idx, lang, chunk_idx)
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+        return None
+
+    def clear_chunks(self, god: str, book: str, chapter_idx: int, lang: str) -> None:
+        chapter_dir = self._chapter_dir(god, book, chapter_idx)
+        for p in chapter_dir.glob(f"{lang}.part_*.txt"):
+            p.unlink()
+
     def save_chapter(self, god: str, book: str, chapter_idx: int,
                      lang: str, text: str) -> Path:
         """Save: translated_corpus/god/book/chapter_XX/lang.txt"""
         god_safe = god.lower().replace("-", "_")
         book_safe = book.lower().replace("-", "_")
 
-        chapter_dir = self.base / god_safe / book_safe / f"chapter_{chapter_idx:02d}"
-        chapter_dir.mkdir(parents=True, exist_ok=True)
+        chapter_dir = self._chapter_dir(god, book, chapter_idx)
 
         filepath = chapter_dir / f"{lang}.txt"
         filepath.write_text(text, encoding="utf-8")
@@ -296,7 +324,7 @@ class CorpusPipeline:
             for chapter in all_chapters:
                 self.log.info(f"  Chapter {chapter['index']}: {chapter['title']}")
                 chapter_result = await self._translate_chapter(
-                    chapter, source_lang
+                    chapter, source_lang, god, book
                 )
                 file_results["chapters"].append(chapter_result)
 
@@ -314,6 +342,7 @@ class CorpusPipeline:
                     all_translations[lang].append(text)
                     # Save chapter-wise
                     self.storage.save_chapter(god, book, chapter["index"], lang, text)
+                    self.storage.clear_chunks(god, book, chapter["index"], lang)
 
             # Save flat combined files
             for lang, texts in all_translations.items():
@@ -363,7 +392,8 @@ class CorpusPipeline:
 
         return results
 
-    async def _translate_chapter(self, chapter: Dict, source_lang: str) -> Dict:
+    async def _translate_chapter(self, chapter: Dict, source_lang: str,
+                                  god: str, book: str) -> Dict:
         """Translate a single chapter to all target languages with proper verse tracking."""
         text = chapter["content"]
         chunks = self.processor.chunk(text)
@@ -377,15 +407,26 @@ class CorpusPipeline:
             last_verse_ref = ""
 
             for i, chunk in enumerate(chunks):
-                translated = await self.engine.translate(
-                    chunk, target_lang, source_lang,
-                    chunk_idx=i, total_chunks=len(chunks),
-                    last_verse_ref=last_verse_ref,
-                    chapter_num=chapter["index"]
-                )
+                cached = self.storage.load_chunk(god, book, chapter["index"],
+                                                 target_lang, i)
+                if cached is not None:
+                    self.log.info(
+                        f"    ↻ {target_lang} chunk {i+1}/{len(chunks)}: resumed from disk"
+                    )
+                    translated = cached
+                else:
+                    translated = await self.engine.translate(
+                        chunk, target_lang, source_lang,
+                        chunk_idx=i, total_chunks=len(chunks),
+                        last_verse_ref=last_verse_ref,
+                        chapter_num=chapter["index"]
+                    )
 
-                if not translated or "[TRANSLATION_FAILED" in translated:
-                    self.log.warning(f"    ⚠ Chunk {i+1} failed for {target_lang}")
+                    if not translated or "[TRANSLATION_FAILED" in translated:
+                        self.log.warning(f"    ⚠ Chunk {i+1} failed for {target_lang}")
+                    else:
+                        self.storage.save_chunk(god, book, chapter["index"],
+                                                target_lang, i, translated)
 
                 lang_chunks.append(translated)
 
