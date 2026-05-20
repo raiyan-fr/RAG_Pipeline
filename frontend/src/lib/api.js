@@ -165,6 +165,16 @@ export const api = {
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
 
+  // Voice profiles — per-deity TTS voice / tempo / style overrides
+  listVoiceProfiles: () => request("/admin/api/voice-profiles"),
+  createVoiceProfile: (data) => request("/admin/api/voice-profiles", {
+    method: "POST", body: JSON.stringify(data),
+  }),
+  saveVoiceProfile: (deity, data) => request(`/admin/api/voice-profiles/${deity}`, {
+    method: "POST", body: JSON.stringify(data),
+  }),
+  deleteVoiceProfile: (deity) => request(`/admin/api/voice-profiles/${deity}`, { method: "DELETE" }),
+
   // Text-to-speech — calls Google Cloud TTS via the backend proxy (keeps API
   // key server-side). Returns a blob URL (audio/mpeg) ready for `new Audio(url)`.
   // Caller is responsible for revoking the URL after playback.
@@ -190,24 +200,60 @@ export const api = {
 
   // Like tts() but returns the raw fetch Response immediately (headers received,
   // body not yet buffered). Used by VoiceChat to start streaming PCM as it arrives.
-  ttsFetch: async (text, language = "en", god = null) => {
+  // Retries once after 350ms on a 503 (Gemini TTS overload) to avoid the abrupt
+  // mid-speech fallback to browser SpeechSynthesis.
+  ttsFetch: async (text, language = "en", god = null, tempo = 1.0) => {
     const base = auth.base();
     if (!base) throw new Error("API base URL not configured");
-    const headers = new Headers({ "Content-Type": "application/json" });
-    const apiKey = auth.apiKey();
-    const session = auth.session();
-    if (session) headers.set("X-Admin-Session", session);
-    else if (apiKey) headers.set("X-API-Key", apiKey);
-    else throw new AuthError("Not logged in");
-    const res = await fetch(base + "/admin/api/tts", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ text, language, god: god || null }),
-    });
+    const buildHeaders = () => {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      const apiKey = auth.apiKey();
+      const session = auth.session();
+      if (session) headers.set("X-Admin-Session", session);
+      else if (apiKey) headers.set("X-API-Key", apiKey);
+      else throw new AuthError("Not logged in");
+      return headers;
+    };
+    const body = JSON.stringify({ text, language, god: god || null, tempo });
+    let res = await fetch(base + "/admin/api/tts", { method: "POST", headers: buildHeaders(), body });
+    if (res.status === 503) {
+      // Single retry after brief delay — Gemini TTS occasionally hits transient overload
+      await new Promise(r => setTimeout(r, 350));
+      res = await fetch(base + "/admin/api/tts", { method: "POST", headers: buildHeaders(), body });
+    }
     if (res.status === 401 || res.status === 403) throw new AuthError("Unauthorized");
     if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
     return res;  // caller streams res.body
   },
+
+  // Deity media — images (converted to WebP server-side) and background music.
+  // Files are served from /deity_media/{deity}.webp and /deity_media/{deity}_music.*
+  listDeityMedia: () => request("/admin/api/deity-media"),
+  uploadDeityImage: (deity, file) => {
+    const base = auth.base();
+    if (!base) throw new Error("API base URL not configured");
+    const headers = new Headers();
+    const session = auth.session(); const apiKey = auth.apiKey();
+    if (session) headers.set("X-Admin-Session", session);
+    else if (apiKey) headers.set("X-API-Key", apiKey);
+    else throw new AuthError("Not logged in");
+    const fd = new FormData(); fd.append("file", file);
+    return fetch(base + `/admin/api/deity-media/${deity}/image`, { method: "POST", headers, body: fd })
+      .then(r => { if (!r.ok) return r.json().then(e => { throw new Error(e.detail || r.status); }); return r.json(); });
+  },
+  uploadDeityMusic: (deity, file) => {
+    const base = auth.base();
+    if (!base) throw new Error("API base URL not configured");
+    const headers = new Headers();
+    const session = auth.session(); const apiKey = auth.apiKey();
+    if (session) headers.set("X-Admin-Session", session);
+    else if (apiKey) headers.set("X-API-Key", apiKey);
+    else throw new AuthError("Not logged in");
+    const fd = new FormData(); fd.append("file", file);
+    return fetch(base + `/admin/api/deity-media/${deity}/music`, { method: "POST", headers, body: fd })
+      .then(r => { if (!r.ok) return r.json().then(e => { throw new Error(e.detail || r.status); }); return r.json(); });
+  },
+  deleteDeityMedia: (deity, type) => request(`/admin/api/deity-media/${deity}/${type}`, { method: "DELETE" }),
 
   // Prompt test — async generator that yields SSE events from real Gemini
   // Usage: for await (const evt of api.testPrompt(query, lang, overrides)) { ... }
