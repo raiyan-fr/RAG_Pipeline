@@ -1,0 +1,21 @@
+18:05:45 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata_hindi.txt
+18:05:45 │ INFO    │ Test mode: using first 20 pages only
+18:05:45 │ INFO    │ Split into 4 chunks
+18:05:45 │ INFO    │ Translating chunk 1/4...
+18:06:05 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+18:06:05 │ INFO    │   ✓ english chunk 1/4: 3437 in / 2136 out tokens | ~$0.0240
+18:06:05 │ INFO    │ Translating chunk 2/4...
+18:06:20 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+18:06:20 │ INFO    │   ✓ english chunk 2/4: 3504 in / 2019 out tokens | ~$0.0232
+18:06:20 │ INFO    │ Translating chunk 3/4...
+18:06:35 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+18:06:35 │ INFO    │   ✓ english chunk 3/4: 3028 in / 1921 out tokens | ~$0.0214
+18:06:35 │ INFO    │ Translating chunk 4/4...
+18:06:43 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+18:06:43 │ INFO    │   ✓ english chunk 4/4: 1135 in / 645 out tokens | ~$0.0074
+18:06:43 │ INFO    │ 
+Done.
+  Output : Ambe_Ma_Devi_Bhagavata_hindi_english.txt
+  Chunks : 4
+  Tokens : 11,104 in / 6,721 out
+  Cost   : ~$0.0760

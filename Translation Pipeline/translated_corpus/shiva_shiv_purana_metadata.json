@@ -1,0 +1,43 @@
+{
+  "god": "shiva",
+  "book": "shiv_purana",
+  "source_file": "shiv_purana (1 files)",
+  "source_language": "en",
+  "chapters_count": 1,
+  "translated_languages": [
+    "english",
+    "hindi",
+    "sanskrit"
+  ],
+  "files": {
+    "english": {
+      "filename": "shiva_shiv_purana_english.txt",
+      "char_count": 467601,
+      "word_count": 81634,
+      "verse_count": 1728,
+      "checksum": "2e4c3df3d7ca0dd0a84f3b107d80fbd4"
+    },
+    "hindi": {
+      "filename": "shiva_shiv_purana_hindi.txt",
+      "char_count": 423456,
+      "word_count": 85911,
+      "verse_count": 3479,
+      "checksum": "4d5b2ca4461aeb273eab69431948fc46"
+    },
+    "sanskrit": {
+      "filename": "shiva_shiv_purana_sanskrit.txt",
+      "char_count": 366296,
+      "word_count": 50314,
+      "verse_count": 2966,
+      "checksum": "afd8b4441b6b9c23c96ef76a417599b6"
+    }
+  },
+  "processing_time_seconds": 6273.1,
+  "created_at": "2026-05-21T09:42:02.611764",
+  "pipeline_version": "2.0",
+  "model": "gpt-4.1",
+  "structure": {
+    "flat": "shiva_shiv_purana_english.txt",
+    "chapter_wise": "shiva/shiv_purana/chapter_XX/"
+  }
+}

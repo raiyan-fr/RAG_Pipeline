@@ -27,22 +27,32 @@ Translation Pipeline/
 
 ## Quick Start
 
+**Run these commands from inside the `Translation Pipeline/` folder — not from `rag-engine/`.**
+
 ```bash
-# 1. Install dependencies
+# 0. Navigate to the right folder
+cd "rag-engine/Translation Pipeline"
+
+# 1. Create and activate the venv (one-time)
+python3 -m venv venv
+source venv/bin/activate       # macOS/Linux
+# venv\Scripts\Activate.ps1   # Windows
+
+# 2. Install dependencies
 pip install -r requirements.txt
 
-# 2. Install Tesseract OCR (for image/scanned PDF files)
+# 3. Install Tesseract OCR (for image/scanned PDF files)
 # Ubuntu/Debian:
 sudo apt install tesseract-ocr tesseract-ocr-hin tesseract-ocr-san
 # macOS:
 brew install tesseract
 
-# 3. Set your OpenAI API key
+# 4. Set your OpenAI API key
 export OPENAI_API_KEY="sk-your-key-here"
 
-# 4. Run the Web UI
+# 5. Run the Web UI
 python server.py
-# Open http://localhost:5000
+# Open http://localhost:5001
 ```
 
 ---

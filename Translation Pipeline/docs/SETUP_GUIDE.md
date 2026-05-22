@@ -43,8 +43,16 @@ If you see `Python 3.9.x` or higher, you're good. If not, download from [python.
 
 ## Step 1: Navigate to the project folder
 
+You must be **inside the `Translation Pipeline/` folder** when you activate the venv and run the server. Running from `rag-engine/` or a parent folder will use the wrong venv and Python.
+
 ```bash
 cd "path/to/rag-engine/Translation Pipeline"
+```
+
+Confirm you're in the right place:
+
+```bash
+ls            # should show: server.py  services/  static/  venv/  requirements.txt
 ```
 
 ---
@@ -218,7 +226,7 @@ krishna_gita_18.pdf
 python server.py
 ```
 
-Open your browser to **http://localhost:5000**. From there:
+Open your browser to **http://localhost:5001**. From there:
 
 1. Paste your OpenAI API key in the config panel
 2. Choose the model (`gpt-4.1-mini` is the default)
@@ -337,6 +345,29 @@ output_folder: str = "data/translated_corpus"
 
 ## Troubleshooting
 
+### "No module named 'flask'" even though venv is active
+
+This happens when you have two venvs stacked — for example, if you previously activated the `rag-engine/` venv and then activated the Translation Pipeline venv on top of it. The outer venv's `python` shadows the inner one, so `python server.py` runs the wrong interpreter.
+
+Check what Python you're actually using:
+
+```bash
+which python
+# Should print: .../Translation Pipeline/venv/bin/python
+# If it prints .../rag-engine/venv/bin/python you have a stacked venv
+```
+
+Fix: deactivate all venvs, then re-activate only the Translation Pipeline one **from inside the Translation Pipeline folder**:
+
+```bash
+deactivate   # deactivate inner venv (if stacked)
+deactivate   # deactivate outer venv (rag-engine or other)
+cd "rag-engine/Translation Pipeline"
+source venv/bin/activate
+which python  # now should show Translation Pipeline/venv/bin/python
+python server.py
+```
+
 ### "openai package not found"
 
 ```bash
@@ -435,7 +466,8 @@ Re-upload via the Web UI. Already-translated output in `translated_corpus/` will
 **macOS / Linux:**
 
 ```bash
-# One-time setup
+# One-time setup — run from inside Translation Pipeline/
+cd "rag-engine/Translation Pipeline"
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -443,22 +475,25 @@ brew install tesseract tesseract-lang   # macOS — skip if no image files
 export OPENAI_API_KEY="sk-proj-your-key"
 
 # Every time you want to run it
+cd "rag-engine/Translation Pipeline"   # must be here before activating
 source venv/bin/activate
 python server.py
-# Open http://localhost:5000, upload files, done.
+# Open http://localhost:5001, upload files, done.
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-# One-time setup
+# One-time setup — run from inside Translation Pipeline/
+cd "rag-engine\Translation Pipeline"
 python -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:OPENAI_API_KEY = "sk-proj-your-key"
 
 # Every time you want to run it
+cd "rag-engine\Translation Pipeline"
 venv\Scripts\Activate.ps1
 python server.py
-# Open http://localhost:5000, upload files, done.
+# Open http://localhost:5001, upload files, done.
 ```

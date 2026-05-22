@@ -109,12 +109,17 @@ You can also paste the key directly in the Web UI — no env var needed for one-
 
 ## Running the Pipeline
 
+**You must be inside the `Translation Pipeline/` folder — not in `rag-engine/` or any parent folder.**
+
 ```bash
+# From anywhere in the repo:
+cd "rag-engine/Translation Pipeline"
+
 source venv/bin/activate   # if not already active
 python server.py
 ```
 
-Open **http://localhost:5000** in your browser.
+Open **http://localhost:5001** in your browser.
 
 From the Web UI:
 1. Paste your OpenAI API key (if not set via env var)
@@ -278,10 +283,10 @@ The pipeline prints a cost summary after every run.
 ## Every Time You Use It
 
 ```bash
-cd "Translation Pipeline"
-source venv/bin/activate        # macOS/Linux
-# venv\Scripts\Activate.ps1    # Windows
+cd "rag-engine/Translation Pipeline"   # must be in this folder
+source venv/bin/activate               # macOS/Linux
+# venv\Scripts\Activate.ps1           # Windows
 export OPENAI_API_KEY="sk-proj-..."
 python server.py
-# Open http://localhost:5000
+# Open http://localhost:5001
 ```
