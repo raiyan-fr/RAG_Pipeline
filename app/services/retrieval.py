@@ -31,6 +31,8 @@ from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+_DEITY_MAPPINGS_COLLECTION = "deity_mappings"
+
 
 class RetrievalService:
     """Retrieve relevant scripture chunks via Firestore KNN + dot-product reranking."""
@@ -47,6 +49,53 @@ class RetrievalService:
         self._max_docs = max_retrieval_docs
         self._top_k = rerank_top_k
 
+    async def _resolve_deity_mapping(self, deity: str) -> tuple[str, list[str]]:
+        """Look up deity_mappings/{deity} and return (corpus_god, allowed_books).
+
+        corpus_god    — the 'god' field value on Firestore chunks (may differ
+                        from the app deity key, e.g. "khatushyam" → "khatushaam")
+        allowed_books — list of book IDs to restrict retrieval to; [] = all books
+        """
+        try:
+            doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity).get()
+            if doc.exists:
+                data = doc.to_dict() or {}
+                corpus_god = (data.get("corpus_god") or deity).lower().strip()
+                allowed_books = [b.lower().strip() for b in data.get("allowed_books", []) if b]
+                logger.info(
+                    "deity_mapping_resolved",
+                    deity=deity,
+                    corpus_god=corpus_god,
+                    allowed_books=allowed_books,
+                )
+                return corpus_god, allowed_books
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("deity_mapping_lookup_failed", deity=deity, error=str(exc))
+        return deity, []
+
+    async def _knn_query(
+        self,
+        query_embedding: list[float],
+        god: str,
+        book: str | None = None,
+    ) -> list[Any]:
+        """Run one Firestore find_nearest call, optionally filtered by god + book.
+
+        Both god and book are stored inside the metadata dict on chunks, so we
+        use the dot-notation paths "metadata.god" and "metadata.book" for
+        Firestore filters.
+        """
+        chunks_ref = self._db.collection("chunks").where("metadata.god", "==", god)
+        if book:
+            chunks_ref = chunks_ref.where("metadata.book", "==", book)
+        vq = chunks_ref.find_nearest(
+            vector_field="embedding",
+            query_vector=Vector(query_embedding),
+            distance_measure=DistanceMeasure.COSINE,
+            limit=self._max_docs,
+        )
+        return await vq.get()
+
     async def retrieve(
         self,
         query: str,
@@ -54,33 +103,47 @@ class RetrievalService:
         god: str | None = None,
     ) -> list[DocumentChunk]:
         """
-        Embed query → KNN search (optionally filtered by god) → dot-product rerank → return top_k chunks.
+        Embed query → KNN search (optionally filtered by god/books) → dot-product rerank → return top_k chunks.
 
-        Args:
-            query:  User query string.
-            top_k:  Override default rerank_top_k if provided.
-            god:    When set, narrows the vector search to chunks tagged with
-                    this god name (e.g. "krishna", "shiva"). Requires a
-                    composite Firestore index on (god ASC, embedding VECTOR).
-                    When None, all chunks are searched.
+        When `god` is provided the service looks up `deity_mappings/{god}` in
+        Firestore to resolve:
+          • corpus_god    — actual 'god' field to filter on (alias support)
+          • allowed_books — restrict retrieval to specific books; [] = all books
+
+        If multiple books are allowed, a separate KNN query is issued per book
+        and results are merged before reranking.
         """
         top_k = top_k or self._top_k
         start = time.monotonic()
 
         query_embedding = await self._embedding_svc.embed_text(query)
 
-        # Firestore vector KNN search — optionally pre-filter by god
-        chunks_ref = self._db.collection("chunks")
         if god:
-            chunks_ref = chunks_ref.where("god", "==", god)
-            logger.info("retrieval_god_filter", god=god)
-        vq = chunks_ref.find_nearest(
-            vector_field="embedding",
-            query_vector=Vector(query_embedding),
-            distance_measure=DistanceMeasure.COSINE,
-            limit=self._max_docs,
-        )
-        docs = await vq.get()
+            corpus_god, allowed_books = await self._resolve_deity_mapping(god)
+            logger.info("retrieval_god_filter", deity=god, corpus_god=corpus_god)
+
+            if not allowed_books:
+                # No book restriction — single query filtered by god alias only
+                docs_raw = await self._knn_query(query_embedding, god=corpus_god)
+                docs = list(docs_raw)
+            else:
+                # Run one query per allowed book and deduplicate by chunk_id
+                seen_ids: set[str] = set()
+                docs = []
+                for book in allowed_books:
+                    for doc in await self._knn_query(query_embedding, god=corpus_god, book=book):
+                        if doc.id not in seen_ids:
+                            seen_ids.add(doc.id)
+                            docs.append(doc)
+        else:
+            # No god filter — search all chunks
+            vq = self._db.collection("chunks").find_nearest(
+                vector_field="embedding",
+                query_vector=Vector(query_embedding),
+                distance_measure=DistanceMeasure.COSINE,
+                limit=self._max_docs,
+            )
+            docs = list(await vq.get())
 
         if not docs:
             logger.info("retrieval_empty", query_len=len(query))

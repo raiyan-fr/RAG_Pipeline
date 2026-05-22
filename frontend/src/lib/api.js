@@ -162,6 +162,13 @@ export const api = {
     method: "POST", body: JSON.stringify(p),
   }),
 
+  // Deity-Scripture Mappings
+  listDeityMappings: () => request("/admin/api/deity-mappings"),
+  upsertDeityMapping: (deity, data) => request(`/admin/api/deity-mappings/${deity}`, {
+    method: "PUT", body: JSON.stringify(data),
+  }),
+  deleteDeityMapping: (deity) => request(`/admin/api/deity-mappings/${deity}`, { method: "DELETE" }),
+
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
 

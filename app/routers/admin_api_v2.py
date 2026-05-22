@@ -1631,6 +1631,94 @@ async def update_settings_endpoint(req: SettingsUpdate) -> dict[str, Any]:
 # CLIENTS — skeleton returning mock for now (no real DB yet per the user's request)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+# ── Deity-Scripture Mappings ─────────────────────────────────────────────────
+#
+# Stores which scripture books belong to which deity, plus an optional alias
+# (corpus_god) that maps the deity key used in the app to the `god` field value
+# stored on Firestore chunks (useful when the display name differs from the
+# corpus folder name, e.g. "khatushyam" → "khatushaam").
+#
+# Firestore collection:  deity_mappings/{deity_key}
+# Document fields:
+#   corpus_god      str   — god field value in chunks (default = deity_key)
+#   allowed_books   list  — restrict retrieval to these book IDs ([] = all)
+#   display_name    str   — human-readable name for the admin UI
+#   updated_at      str   — ISO timestamp of last save
+#
+# GET  /deity-mappings           — list all mappings
+# PUT  /deity-mappings/{deity}   — upsert mapping for a deity
+# DELETE /deity-mappings/{deity} — remove a mapping (reverts to default)
+
+_DEITY_MAPPINGS_COLLECTION = "deity_mappings"
+
+
+class DeityMappingUpsert(BaseModel):
+    corpus_god: Optional[str] = None       # alias to Firestore god field; defaults to deity key
+    allowed_books: list[str] = []          # empty = unrestricted
+    display_name: Optional[str] = None
+
+
+@router.get("/deity-mappings")
+async def list_deity_mappings() -> dict[str, Any]:
+    """Return all deity-scripture mappings stored in Firestore."""
+    db = get_firestore_client()
+
+    # Load mappings
+    mapping_docs = await db.collection(_DEITY_MAPPINGS_COLLECTION).get()
+    mappings: dict[str, Any] = {}
+    for doc in mapping_docs:
+        mappings[doc.id] = doc.to_dict()
+
+    # Load all available scriptures so the UI can show the full pick list
+    summary = await analytics_service.scriptures_summary(db)
+    available = [
+        {"god": b["god"], "book": b["book"], "title": b.get("title", b["book"])}
+        for b in summary.get("books", [])
+    ]
+
+    return {"mappings": mappings, "available_scriptures": available}
+
+
+@router.put("/deity-mappings/{deity}")
+async def upsert_deity_mapping(deity: str, req: DeityMappingUpsert) -> dict[str, Any]:
+    """Create or update the scripture mapping for a deity."""
+    db = get_firestore_client()
+    deity_key = deity.lower().strip()
+    now = _utcnow_iso()
+
+    patch: dict[str, Any] = {
+        "allowed_books": req.allowed_books,
+        "updated_at": now,
+    }
+    if req.corpus_god is not None:
+        patch["corpus_god"] = req.corpus_god.lower().strip()
+    if req.display_name is not None:
+        patch["display_name"] = req.display_name
+
+    await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).set(patch, merge=True)
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).get()
+    return {"deity": deity_key, "mapping": doc.to_dict()}
+
+
+@router.delete("/deity-mappings/{deity}")
+async def delete_deity_mapping(deity: str) -> dict[str, Any]:
+    """Remove a deity mapping (deity reverts to default: corpus_god = deity key, all books allowed)."""
+    db = get_firestore_client()
+    deity_key = deity.lower().strip()
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail=f"No mapping found for deity {deity_key!r}")
+    await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).delete()
+    return {"deity": deity_key, "deleted": True}
+
+
+def _utcnow_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ── Clients ───────────────────────────────────────────────────────────────────
+
 @router.get("/clients")
 async def list_clients() -> dict[str, Any]:
     """SKELETON: no clients collection exists yet. Returns mock data so the

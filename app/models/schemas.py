@@ -46,6 +46,8 @@ class SourceReference(BaseModel):
     title: str
     language: str
     excerpt: str
+    god: str = ""
+    book: str = ""
 
 
 class WSSourcesMessage(BaseModel):
