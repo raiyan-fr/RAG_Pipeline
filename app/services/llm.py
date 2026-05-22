@@ -268,6 +268,65 @@ class LLMService:
             contents.append({"role": role, "parts": [{"text": msg["content"]}]})
         return contents
 
+    def _detect_lang_instruction(self, query: str, language: str, lang_name: str) -> tuple[str, str]:
+        """
+        Return (lang_instruction, prepend_override) for the given language setting.
+        When language='auto' or 'hi-en', detect script from query text so
+        the LLM gets an explicit, deterministic instruction instead of guessing.
+        Returns a tuple of (system_prompt_instruction, user_turn_prepend).
+        """
+        if language == "hi-en":
+            instruction = (
+                "- LANGUAGE (MANDATORY): Respond in Hinglish — Roman script only, mixing Hindi and English naturally, "
+                "the way urban Indians text and speak. Use Roman letters for Hindi words (e.g. 'karma', 'dhyan', 'bahut achha'). "
+                "Do NOT use Devanagari script. Do NOT write in pure English."
+            )
+            prepend = "[RESPOND IN HINGLISH — Roman script only, no Devanagari]\n"
+            return instruction, prepend
+
+        if language == "auto":
+            has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
+            has_latin_hindi = bool(re.search(
+                r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
+                r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
+                r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam)\b',
+                query.lower()
+            ))
+            if has_devanagari:
+                instruction = (
+                    "- LANGUAGE (MANDATORY): The user wrote in Hindi Devanagari. "
+                    "Respond in pure Hindi using Devanagari script only. Do NOT use Roman script."
+                )
+                prepend = "[RESPOND IN HINDI DEVANAGARI SCRIPT]\n"
+            elif has_latin_hindi:
+                instruction = (
+                    "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with English). "
+                    "Respond in Hinglish using Roman script ONLY — no Devanagari characters at all. "
+                    "Mix Hindi and English words naturally the way urban Indians text. "
+                    "Example: 'Mere pyare bachche, karma ka matlab hai apne actions ka natural result. "
+                    "Jab hum sahi intention se kaam karte hain, toh results khud aa jaate hain.'"
+                )
+                prepend = "[RESPOND IN HINGLISH — Roman script only, absolutely NO Devanagari]\n"
+            else:
+                instruction = (
+                    "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English."
+                )
+                prepend = "[RESPOND IN ENGLISH]\n"
+            return instruction, prepend
+
+        # Explicit language code
+        instruction = (
+            f"- LANGUAGE (MANDATORY): Match the language and script the user wrote in — exactly as they wrote it. "
+            f"If the user wrote in Hinglish (Roman-script Hindi mixed with English), respond in Hinglish (Roman script only, no Devanagari). "
+            f"If the user wrote in pure Hindi (Devanagari), respond in Hindi (Devanagari). "
+            f"If the user wrote in pure English, respond in English. "
+            f"If the user's language is unclear, default to {lang_name}. "
+            f"Never switch to a different language or script than what the user used."
+        )
+        prepend = ""
+        return instruction, prepend
+
     async def generate_suggestions(
         self,
         query: str,
@@ -278,13 +337,46 @@ class LLMService:
         import asyncio  # noqa: PLC0415
 
         lang_name = self._lang_config.get_language_name(language)
-        if language == "hi-en":
-            lang_instruction = (
-                "in the same Hinglish style the user used (natural mix of Hindi and English, "
-                "like 'Karma ka matlab kya hai?' or 'Kaise practice karein?')"
-            )
+
+        # Reuse the same deterministic script-detection used for the main LLM call
+        _, _ = self._detect_lang_instruction(query, language, lang_name)
+
+        # Derive a short "write suggestions in X" phrase for the prompt
+        if language in ("auto", "hi-en"):
+            has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
+            has_latin_hindi = bool(re.search(
+                r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
+                r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
+                r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam)\b',
+                query.lower()
+            ))
+            if has_devanagari:
+                lang_instruction = "in pure Hindi using Devanagari script only (no Roman/Latin letters)"
+            elif has_latin_hindi:
+                lang_instruction = (
+                    "in Hinglish using Roman script only — natural mix of Hindi and English words "
+                    "the way urban Indians text (e.g. 'Aur kya seekhein?', 'Yeh kaise karte hain?'). "
+                    "Do NOT use Devanagari script."
+                )
+            else:
+                lang_instruction = "in English"
+        elif language == "hi":
+            lang_instruction = "in Hindi using Devanagari script"
+        elif language == "mr":
+            lang_instruction = "in Marathi using Devanagari script"
+        elif language == "te":
+            lang_instruction = "in Telugu script"
+        elif language == "ta":
+            lang_instruction = "in Tamil script"
+        elif language == "bn":
+            lang_instruction = "in Bengali script"
         else:
-            lang_instruction = f"in {lang_name}"
+            lang_instruction = (
+                f"in the same language and script the user wrote in "
+                f"(if Hinglish, use Roman script Hinglish; if Devanagari Hindi, use Devanagari; "
+                f"if English, use English; default to {lang_name} if unclear)"
+            )
         prompt = (
             f"A user asked: {query!r}\n"
             f"The assistant answered: {answer[:400]!r}\n\n"
@@ -382,33 +474,35 @@ class LLMService:
         # Prepend per-deity personality so each god has a distinct voice.
         # This overrides nothing in the base prompt — it adds identity on top.
         # Normalise alternate spellings before lookup.
-        _GOD_ALIASES = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi", "khatushyam": "khatoo_shyam", "khatushaam": "khatoo_shyam"}
+        _GOD_ALIASES = {
+            "ganesha": "ganesh",
+            "durga": "devi",
+            "parvati": "devi",
+            "khatushyam": "khatoo_shyam",
+            "khatushaam": "khatoo_shyam",
+            "khatu_shyam": "khatoo_shyam",
+            "khatoo_shyam_ji": "khatoo_shyam",
+        }
         deity_key = (god or "").strip().lower()
         deity_key = _GOD_ALIASES.get(deity_key, deity_key)
         deity_block = _DEITY_PERSONALITY.get(deity_key, _DEFAULT_DEITY_PERSONALITY)
-        system_prompt = deity_block + "\n\n" + system_prompt
-
-        model = self._get_model_with_prompt(system_prompt)
 
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
         is_greeting_only = self._is_simple_greeting(query)
 
-        lang_name = self._lang_config.get_language_name(language)
-        if language == "hi-en":
-            lang_instruction = (
-                "- LANGUAGE (MANDATORY): Respond in Hinglish — Roman script only, mixing Hindi and English naturally, "
-                "the way urban Indians text and speak. Use Roman letters for Hindi words (e.g. 'karma', 'dhyan', 'bahut achha'). "
-                "Do NOT use Devanagari script. Do NOT write in pure English. "
-                "Example: 'Utkarsh, yeh bahut important point hai. Karma ka matlab hai apna duty karna without worrying about results. "
-                "Bhagavad Gita mein Krishna ne yahi sikhaaya hai.'"
-            )
-        else:
-            lang_instruction = (
-                f"- You MUST respond ENTIRELY in {lang_name}. "
-                f"This is non-negotiable regardless of what language the user typed in. "
-                f"Every single word of your response must be in {lang_name}."
-            )
+        # Detect language deterministically from query text, then give the LLM
+        # an explicit instruction — avoids the model guessing and defaulting to
+        # Hindi when the deity personality block is written in Hindi/Sanskrit style.
+        lang_name = self._lang_config.get_language_name(language) if language not in ("auto", "hi-en") else language
+        lang_instruction, lang_prepend = self._detect_lang_instruction(query, language, lang_name)
+
+        # Inject into system_prompt so Gemini's system_instruction enforces it
+        lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
+        system_prompt = deity_block + "\n\n" + system_prompt + lang_override_block
+
+        model = self._get_model_with_prompt(system_prompt)
+
         greeting_rule = (
             "- This is the FIRST assistant response: one brief greeting is allowed."
             if is_first_turn
@@ -427,6 +521,10 @@ class LLMService:
                 .replace("{lang_instruction}", lang_instruction)
                 .replace("{greeting_rule}", greeting_rule)
                 .replace("{query}", query))
+
+        # Also prepend detected language tag in user turn as belt-and-suspenders
+        if lang_prepend:
+            augmented_query = lang_prepend + augmented_query
 
         history_contents = self._build_history(history)
         history_contents.append({"role": "user", "parts": [{"text": augmented_query}]})

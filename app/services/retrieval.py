@@ -33,6 +33,18 @@ logger = get_logger(__name__)
 
 _DEITY_MAPPINGS_COLLECTION = "deity_mappings"
 
+# Code-level alias fallback — used when a deity_mappings Firestore document
+# doesn't exist yet. Maps app deity key → corpus_god field value on chunks.
+_CORPUS_GOD_ALIASES: dict[str, str] = {
+    "khatu_shyam":     "khatoo_shyam",
+    "khatushyam":      "khatoo_shyam",
+    "khatushaam":      "khatoo_shyam",
+    "khatoo_shyam_ji": "khatoo_shyam",
+    "ganesha":         "ganesh",
+    "parvati":         "devi",
+    "durga":           "devi",
+}
+
 
 class RetrievalService:
     """Retrieve relevant scripture chunks via Firestore KNN + dot-product reranking."""
@@ -71,7 +83,10 @@ class RetrievalService:
                 return corpus_god, allowed_books
         except Exception as exc:  # noqa: BLE001
             logger.warning("deity_mapping_lookup_failed", deity=deity, error=str(exc))
-        return deity, []
+        # Code-level fallback alias when Firestore document is absent
+        corpus_god = _CORPUS_GOD_ALIASES.get(deity, deity)
+        logger.info("deity_mapping_alias_fallback", deity=deity, corpus_god=corpus_god)
+        return corpus_god, []
 
     async def _knn_query(
         self,
