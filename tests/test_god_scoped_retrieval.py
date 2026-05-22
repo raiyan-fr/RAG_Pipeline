@@ -107,7 +107,7 @@ async def test_retrieve_without_god_does_not_call_where():
 
 @pytest.mark.asyncio
 async def test_retrieve_with_god_calls_where():
-    """When god='krishna', .where('god', '==', 'krishna') must be called."""
+    """When god='krishna', .where('metadata.god', '==', 'krishna') must be called."""
     fs_doc = _firestore_doc(_make_chunk(god="krishna"))
     db, col = _mock_firestore_with_docs([fs_doc])
     emb = _mock_embedding_svc()
@@ -115,7 +115,7 @@ async def test_retrieve_with_god_calls_where():
     svc = RetrievalService(db=db, embedding_svc=emb, max_retrieval_docs=5, rerank_top_k=3)
     await svc.retrieve("what is karma?", god="krishna")
 
-    col.where.assert_called_once_with("god", "==", "krishna")
+    col.where.assert_called_once_with("metadata.god", "==", "krishna")
 
 
 @pytest.mark.asyncio

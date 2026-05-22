@@ -255,7 +255,7 @@ async def test_retrieve_runs_per_book_queries_when_allowed_books_set():
 
     svc._knn_query = _fake_knn
 
-    results = await svc.retrieve("test query", god="khatushyam")
+    await svc.retrieve("test query", god="khatushyam")
     assert call_count == 2
 
 
