@@ -36,10 +36,10 @@ _DEITY_MAPPINGS_COLLECTION = "deity_mappings"
 # Code-level alias fallback — used when a deity_mappings Firestore document
 # doesn't exist yet. Maps app deity key → corpus_god field value on chunks.
 _CORPUS_GOD_ALIASES: dict[str, str] = {
-    "khatu_shyam":     "khatoo_shyam",
-    "khatushyam":      "khatoo_shyam",
-    "khatushaam":      "khatoo_shyam",
-    "khatoo_shyam_ji": "khatoo_shyam",
+    "khatu_shyam":     "khatushaam",
+    "khatushyam":      "khatushaam",
+    "khatoo_shyam":    "khatushaam",
+    "khatoo_shyam_ji": "khatushaam",
     "ganesha":         "ganesh",
     "parvati":         "devi",
     "durga":           "devi",
