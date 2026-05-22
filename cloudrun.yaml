@@ -51,6 +51,8 @@ spec:
               value: "10"
             - name: APP_VERSION
               value: "${APP_VERSION}"
+            - name: GCS_DEITY_MEDIA_BUCKET
+              value: "harehare-d441a-deity-media"
           ports:
             - containerPort: 8080
           startupProbe:

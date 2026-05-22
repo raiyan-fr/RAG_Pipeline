@@ -664,104 +664,183 @@ async def delete_voice_profile(deity: str) -> dict:
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # DEITY MEDIA — per-deity background image (→ WebP) and background music
-# Files are written to static/deity_media/ and served by FastAPI StaticFiles
-# at /deity_media/{deity}.webp and /deity_media/{deity}_music.<ext>
+# Files are stored in GCS (env: GCS_DEITY_MEDIA_BUCKET) under deity_media/.
+# Public GCS URLs are persisted to Firestore `deity_media/{deity}` so the
+# Android app and any other client can fetch them reliably via the API without
+# depending on the ephemeral container filesystem.
+#
+# GCS object naming:
+#   deity_media/{deity}.webp          ← background image (always converted to WebP)
+#   deity_media/{deity}_music.{ext}   ← background music (mp3 / ogg / wav / aac / m4a)
+#
+# Admin endpoints (require auth):
+#   POST   /admin/api/deity-media/{deity}/image   — upload image
+#   POST   /admin/api/deity-media/{deity}/music   — upload music
+#   DELETE /admin/api/deity-media/{deity}/{type}  — remove image or music
+#
+# Public read endpoints (no auth required, used by Android):
+#   GET    /admin/api/deity-media                 — list all deities
+#   GET    /admin/api/deity-media/{deity}         — single deity record
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-_MEDIA_DIR = pathlib.Path("static/deity_media")
-_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+from app.services import deity_media_service as _dms  # noqa: E402
+
 _ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}
-_ALLOWED_AUDIO_TYPES = {"audio/mpeg", "audio/mp3", "audio/ogg", "audio/wav", "audio/x-wav", "audio/aac"}
+_ALLOWED_AUDIO_EXTS = {".mp3", ".ogg", ".wav", ".aac", ".m4a"}
+
+
+def _require_bucket() -> str:
+    """Return configured GCS bucket name or raise 503."""
+    from app.config import get_settings  # noqa: PLC0415
+    bucket = get_settings().gcs_deity_media_bucket
+    if not bucket:
+        raise HTTPException(
+            status_code=503,
+            detail="GCS_DEITY_MEDIA_BUCKET is not configured on this server.",
+        )
+    return bucket
 
 
 @router.get("/deity-media")
 async def list_deity_media() -> dict:
-    """Return a map of deity → {image_url, music_url} for all uploaded media."""
-    result: dict[str, dict] = {}
-    for f in _MEDIA_DIR.iterdir():
-        if f.name.endswith(".webp"):
-            key = f.stem  # e.g. "krishna"
-            result.setdefault(key, {})["image_url"] = f"/deity_media/{f.name}"
-        elif "_music" in f.name:
-            key = f.name.split("_music")[0]
-            result.setdefault(key, {})["music_url"] = f"/deity_media/{f.name}"
-    return {"media": result}
+    """Return a map of deity → {image_url, music_url, …} for all deities.
+
+    Reads from Firestore `deity_media` collection. Safe to call from the Android
+    app — no write permission required, no GCS dependency at read time.
+    """
+    db = get_firestore_client()
+    media = await _dms.list_all_media(db)
+    return {"media": media}
+
+
+@router.get("/deity-media/{deity}")
+async def get_deity_media(deity: str) -> dict:
+    """Return media record for a single deity. 404 if no media uploaded yet."""
+    deity_key = deity.lower().strip().replace("-", "_")
+    db = get_firestore_client()
+    record = await _dms.get_media_record(db, deity_key)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"No media found for deity '{deity_key}'")
+    return {"deity": deity_key, **record}
 
 
 @router.post("/deity-media/{deity}/image")
 async def upload_deity_image(deity: str, file: UploadFile = File(...)) -> dict:
-    """Upload a deity background image. Converts any format to WebP (max 1920px wide)."""
-    from PIL import Image  # noqa: PLC0415
+    """Upload a deity background image. Converts any format to WebP (max 1920 px wide).
+
+    Stores the file in GCS and saves the public URL to Firestore.
+    """
     import io  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
 
     deity_key = deity.lower().strip().replace("-", "_")
     content_type = (file.content_type or "").split(";")[0].strip()
-    if content_type not in _ALLOWED_IMAGE_TYPES and not (file.filename or "").lower().endswith(
+    filename = (file.filename or "").lower()
+    if content_type not in _ALLOWED_IMAGE_TYPES and not filename.endswith(
         (".jpg", ".jpeg", ".png", ".webp", ".gif")
     ):
         raise HTTPException(status_code=400, detail=f"Unsupported image type: {content_type}")
+
     data = await file.read()
     try:
         img = Image.open(io.BytesIO(data)).convert("RGBA")
-        # Cap at 1920px wide to keep file size reasonable
         if img.width > 1920:
             ratio = 1920 / img.width
             img = img.resize((1920, int(img.height * ratio)), Image.LANCZOS)
-        # Flatten alpha to black background for JPEG-compatible WebP
         bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
         bg.paste(img, mask=img.split()[3] if img.mode == "RGBA" else None)
-        final = bg.convert("RGB")
         buf = io.BytesIO()
-        final.save(buf, format="WEBP", quality=85, method=6)
-        out_path = _MEDIA_DIR / f"{deity_key}.webp"
-        out_path.write_bytes(buf.getvalue())
+        bg.convert("RGB").save(buf, format="WEBP", quality=85, method=6)
+        webp_bytes = buf.getvalue()
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Image processing failed: {exc}") from exc
-    return {"deity": deity_key, "image_url": f"/deity_media/{deity_key}.webp", "size_kb": round(len(buf.getvalue()) / 1024, 1)}
+
+    bucket = _require_bucket()
+    object_name = f"deity_media/{deity_key}.webp"
+    from app.config import get_settings  # noqa: PLC0415
+    project = get_settings().google_cloud_project
+    url = await _dms.upload_file(project, bucket, object_name, webp_bytes, "image/webp")
+
+    db = get_firestore_client()
+    size_kb = round(len(webp_bytes) / 1024, 1)
+    await _dms.save_media_url(db, deity_key, "image_url", url, size_kb)
+
+    return {"deity": deity_key, "image_url": url, "size_kb": size_kb}
 
 
 @router.post("/deity-media/{deity}/music")
 async def upload_deity_music(deity: str, file: UploadFile = File(...)) -> dict:
-    """Upload a deity background music file (MP3/OGG/WAV). Stored as-is."""
+    """Upload a deity background music file (MP3/OGG/WAV/AAC/M4A). Stored as-is in GCS."""
     deity_key = deity.lower().strip().replace("-", "_")
     filename = file.filename or "track.mp3"
     ext = pathlib.Path(filename).suffix.lower() or ".mp3"
-    if ext not in {".mp3", ".ogg", ".wav", ".aac", ".m4a"}:
+    if ext not in _ALLOWED_AUDIO_EXTS:
         raise HTTPException(status_code=400, detail=f"Unsupported audio format: {ext}")
+
     data = await file.read()
-    if len(data) > 20 * 1024 * 1024:  # 20 MB cap
+    if len(data) > 20 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Music file too large (max 20 MB)")
-    out_path = _MEDIA_DIR / f"{deity_key}_music{ext}"
-    # Remove any previous music file for this deity (different extension)
-    for old in _MEDIA_DIR.glob(f"{deity_key}_music.*"):
-        old.unlink(missing_ok=True)
-    out_path.write_bytes(data)
-    return {"deity": deity_key, "music_url": f"/deity_media/{deity_key}_music{ext}", "size_kb": round(len(data) / 1024, 1)}
+
+    _AUDIO_CONTENT_TYPES = {
+        ".mp3": "audio/mpeg",
+        ".ogg": "audio/ogg",
+        ".wav": "audio/wav",
+        ".aac": "audio/aac",
+        ".m4a": "audio/mp4",
+    }
+    content_type = _AUDIO_CONTENT_TYPES.get(ext, "audio/mpeg")
+
+    bucket = _require_bucket()
+    object_name = f"deity_media/{deity_key}_music{ext}"
+    from app.config import get_settings  # noqa: PLC0415
+    project = get_settings().google_cloud_project
+    url = await _dms.upload_file(project, bucket, object_name, data, content_type)
+
+    db = get_firestore_client()
+    size_kb = round(len(data) / 1024, 1)
+    await _dms.save_media_url(db, deity_key, "music_url", url, size_kb)
+
+    return {"deity": deity_key, "music_url": url, "size_kb": size_kb}
 
 
 @router.delete("/deity-media/{deity}/{media_type}")
 async def delete_deity_media(deity: str, media_type: str) -> dict:
-    """Delete deity image or music. media_type = 'image' | 'music'."""
+    """Delete deity image or music from GCS and remove the URL from Firestore.
+
+    media_type must be 'image' or 'music'.
+    """
     deity_key = deity.lower().strip().replace("-", "_")
+    bucket = _require_bucket()
+    from app.config import get_settings  # noqa: PLC0415
+    project = get_settings().google_cloud_project
+    db = get_firestore_client()
+
     if media_type == "image":
-        target = _MEDIA_DIR / f"{deity_key}.webp"
-        if not target.exists():
-            raise HTTPException(status_code=404, detail="No image found")
-        target.unlink()
+        object_name = f"deity_media/{deity_key}.webp"
+        existed = await _dms.delete_file(project, bucket, object_name)
+        if not existed:
+            raise HTTPException(status_code=404, detail="No image found in GCS")
+        await _dms.delete_media_field(db, deity_key, "image_url")
         return {"deity": deity_key, "deleted": "image"}
+
     elif media_type == "music":
-        deleted = []
-        for f in _MEDIA_DIR.glob(f"{deity_key}_music.*"):
-            f.unlink(missing_ok=True)
-            deleted.append(f.name)
-        if not deleted:
-            raise HTTPException(status_code=404, detail="No music found")
+        # Try all supported audio extensions
+        deleted_ext: str | None = None
+        for ext in _ALLOWED_AUDIO_EXTS:
+            if await _dms.delete_file(project, bucket, f"deity_media/{deity_key}_music{ext}"):
+                deleted_ext = ext
+                break
+        if not deleted_ext:
+            raise HTTPException(status_code=404, detail="No music found in GCS")
+        await _dms.delete_media_field(db, deity_key, "music_url")
         return {"deity": deity_key, "deleted": "music"}
+
     else:
         raise HTTPException(status_code=400, detail="media_type must be 'image' or 'music'")
 
 
 # ── end Deity media ───────────────────────────────────────────────────────────
+
 
 
 class TTSRequest(BaseModel):

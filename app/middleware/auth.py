@@ -40,6 +40,11 @@ _EXEMPT_PREFIXES = (
     "/admin/api/auth/logout",  # logout must work even with an expired/invalid key
 )
 
+# GET-only paths that are public (Android app reads deity media without an API key)
+_EXEMPT_GET_PREFIXES = (
+    "/admin/api/deity-media",
+)
+
 
 def _hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
@@ -57,6 +62,10 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 
         # Skip exempt paths
         if any(path.startswith(p) for p in _EXEMPT_PREFIXES):
+            return await call_next(request)
+
+        # GET-only public paths (e.g. Android reading deity media)
+        if request.method == "GET" and any(path.startswith(p) for p in _EXEMPT_GET_PREFIXES):
             return await call_next(request)
 
         # If a session token is present, let the request through — _resolve_identity()

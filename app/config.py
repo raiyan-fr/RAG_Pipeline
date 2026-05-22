@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     )
     vertex_embedding_model: str = "text-multilingual-embedding-002"
     vertex_llm_model: str = "gemini-2.5-flash"
+    gcs_deity_media_bucket: str = Field(
+        default="",
+        validation_alias=AliasChoices("GCS_DEITY_MEDIA_BUCKET"),
+    )
     api_key_header: str = "X-API-Key"
     enforce_api_keys: bool = False
     log_level: str = "INFO"
