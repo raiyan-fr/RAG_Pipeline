@@ -19,3 +19,1330 @@ Done.
   Chunks : 4
   Tokens : 11,104 in / 6,721 out
   Cost   : ~$0.0760
+10:50:51 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata.txt
+10:50:51 │ INFO    │ Test mode: using first 40 pages only
+10:50:51 │ INFO    │ Split into 7 chunks
+10:50:51 │ INFO    │ Translating chunk 1/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 2/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 3/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 4/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 5/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 6/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ Translating chunk 7/7...
+10:50:51 │ ERROR   │ OpenAI client not initialized
+10:50:51 │ INFO    │ 
+Done.
+  Output : Ambe_Ma_Devi_Bhagavata_english.txt
+  Chunks : 7
+  Tokens : 0 in / 0 out
+  Cost   : ~$0.0000
+11:46:42 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata.txt
+11:46:42 │ INFO    │ Test mode: using first 40 page-blocks only
+11:46:42 │ INFO    │ Split into 7 chunks
+11:46:42 │ INFO    │ Translating chunk 1/7...
+11:47:27 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata.txt
+11:47:27 │ INFO    │ Test mode: using first 40 page-blocks only
+11:47:27 │ INFO    │ Split into 7 chunks
+11:47:27 │ INFO    │ Translating chunk 1/7...
+11:47:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:47:42 │ INFO    │   ✓ chunk 1/7: 3391 in / 1900 out | ~$0.0220
+11:47:42 │ INFO    │ Translating chunk 2/7...
+11:47:56 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:47:56 │ INFO    │   ✓ chunk 2/7: 3554 in / 2201 out | ~$0.0247
+11:47:56 │ INFO    │ Translating chunk 3/7...
+11:48:04 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:48:04 │ INFO    │   ✓ chunk 3/7: 1948 in / 1053 out | ~$0.0123
+11:48:04 │ INFO    │ Translating chunk 4/7...
+11:48:18 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:48:18 │ INFO    │   ✓ chunk 4/7: 3573 in / 2026 out | ~$0.0234
+11:48:18 │ INFO    │ Translating chunk 5/7...
+11:48:26 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:48:26 │ INFO    │   ✓ chunk 5/7: 2458 in / 1031 out | ~$0.0132
+11:48:26 │ INFO    │ Translating chunk 6/7...
+11:48:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:48:42 │ INFO    │   ✓ chunk 6/7: 3620 in / 2492 out | ~$0.0272
+11:48:42 │ INFO    │ Translating chunk 7/7...
+11:48:55 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:48:55 │ INFO    │   ✓ chunk 7/7: 3311 in / 2125 out | ~$0.0236
+11:48:55 │ INFO    │ 
+Done.
+  Output : Ambe_Ma_Devi_Bhagavata_english.txt
+  Chunks : 7
+  Tokens : 21,855 in / 12,828 out
+  Errors : 0
+  Cost   : ~$0.1463
+11:50:10 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata.txt
+11:50:10 │ INFO    │ Split into 293 chunks
+11:50:10 │ INFO    │ Translating chunk 1/293...
+11:50:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:50:25 │ INFO    │   ✓ chunk 1/293: 3391 in / 2021 out | ~$0.0229
+11:50:25 │ INFO    │ Translating chunk 2/293...
+11:50:39 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:50:39 │ INFO    │   ✓ chunk 2/293: 3554 in / 2174 out | ~$0.0245
+11:50:39 │ INFO    │ Translating chunk 3/293...
+11:50:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:50:50 │ INFO    │   ✓ chunk 3/293: 1948 in / 1035 out | ~$0.0122
+11:50:50 │ INFO    │ Translating chunk 4/293...
+11:51:02 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:51:02 │ INFO    │   ✓ chunk 4/293: 3573 in / 2025 out | ~$0.0233
+11:51:02 │ INFO    │ Translating chunk 5/293...
+11:51:11 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:51:11 │ INFO    │   ✓ chunk 5/293: 2458 in / 1045 out | ~$0.0133
+11:51:11 │ INFO    │ Translating chunk 6/293...
+11:51:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:51:25 │ INFO    │   ✓ chunk 6/293: 3620 in / 2254 out | ~$0.0253
+11:51:25 │ INFO    │ Translating chunk 7/293...
+11:51:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:51:36 │ INFO    │   ✓ chunk 7/293: 3093 in / 1587 out | ~$0.0189
+11:51:36 │ INFO    │ Translating chunk 8/293...
+11:51:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:51:52 │ INFO    │   ✓ chunk 8/293: 3893 in / 2337 out | ~$0.0265
+11:51:52 │ INFO    │ Translating chunk 9/293...
+11:52:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:52:09 │ INFO    │   ✓ chunk 9/293: 3849 in / 2711 out | ~$0.0294
+11:52:09 │ INFO    │ Translating chunk 10/293...
+11:57:35 │ INFO    │ Reading: Ambe_Ma_Devi_Bhagavata.txt
+11:57:35 │ INFO    │ Split into 293 chunks
+11:57:35 │ INFO    │ Translating chunk 1/293...
+11:57:45 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:57:45 │ INFO    │   ✓ chunk 1/293: 3391 in / 1358 out | ~$0.0176
+11:57:45 │ INFO    │ Translating chunk 2/293...
+11:57:59 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:57:59 │ INFO    │   ✓ chunk 2/293: 3554 in / 2228 out | ~$0.0249
+11:57:59 │ INFO    │ Translating chunk 3/293...
+11:58:06 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:58:06 │ INFO    │   ✓ chunk 3/293: 1948 in / 1052 out | ~$0.0123
+11:58:06 │ INFO    │ Translating chunk 4/293...
+11:58:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:58:19 │ INFO    │   ✓ chunk 4/293: 3573 in / 2020 out | ~$0.0233
+11:58:19 │ INFO    │ Translating chunk 5/293...
+11:58:27 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:58:27 │ INFO    │   ✓ chunk 5/293: 2458 in / 1068 out | ~$0.0135
+11:58:28 │ INFO    │ Translating chunk 6/293...
+11:58:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:58:41 │ INFO    │   ✓ chunk 6/293: 3620 in / 1739 out | ~$0.0212
+11:58:41 │ INFO    │ Translating chunk 7/293...
+11:58:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:58:52 │ INFO    │   ✓ chunk 7/293: 3093 in / 1637 out | ~$0.0193
+11:58:52 │ INFO    │ Translating chunk 8/293...
+11:59:10 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:59:10 │ INFO    │   ✓ chunk 8/293: 3893 in / 2490 out | ~$0.0277
+11:59:10 │ INFO    │ Translating chunk 9/293...
+11:59:29 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:59:29 │ INFO    │   ✓ chunk 9/293: 3849 in / 2683 out | ~$0.0292
+11:59:29 │ INFO    │ Translating chunk 10/293...
+11:59:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+11:59:48 │ INFO    │   ✓ chunk 10/293: 4031 in / 2706 out | ~$0.0297
+11:59:48 │ INFO    │ Translating chunk 11/293...
+12:00:08 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:08 │ INFO    │   ✓ chunk 11/293: 3970 in / 2704 out | ~$0.0296
+12:00:08 │ INFO    │ Translating chunk 12/293...
+12:00:24 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:24 │ INFO    │   ✓ chunk 12/293: 3927 in / 2060 out | ~$0.0243
+12:00:24 │ INFO    │ Translating chunk 13/293...
+12:00:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:33 │ INFO    │   ✓ chunk 13/293: 3824 in / 1315 out | ~$0.0182
+12:00:33 │ INFO    │ Translating chunk 14/293...
+12:00:40 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:40 │ INFO    │   ✓ chunk 14/293: 3808 in / 1257 out | ~$0.0177
+12:00:40 │ INFO    │ Translating chunk 15/293...
+12:00:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:48 │ INFO    │   ✓ chunk 15/293: 3813 in / 1120 out | ~$0.0166
+12:00:48 │ INFO    │ Translating chunk 16/293...
+12:00:57 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:00:57 │ INFO    │   ✓ chunk 16/293: 3875 in / 1272 out | ~$0.0179
+12:00:57 │ INFO    │ Translating chunk 17/293...
+12:01:07 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:07 │ INFO    │   ✓ chunk 17/293: 3794 in / 1228 out | ~$0.0174
+12:01:07 │ INFO    │ Translating chunk 18/293...
+12:01:18 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:18 │ INFO    │   ✓ chunk 18/293: 3777 in / 1623 out | ~$0.0205
+12:01:18 │ INFO    │ Translating chunk 19/293...
+12:01:26 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:26 │ INFO    │   ✓ chunk 19/293: 3796 in / 1242 out | ~$0.0175
+12:01:26 │ INFO    │ Translating chunk 20/293...
+12:01:34 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:34 │ INFO    │   ✓ chunk 20/293: 3788 in / 1156 out | ~$0.0168
+12:01:34 │ INFO    │ Translating chunk 21/293...
+12:01:43 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:43 │ INFO    │   ✓ chunk 21/293: 3752 in / 1413 out | ~$0.0188
+12:01:43 │ INFO    │ Translating chunk 22/293...
+12:01:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:01:52 │ INFO    │   ✓ chunk 22/293: 3843 in / 1327 out | ~$0.0183
+12:01:52 │ INFO    │ Translating chunk 23/293...
+12:02:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:01 │ INFO    │   ✓ chunk 23/293: 3803 in / 1348 out | ~$0.0184
+12:02:01 │ INFO    │ Translating chunk 24/293...
+12:02:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:09 │ INFO    │   ✓ chunk 24/293: 3690 in / 1242 out | ~$0.0173
+12:02:09 │ INFO    │ Translating chunk 25/293...
+12:02:17 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:17 │ INFO    │   ✓ chunk 25/293: 3776 in / 1282 out | ~$0.0178
+12:02:17 │ INFO    │ Translating chunk 26/293...
+12:02:27 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:27 │ INFO    │   ✓ chunk 26/293: 3937 in / 1480 out | ~$0.0197
+12:02:27 │ INFO    │ Translating chunk 27/293...
+12:02:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:36 │ INFO    │   ✓ chunk 27/293: 3841 in / 1336 out | ~$0.0184
+12:02:36 │ INFO    │ Translating chunk 28/293...
+12:02:47 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:47 │ INFO    │   ✓ chunk 28/293: 3717 in / 1190 out | ~$0.0170
+12:02:47 │ INFO    │ Translating chunk 29/293...
+12:02:56 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:02:56 │ INFO    │   ✓ chunk 29/293: 3816 in / 1406 out | ~$0.0189
+12:02:56 │ INFO    │ Translating chunk 30/293...
+12:03:05 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:03:05 │ INFO    │   ✓ chunk 30/293: 3752 in / 1183 out | ~$0.0170
+12:03:05 │ INFO    │ Translating chunk 31/293...
+12:03:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:03:14 │ INFO    │   ✓ chunk 31/293: 3803 in / 1270 out | ~$0.0178
+12:03:14 │ INFO    │ Translating chunk 32/293...
+12:03:22 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:03:23 │ INFO    │   ✓ chunk 32/293: 3785 in / 1402 out | ~$0.0188
+12:03:23 │ INFO    │ Translating chunk 33/293...
+12:03:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:03:33 │ INFO    │   ✓ chunk 33/293: 3804 in / 1563 out | ~$0.0201
+12:03:33 │ INFO    │ Translating chunk 34/293...
+12:03:44 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:03:44 │ INFO    │   ✓ chunk 34/293: 3752 in / 1519 out | ~$0.0197
+12:03:44 │ INFO    │ Translating chunk 35/293...
+12:05:44 │ INFO    │ Retrying request to /chat/completions in 0.423940 seconds
+12:05:44 │ INFO    │ Retrying request to /chat/completions in 0.945376 seconds
+12:05:45 │ WARNING │   attempt 1 failed: Connection error.
+12:05:47 │ INFO    │ Retrying request to /chat/completions in 0.393896 seconds
+12:05:47 │ INFO    │ Retrying request to /chat/completions in 0.821786 seconds
+12:05:48 │ WARNING │   attempt 2 failed: Connection error.
+12:05:52 │ INFO    │ Retrying request to /chat/completions in 0.445630 seconds
+12:05:53 │ INFO    │ Retrying request to /chat/completions in 0.993081 seconds
+12:05:54 │ WARNING │   attempt 3 failed: Connection error.
+12:05:54 │ ERROR   │   chunk 35 failed after 3 attempts
+12:05:54 │ INFO    │ Translating chunk 36/293...
+12:05:54 │ INFO    │ Retrying request to /chat/completions in 0.407988 seconds
+12:05:54 │ INFO    │ Retrying request to /chat/completions in 0.823584 seconds
+12:05:55 │ WARNING │   attempt 1 failed: Connection error.
+12:05:57 │ INFO    │ Retrying request to /chat/completions in 0.494449 seconds
+12:05:57 │ INFO    │ Retrying request to /chat/completions in 0.799968 seconds
+12:05:58 │ WARNING │   attempt 2 failed: Connection error.
+12:06:02 │ INFO    │ Retrying request to /chat/completions in 0.445262 seconds
+12:06:03 │ INFO    │ Retrying request to /chat/completions in 0.874984 seconds
+12:06:04 │ WARNING │   attempt 3 failed: Connection error.
+12:06:04 │ ERROR   │   chunk 36 failed after 3 attempts
+12:06:04 │ INFO    │ Translating chunk 37/293...
+12:06:04 │ INFO    │ Retrying request to /chat/completions in 0.434520 seconds
+12:06:04 │ INFO    │ Retrying request to /chat/completions in 0.975020 seconds
+12:06:05 │ WARNING │   attempt 1 failed: Connection error.
+12:06:07 │ INFO    │ Retrying request to /chat/completions in 0.492723 seconds
+12:06:08 │ INFO    │ Retrying request to /chat/completions in 0.901957 seconds
+12:06:08 │ WARNING │   attempt 2 failed: Connection error.
+12:06:12 │ INFO    │ Retrying request to /chat/completions in 0.441238 seconds
+12:06:13 │ INFO    │ Retrying request to /chat/completions in 0.875192 seconds
+12:06:14 │ WARNING │   attempt 3 failed: Connection error.
+12:06:14 │ ERROR   │   chunk 37 failed after 3 attempts
+12:06:14 │ INFO    │ Translating chunk 38/293...
+12:06:14 │ INFO    │ Retrying request to /chat/completions in 0.390015 seconds
+12:06:14 │ INFO    │ Retrying request to /chat/completions in 0.887444 seconds
+12:06:15 │ WARNING │   attempt 1 failed: Connection error.
+12:06:17 │ INFO    │ Retrying request to /chat/completions in 0.438679 seconds
+12:06:18 │ INFO    │ Retrying request to /chat/completions in 0.790384 seconds
+12:06:18 │ WARNING │   attempt 2 failed: Connection error.
+12:06:22 │ INFO    │ Retrying request to /chat/completions in 0.376732 seconds
+12:06:23 │ INFO    │ Retrying request to /chat/completions in 0.805071 seconds
+12:06:24 │ WARNING │   attempt 3 failed: Connection error.
+12:06:24 │ ERROR   │   chunk 38 failed after 3 attempts
+12:06:24 │ INFO    │ Translating chunk 39/293...
+12:06:24 │ INFO    │ Retrying request to /chat/completions in 0.490009 seconds
+12:06:24 │ INFO    │ Retrying request to /chat/completions in 0.876885 seconds
+12:06:25 │ WARNING │   attempt 1 failed: Connection error.
+12:06:27 │ INFO    │ Retrying request to /chat/completions in 0.449060 seconds
+12:06:27 │ INFO    │ Retrying request to /chat/completions in 0.841230 seconds
+12:06:28 │ WARNING │   attempt 2 failed: Connection error.
+12:06:32 │ INFO    │ Retrying request to /chat/completions in 0.447195 seconds
+12:06:33 │ INFO    │ Retrying request to /chat/completions in 0.757365 seconds
+12:06:34 │ WARNING │   attempt 3 failed: Connection error.
+12:06:34 │ ERROR   │   chunk 39 failed after 3 attempts
+12:06:34 │ INFO    │ Translating chunk 40/293...
+12:06:34 │ INFO    │ Retrying request to /chat/completions in 0.390330 seconds
+12:06:34 │ INFO    │ Retrying request to /chat/completions in 0.888408 seconds
+12:06:35 │ WARNING │   attempt 1 failed: Connection error.
+12:06:37 │ INFO    │ Retrying request to /chat/completions in 0.491397 seconds
+12:06:37 │ INFO    │ Retrying request to /chat/completions in 0.960282 seconds
+12:06:38 │ WARNING │   attempt 2 failed: Connection error.
+12:06:42 │ INFO    │ Retrying request to /chat/completions in 0.408930 seconds
+12:06:43 │ INFO    │ Retrying request to /chat/completions in 0.840352 seconds
+12:06:44 │ WARNING │   attempt 3 failed: Connection error.
+12:06:44 │ ERROR   │   chunk 40 failed after 3 attempts
+12:06:44 │ INFO    │ Translating chunk 41/293...
+12:06:44 │ INFO    │ Retrying request to /chat/completions in 0.421597 seconds
+12:06:44 │ INFO    │ Retrying request to /chat/completions in 0.828968 seconds
+12:06:45 │ WARNING │   attempt 1 failed: Connection error.
+12:06:47 │ INFO    │ Retrying request to /chat/completions in 0.490812 seconds
+12:06:47 │ INFO    │ Retrying request to /chat/completions in 0.779058 seconds
+12:06:48 │ WARNING │   attempt 2 failed: Connection error.
+12:06:52 │ INFO    │ Retrying request to /chat/completions in 0.411036 seconds
+12:06:53 │ INFO    │ Retrying request to /chat/completions in 0.967235 seconds
+12:06:54 │ WARNING │   attempt 3 failed: Connection error.
+12:06:54 │ ERROR   │   chunk 41 failed after 3 attempts
+12:06:54 │ INFO    │ Translating chunk 42/293...
+12:06:54 │ INFO    │ Retrying request to /chat/completions in 0.384357 seconds
+12:06:54 │ INFO    │ Retrying request to /chat/completions in 0.986943 seconds
+12:06:55 │ WARNING │   attempt 1 failed: Connection error.
+12:06:57 │ INFO    │ Retrying request to /chat/completions in 0.403441 seconds
+12:06:57 │ INFO    │ Retrying request to /chat/completions in 0.952758 seconds
+12:06:58 │ WARNING │   attempt 2 failed: Connection error.
+12:07:02 │ INFO    │ Retrying request to /chat/completions in 0.422556 seconds
+12:07:03 │ INFO    │ Retrying request to /chat/completions in 0.983102 seconds
+12:07:04 │ WARNING │   attempt 3 failed: Connection error.
+12:07:04 │ ERROR   │   chunk 42 failed after 3 attempts
+12:07:04 │ INFO    │ Translating chunk 43/293...
+12:07:04 │ INFO    │ Retrying request to /chat/completions in 0.481869 seconds
+12:07:04 │ INFO    │ Retrying request to /chat/completions in 0.889051 seconds
+12:07:05 │ WARNING │   attempt 1 failed: Connection error.
+12:07:07 │ INFO    │ Retrying request to /chat/completions in 0.462979 seconds
+12:07:08 │ INFO    │ Retrying request to /chat/completions in 0.968939 seconds
+12:07:09 │ WARNING │   attempt 2 failed: Connection error.
+12:07:13 │ INFO    │ Retrying request to /chat/completions in 0.442444 seconds
+12:07:13 │ INFO    │ Retrying request to /chat/completions in 0.784617 seconds
+12:07:14 │ WARNING │   attempt 3 failed: Connection error.
+12:07:14 │ ERROR   │   chunk 43 failed after 3 attempts
+12:07:14 │ INFO    │ Translating chunk 44/293...
+12:07:14 │ INFO    │ Retrying request to /chat/completions in 0.463404 seconds
+12:07:14 │ INFO    │ Retrying request to /chat/completions in 0.802321 seconds
+12:07:15 │ WARNING │   attempt 1 failed: Connection error.
+12:07:17 │ INFO    │ Retrying request to /chat/completions in 0.383958 seconds
+12:07:18 │ INFO    │ Retrying request to /chat/completions in 0.789686 seconds
+12:07:18 │ WARNING │   attempt 2 failed: Connection error.
+12:07:22 │ INFO    │ Retrying request to /chat/completions in 0.474999 seconds
+12:07:23 │ INFO    │ Retrying request to /chat/completions in 0.875165 seconds
+12:07:24 │ WARNING │   attempt 3 failed: Connection error.
+12:07:24 │ ERROR   │   chunk 44 failed after 3 attempts
+12:07:24 │ INFO    │ Translating chunk 45/293...
+12:07:24 │ INFO    │ Retrying request to /chat/completions in 0.467554 seconds
+12:07:24 │ INFO    │ Retrying request to /chat/completions in 0.804974 seconds
+12:07:25 │ WARNING │   attempt 1 failed: Connection error.
+12:07:27 │ INFO    │ Retrying request to /chat/completions in 0.498235 seconds
+12:07:27 │ INFO    │ Retrying request to /chat/completions in 0.951611 seconds
+12:07:28 │ WARNING │   attempt 2 failed: Connection error.
+12:07:32 │ INFO    │ Retrying request to /chat/completions in 0.481052 seconds
+12:07:33 │ INFO    │ Retrying request to /chat/completions in 0.842314 seconds
+12:07:34 │ WARNING │   attempt 3 failed: Connection error.
+12:07:34 │ ERROR   │   chunk 45 failed after 3 attempts
+12:07:34 │ INFO    │ Translating chunk 46/293...
+12:07:34 │ INFO    │ Retrying request to /chat/completions in 0.428494 seconds
+12:07:34 │ INFO    │ Retrying request to /chat/completions in 0.891026 seconds
+12:07:35 │ WARNING │   attempt 1 failed: Connection error.
+12:07:37 │ INFO    │ Retrying request to /chat/completions in 0.475133 seconds
+12:07:38 │ INFO    │ Retrying request to /chat/completions in 0.943858 seconds
+12:07:39 │ WARNING │   attempt 2 failed: Connection error.
+12:07:43 │ INFO    │ Retrying request to /chat/completions in 0.436543 seconds
+12:07:43 │ INFO    │ Retrying request to /chat/completions in 0.797025 seconds
+12:07:44 │ WARNING │   attempt 3 failed: Connection error.
+12:07:44 │ ERROR   │   chunk 46 failed after 3 attempts
+12:07:44 │ INFO    │ Translating chunk 47/293...
+12:07:44 │ INFO    │ Retrying request to /chat/completions in 0.381930 seconds
+12:07:44 │ INFO    │ Retrying request to /chat/completions in 0.929953 seconds
+12:07:45 │ WARNING │   attempt 1 failed: Connection error.
+12:07:47 │ INFO    │ Retrying request to /chat/completions in 0.440576 seconds
+12:07:48 │ INFO    │ Retrying request to /chat/completions in 0.819165 seconds
+12:07:48 │ WARNING │   attempt 2 failed: Connection error.
+12:07:52 │ INFO    │ Retrying request to /chat/completions in 0.417165 seconds
+12:07:53 │ INFO    │ Retrying request to /chat/completions in 0.776716 seconds
+12:07:54 │ WARNING │   attempt 3 failed: Connection error.
+12:07:54 │ ERROR   │   chunk 47 failed after 3 attempts
+12:07:54 │ INFO    │ Translating chunk 48/293...
+12:07:54 │ INFO    │ Retrying request to /chat/completions in 0.423992 seconds
+12:07:54 │ INFO    │ Retrying request to /chat/completions in 0.816395 seconds
+12:07:55 │ WARNING │   attempt 1 failed: Connection error.
+12:07:57 │ INFO    │ Retrying request to /chat/completions in 0.442980 seconds
+12:07:57 │ INFO    │ Retrying request to /chat/completions in 0.990022 seconds
+12:07:58 │ WARNING │   attempt 2 failed: Connection error.
+12:08:02 │ INFO    │ Retrying request to /chat/completions in 0.380901 seconds
+12:08:03 │ INFO    │ Retrying request to /chat/completions in 0.931969 seconds
+12:08:04 │ WARNING │   attempt 3 failed: Connection error.
+12:08:04 │ ERROR   │   chunk 48 failed after 3 attempts
+12:08:04 │ INFO    │ Translating chunk 49/293...
+12:08:04 │ INFO    │ Retrying request to /chat/completions in 0.410911 seconds
+12:08:04 │ INFO    │ Retrying request to /chat/completions in 0.814261 seconds
+12:08:05 │ WARNING │   attempt 1 failed: Connection error.
+12:08:07 │ INFO    │ Retrying request to /chat/completions in 0.381785 seconds
+12:08:07 │ INFO    │ Retrying request to /chat/completions in 0.826809 seconds
+12:08:08 │ WARNING │   attempt 2 failed: Connection error.
+12:08:12 │ INFO    │ Retrying request to /chat/completions in 0.478645 seconds
+12:08:13 │ INFO    │ Retrying request to /chat/completions in 0.780255 seconds
+12:08:13 │ WARNING │   attempt 3 failed: Connection error.
+12:08:13 │ ERROR   │   chunk 49 failed after 3 attempts
+12:08:13 │ INFO    │ Translating chunk 50/293...
+12:08:13 │ INFO    │ Retrying request to /chat/completions in 0.379572 seconds
+12:08:14 │ INFO    │ Retrying request to /chat/completions in 0.819178 seconds
+12:08:15 │ WARNING │   attempt 1 failed: Connection error.
+12:08:17 │ INFO    │ Retrying request to /chat/completions in 0.489340 seconds
+12:08:17 │ INFO    │ Retrying request to /chat/completions in 0.796439 seconds
+12:08:18 │ WARNING │   attempt 2 failed: Connection error.
+12:08:22 │ INFO    │ Retrying request to /chat/completions in 0.489068 seconds
+12:08:22 │ INFO    │ Retrying request to /chat/completions in 0.968997 seconds
+12:08:23 │ WARNING │   attempt 3 failed: Connection error.
+12:08:23 │ ERROR   │   chunk 50 failed after 3 attempts
+12:08:23 │ INFO    │ Translating chunk 51/293...
+12:08:23 │ INFO    │ Retrying request to /chat/completions in 0.450154 seconds
+12:08:24 │ INFO    │ Retrying request to /chat/completions in 0.994198 seconds
+12:08:25 │ WARNING │   attempt 1 failed: Connection error.
+12:08:27 │ INFO    │ Retrying request to /chat/completions in 0.431951 seconds
+12:08:27 │ INFO    │ Retrying request to /chat/completions in 0.976700 seconds
+12:08:28 │ WARNING │   attempt 2 failed: Connection error.
+12:08:32 │ INFO    │ Retrying request to /chat/completions in 0.470863 seconds
+12:08:33 │ INFO    │ Retrying request to /chat/completions in 0.768468 seconds
+12:08:34 │ WARNING │   attempt 3 failed: Connection error.
+12:08:34 │ ERROR   │   chunk 51 failed after 3 attempts
+12:08:34 │ INFO    │ Translating chunk 52/293...
+12:08:34 │ INFO    │ Retrying request to /chat/completions in 0.375879 seconds
+12:08:34 │ INFO    │ Retrying request to /chat/completions in 0.841511 seconds
+12:08:35 │ WARNING │   attempt 1 failed: Connection error.
+12:08:37 │ INFO    │ Retrying request to /chat/completions in 0.440164 seconds
+12:08:37 │ INFO    │ Retrying request to /chat/completions in 0.980119 seconds
+12:08:38 │ WARNING │   attempt 2 failed: Connection error.
+12:08:42 │ INFO    │ Retrying request to /chat/completions in 0.376947 seconds
+12:08:43 │ INFO    │ Retrying request to /chat/completions in 0.854855 seconds
+12:08:44 │ WARNING │   attempt 3 failed: Connection error.
+12:08:44 │ ERROR   │   chunk 52 failed after 3 attempts
+12:08:44 │ INFO    │ Translating chunk 53/293...
+12:08:44 │ INFO    │ Retrying request to /chat/completions in 0.463951 seconds
+12:08:44 │ INFO    │ Retrying request to /chat/completions in 0.813155 seconds
+12:08:45 │ WARNING │   attempt 1 failed: Connection error.
+12:08:47 │ INFO    │ Retrying request to /chat/completions in 0.463777 seconds
+12:08:47 │ INFO    │ Retrying request to /chat/completions in 0.774785 seconds
+12:08:48 │ WARNING │   attempt 2 failed: Connection error.
+12:08:52 │ INFO    │ Retrying request to /chat/completions in 0.487606 seconds
+12:08:53 │ INFO    │ Retrying request to /chat/completions in 0.795980 seconds
+12:08:53 │ WARNING │   attempt 3 failed: Connection error.
+12:08:53 │ ERROR   │   chunk 53 failed after 3 attempts
+12:08:53 │ INFO    │ Translating chunk 54/293...
+12:08:53 │ INFO    │ Retrying request to /chat/completions in 0.479874 seconds
+12:08:54 │ INFO    │ Retrying request to /chat/completions in 0.780932 seconds
+12:08:55 │ WARNING │   attempt 1 failed: Connection error.
+12:08:57 │ INFO    │ Retrying request to /chat/completions in 0.485933 seconds
+12:08:57 │ INFO    │ Retrying request to /chat/completions in 0.891063 seconds
+12:08:58 │ WARNING │   attempt 2 failed: Connection error.
+12:09:02 │ INFO    │ Retrying request to /chat/completions in 0.377672 seconds
+12:09:02 │ INFO    │ Retrying request to /chat/completions in 0.753577 seconds
+12:09:03 │ WARNING │   attempt 3 failed: Connection error.
+12:09:03 │ ERROR   │   chunk 54 failed after 3 attempts
+12:09:03 │ INFO    │ Translating chunk 55/293...
+12:09:03 │ INFO    │ Retrying request to /chat/completions in 0.380777 seconds
+12:09:04 │ INFO    │ Retrying request to /chat/completions in 0.989273 seconds
+12:09:05 │ WARNING │   attempt 1 failed: Connection error.
+12:09:07 │ INFO    │ Retrying request to /chat/completions in 0.471110 seconds
+12:09:07 │ INFO    │ Retrying request to /chat/completions in 0.887917 seconds
+12:09:08 │ WARNING │   attempt 2 failed: Connection error.
+12:09:12 │ INFO    │ Retrying request to /chat/completions in 0.445036 seconds
+12:09:12 │ INFO    │ Retrying request to /chat/completions in 0.934525 seconds
+12:09:13 │ WARNING │   attempt 3 failed: Connection error.
+12:09:13 │ ERROR   │   chunk 55 failed after 3 attempts
+12:09:13 │ INFO    │ Translating chunk 56/293...
+12:09:13 │ INFO    │ Retrying request to /chat/completions in 0.442897 seconds
+12:09:14 │ INFO    │ Retrying request to /chat/completions in 0.963873 seconds
+12:09:15 │ WARNING │   attempt 1 failed: Connection error.
+12:09:17 │ INFO    │ Retrying request to /chat/completions in 0.489455 seconds
+12:09:17 │ INFO    │ Retrying request to /chat/completions in 0.947170 seconds
+12:09:18 │ WARNING │   attempt 2 failed: Connection error.
+12:09:22 │ INFO    │ Retrying request to /chat/completions in 0.476845 seconds
+12:09:23 │ INFO    │ Retrying request to /chat/completions in 0.865275 seconds
+12:09:24 │ WARNING │   attempt 3 failed: Connection error.
+12:09:24 │ ERROR   │   chunk 56 failed after 3 attempts
+12:09:24 │ INFO    │ Translating chunk 57/293...
+12:09:24 │ INFO    │ Retrying request to /chat/completions in 0.388982 seconds
+12:09:24 │ INFO    │ Retrying request to /chat/completions in 0.821207 seconds
+12:09:25 │ WARNING │   attempt 1 failed: Connection error.
+12:09:27 │ INFO    │ Retrying request to /chat/completions in 0.488574 seconds
+12:09:27 │ INFO    │ Retrying request to /chat/completions in 0.993402 seconds
+12:09:28 │ WARNING │   attempt 2 failed: Connection error.
+12:09:32 │ INFO    │ Retrying request to /chat/completions in 0.465087 seconds
+12:09:33 │ INFO    │ Retrying request to /chat/completions in 0.929965 seconds
+12:09:34 │ WARNING │   attempt 3 failed: Connection error.
+12:09:34 │ ERROR   │   chunk 57 failed after 3 attempts
+12:09:34 │ INFO    │ Translating chunk 58/293...
+12:09:34 │ INFO    │ Retrying request to /chat/completions in 0.498004 seconds
+12:09:34 │ INFO    │ Retrying request to /chat/completions in 0.860339 seconds
+12:09:35 │ WARNING │   attempt 1 failed: Connection error.
+12:09:37 │ INFO    │ Retrying request to /chat/completions in 0.395038 seconds
+12:09:38 │ INFO    │ Retrying request to /chat/completions in 0.809268 seconds
+12:09:38 │ WARNING │   attempt 2 failed: Connection error.
+12:09:42 │ INFO    │ Retrying request to /chat/completions in 0.449418 seconds
+12:09:43 │ INFO    │ Retrying request to /chat/completions in 0.932275 seconds
+12:09:44 │ WARNING │   attempt 3 failed: Connection error.
+12:09:44 │ ERROR   │   chunk 58 failed after 3 attempts
+12:09:44 │ INFO    │ Translating chunk 59/293...
+12:09:44 │ INFO    │ Retrying request to /chat/completions in 0.466595 seconds
+12:09:44 │ INFO    │ Retrying request to /chat/completions in 0.915573 seconds
+12:09:45 │ WARNING │   attempt 1 failed: Connection error.
+12:09:47 │ INFO    │ Retrying request to /chat/completions in 0.428001 seconds
+12:09:48 │ INFO    │ Retrying request to /chat/completions in 0.847634 seconds
+12:09:49 │ WARNING │   attempt 2 failed: Connection error.
+12:09:53 │ INFO    │ Retrying request to /chat/completions in 0.399544 seconds
+12:09:53 │ INFO    │ Retrying request to /chat/completions in 0.845524 seconds
+12:09:54 │ WARNING │   attempt 3 failed: Connection error.
+12:09:54 │ ERROR   │   chunk 59 failed after 3 attempts
+12:09:54 │ INFO    │ Translating chunk 60/293...
+12:09:54 │ INFO    │ Retrying request to /chat/completions in 0.491787 seconds
+12:09:54 │ INFO    │ Retrying request to /chat/completions in 0.895080 seconds
+12:09:55 │ WARNING │   attempt 1 failed: Connection error.
+12:09:57 │ INFO    │ Retrying request to /chat/completions in 0.400763 seconds
+12:09:58 │ INFO    │ Retrying request to /chat/completions in 0.885640 seconds
+12:09:59 │ WARNING │   attempt 2 failed: Connection error.
+12:10:03 │ INFO    │ Retrying request to /chat/completions in 0.438321 seconds
+12:10:03 │ INFO    │ Retrying request to /chat/completions in 0.846655 seconds
+12:10:04 │ WARNING │   attempt 3 failed: Connection error.
+12:10:04 │ ERROR   │   chunk 60 failed after 3 attempts
+12:10:04 │ INFO    │ Translating chunk 61/293...
+12:10:04 │ INFO    │ Retrying request to /chat/completions in 0.485693 seconds
+12:10:04 │ INFO    │ Retrying request to /chat/completions in 0.764056 seconds
+12:10:05 │ WARNING │   attempt 1 failed: Connection error.
+12:10:07 │ INFO    │ Retrying request to /chat/completions in 0.425319 seconds
+12:10:08 │ INFO    │ Retrying request to /chat/completions in 0.825113 seconds
+12:10:08 │ WARNING │   attempt 2 failed: Connection error.
+12:10:12 │ INFO    │ Retrying request to /chat/completions in 0.408599 seconds
+12:10:13 │ INFO    │ Retrying request to /chat/completions in 0.763860 seconds
+12:10:14 │ WARNING │   attempt 3 failed: Connection error.
+12:10:14 │ ERROR   │   chunk 61 failed after 3 attempts
+12:10:14 │ INFO    │ Translating chunk 62/293...
+12:10:14 │ INFO    │ Retrying request to /chat/completions in 0.467456 seconds
+12:10:14 │ INFO    │ Retrying request to /chat/completions in 0.998801 seconds
+12:10:15 │ WARNING │   attempt 1 failed: Connection error.
+12:10:17 │ INFO    │ Retrying request to /chat/completions in 0.435899 seconds
+12:10:18 │ INFO    │ Retrying request to /chat/completions in 0.834107 seconds
+12:10:18 │ WARNING │   attempt 2 failed: Connection error.
+12:10:22 │ INFO    │ Retrying request to /chat/completions in 0.380140 seconds
+12:10:23 │ INFO    │ Retrying request to /chat/completions in 0.794814 seconds
+12:10:24 │ WARNING │   attempt 3 failed: Connection error.
+12:10:24 │ ERROR   │   chunk 62 failed after 3 attempts
+12:10:24 │ INFO    │ Translating chunk 63/293...
+12:10:24 │ INFO    │ Retrying request to /chat/completions in 0.488889 seconds
+12:10:24 │ INFO    │ Retrying request to /chat/completions in 0.783090 seconds
+12:10:25 │ WARNING │   attempt 1 failed: Connection error.
+12:10:27 │ INFO    │ Retrying request to /chat/completions in 0.401514 seconds
+12:10:27 │ INFO    │ Retrying request to /chat/completions in 0.756596 seconds
+12:10:28 │ WARNING │   attempt 2 failed: Connection error.
+12:10:32 │ INFO    │ Retrying request to /chat/completions in 0.405791 seconds
+12:10:32 │ INFO    │ Retrying request to /chat/completions in 0.803099 seconds
+12:10:33 │ WARNING │   attempt 3 failed: Connection error.
+12:10:33 │ ERROR   │   chunk 63 failed after 3 attempts
+12:10:33 │ INFO    │ Translating chunk 64/293...
+12:10:33 │ INFO    │ Retrying request to /chat/completions in 0.493649 seconds
+12:10:34 │ INFO    │ Retrying request to /chat/completions in 0.914436 seconds
+12:10:35 │ WARNING │   attempt 1 failed: Connection error.
+12:10:37 │ INFO    │ Retrying request to /chat/completions in 0.476852 seconds
+12:10:37 │ INFO    │ Retrying request to /chat/completions in 0.883150 seconds
+12:10:38 │ WARNING │   attempt 2 failed: Connection error.
+12:10:42 │ INFO    │ Retrying request to /chat/completions in 0.458265 seconds
+12:10:43 │ INFO    │ Retrying request to /chat/completions in 0.990893 seconds
+12:10:44 │ WARNING │   attempt 3 failed: Connection error.
+12:10:44 │ ERROR   │   chunk 64 failed after 3 attempts
+12:10:44 │ INFO    │ Translating chunk 65/293...
+12:10:44 │ INFO    │ Retrying request to /chat/completions in 0.460086 seconds
+12:10:44 │ INFO    │ Retrying request to /chat/completions in 0.799428 seconds
+12:10:45 │ WARNING │   attempt 1 failed: Connection error.
+12:10:47 │ INFO    │ Retrying request to /chat/completions in 0.467843 seconds
+12:10:47 │ INFO    │ Retrying request to /chat/completions in 0.763101 seconds
+12:10:48 │ WARNING │   attempt 2 failed: Connection error.
+12:10:52 │ INFO    │ Retrying request to /chat/completions in 0.465479 seconds
+12:10:53 │ INFO    │ Retrying request to /chat/completions in 0.898352 seconds
+12:10:53 │ WARNING │   attempt 3 failed: Connection error.
+12:10:53 │ ERROR   │   chunk 65 failed after 3 attempts
+12:10:53 │ INFO    │ Translating chunk 66/293...
+12:10:53 │ INFO    │ Retrying request to /chat/completions in 0.478040 seconds
+12:10:54 │ INFO    │ Retrying request to /chat/completions in 0.831823 seconds
+12:10:55 │ WARNING │   attempt 1 failed: Connection error.
+12:10:57 │ INFO    │ Retrying request to /chat/completions in 0.408956 seconds
+12:10:57 │ INFO    │ Retrying request to /chat/completions in 0.925814 seconds
+12:10:58 │ WARNING │   attempt 2 failed: Connection error.
+12:11:02 │ INFO    │ Retrying request to /chat/completions in 0.405427 seconds
+12:11:03 │ INFO    │ Retrying request to /chat/completions in 0.830567 seconds
+12:11:03 │ WARNING │   attempt 3 failed: Connection error.
+12:11:03 │ ERROR   │   chunk 66 failed after 3 attempts
+12:11:03 │ INFO    │ Translating chunk 67/293...
+12:11:03 │ INFO    │ Retrying request to /chat/completions in 0.479677 seconds
+12:11:04 │ INFO    │ Retrying request to /chat/completions in 0.780615 seconds
+12:11:05 │ WARNING │   attempt 1 failed: Connection error.
+12:11:07 │ INFO    │ Retrying request to /chat/completions in 0.393627 seconds
+12:11:07 │ INFO    │ Retrying request to /chat/completions in 0.892337 seconds
+12:11:08 │ WARNING │   attempt 2 failed: Connection error.
+12:11:12 │ INFO    │ Retrying request to /chat/completions in 0.493565 seconds
+12:11:13 │ INFO    │ Retrying request to /chat/completions in 0.953736 seconds
+12:11:13 │ WARNING │   attempt 3 failed: Connection error.
+12:11:13 │ ERROR   │   chunk 67 failed after 3 attempts
+12:11:13 │ INFO    │ Translating chunk 68/293...
+12:11:13 │ INFO    │ Retrying request to /chat/completions in 0.484102 seconds
+12:11:14 │ INFO    │ Retrying request to /chat/completions in 0.946339 seconds
+12:11:15 │ WARNING │   attempt 1 failed: Connection error.
+12:11:17 │ INFO    │ Retrying request to /chat/completions in 0.495033 seconds
+12:11:17 │ INFO    │ Retrying request to /chat/completions in 0.937896 seconds
+12:11:18 │ WARNING │   attempt 2 failed: Connection error.
+12:11:22 │ INFO    │ Retrying request to /chat/completions in 0.412769 seconds
+12:11:23 │ INFO    │ Retrying request to /chat/completions in 0.852911 seconds
+12:11:24 │ WARNING │   attempt 3 failed: Connection error.
+12:11:24 │ ERROR   │   chunk 68 failed after 3 attempts
+12:11:24 │ INFO    │ Translating chunk 69/293...
+12:11:24 │ INFO    │ Retrying request to /chat/completions in 0.488086 seconds
+12:11:24 │ INFO    │ Retrying request to /chat/completions in 0.865363 seconds
+12:11:25 │ WARNING │   attempt 1 failed: Connection error.
+12:11:27 │ INFO    │ Retrying request to /chat/completions in 0.447110 seconds
+12:11:28 │ INFO    │ Retrying request to /chat/completions in 0.843702 seconds
+12:11:28 │ WARNING │   attempt 2 failed: Connection error.
+12:11:32 │ INFO    │ Retrying request to /chat/completions in 0.398713 seconds
+12:11:33 │ INFO    │ Retrying request to /chat/completions in 0.750644 seconds
+12:11:34 │ WARNING │   attempt 3 failed: Connection error.
+12:11:34 │ ERROR   │   chunk 69 failed after 3 attempts
+12:11:34 │ INFO    │ Translating chunk 70/293...
+12:11:34 │ INFO    │ Retrying request to /chat/completions in 0.477105 seconds
+12:11:34 │ INFO    │ Retrying request to /chat/completions in 0.982966 seconds
+12:11:35 │ WARNING │   attempt 1 failed: Connection error.
+12:11:37 │ INFO    │ Retrying request to /chat/completions in 0.491871 seconds
+12:11:38 │ INFO    │ Retrying request to /chat/completions in 0.765572 seconds
+12:11:38 │ WARNING │   attempt 2 failed: Connection error.
+12:11:42 │ INFO    │ Retrying request to /chat/completions in 0.380931 seconds
+12:11:43 │ INFO    │ Retrying request to /chat/completions in 0.911665 seconds
+12:11:44 │ WARNING │   attempt 3 failed: Connection error.
+12:11:44 │ ERROR   │   chunk 70 failed after 3 attempts
+12:11:44 │ INFO    │ Translating chunk 71/293...
+12:11:44 │ INFO    │ Retrying request to /chat/completions in 0.487269 seconds
+12:11:44 │ INFO    │ Retrying request to /chat/completions in 0.766480 seconds
+12:11:45 │ WARNING │   attempt 1 failed: Connection error.
+12:11:47 │ INFO    │ Retrying request to /chat/completions in 0.391166 seconds
+12:11:47 │ INFO    │ Retrying request to /chat/completions in 0.754144 seconds
+12:11:48 │ WARNING │   attempt 2 failed: Connection error.
+12:11:52 │ INFO    │ Retrying request to /chat/completions in 0.482774 seconds
+12:11:53 │ INFO    │ Retrying request to /chat/completions in 0.786757 seconds
+12:11:53 │ WARNING │   attempt 3 failed: Connection error.
+12:11:53 │ ERROR   │   chunk 71 failed after 3 attempts
+12:11:53 │ INFO    │ Translating chunk 72/293...
+12:11:53 │ INFO    │ Retrying request to /chat/completions in 0.450494 seconds
+12:11:54 │ INFO    │ Retrying request to /chat/completions in 0.957464 seconds
+12:11:55 │ WARNING │   attempt 1 failed: Connection error.
+12:11:57 │ INFO    │ Retrying request to /chat/completions in 0.422598 seconds
+12:11:57 │ INFO    │ Retrying request to /chat/completions in 0.996755 seconds
+12:11:58 │ WARNING │   attempt 2 failed: Connection error.
+12:12:02 │ INFO    │ Retrying request to /chat/completions in 0.394826 seconds
+12:12:03 │ INFO    │ Retrying request to /chat/completions in 0.997931 seconds
+12:12:04 │ WARNING │   attempt 3 failed: Connection error.
+12:12:04 │ ERROR   │   chunk 72 failed after 3 attempts
+12:12:04 │ INFO    │ Translating chunk 73/293...
+12:12:04 │ INFO    │ Retrying request to /chat/completions in 0.442165 seconds
+12:12:04 │ INFO    │ Retrying request to /chat/completions in 0.875352 seconds
+12:12:05 │ WARNING │   attempt 1 failed: Connection error.
+12:12:07 │ INFO    │ Retrying request to /chat/completions in 0.388592 seconds
+12:12:07 │ INFO    │ Retrying request to /chat/completions in 0.820817 seconds
+12:12:08 │ WARNING │   attempt 2 failed: Connection error.
+12:12:12 │ INFO    │ Retrying request to /chat/completions in 0.381032 seconds
+12:12:13 │ INFO    │ Retrying request to /chat/completions in 0.943673 seconds
+12:12:14 │ WARNING │   attempt 3 failed: Connection error.
+12:12:14 │ ERROR   │   chunk 73 failed after 3 attempts
+12:12:14 │ INFO    │ Translating chunk 74/293...
+12:12:14 │ INFO    │ Retrying request to /chat/completions in 0.422667 seconds
+12:12:14 │ INFO    │ Retrying request to /chat/completions in 0.867025 seconds
+12:12:15 │ WARNING │   attempt 1 failed: Connection error.
+12:12:17 │ INFO    │ Retrying request to /chat/completions in 0.480795 seconds
+12:12:17 │ INFO    │ Retrying request to /chat/completions in 0.922213 seconds
+12:12:18 │ WARNING │   attempt 2 failed: Connection error.
+12:12:22 │ INFO    │ Retrying request to /chat/completions in 0.479458 seconds
+12:12:23 │ INFO    │ Retrying request to /chat/completions in 0.882259 seconds
+12:12:24 │ WARNING │   attempt 3 failed: Connection error.
+12:12:24 │ ERROR   │   chunk 74 failed after 3 attempts
+12:12:24 │ INFO    │ Translating chunk 75/293...
+12:12:24 │ INFO    │ Retrying request to /chat/completions in 0.397894 seconds
+12:12:24 │ INFO    │ Retrying request to /chat/completions in 0.801809 seconds
+12:12:25 │ WARNING │   attempt 1 failed: Connection error.
+12:12:27 │ INFO    │ Retrying request to /chat/completions in 0.379844 seconds
+12:12:27 │ INFO    │ Retrying request to /chat/completions in 0.969594 seconds
+12:12:28 │ WARNING │   attempt 2 failed: Connection error.
+12:12:32 │ INFO    │ Retrying request to /chat/completions in 0.415071 seconds
+12:12:33 │ INFO    │ Retrying request to /chat/completions in 0.813416 seconds
+12:12:34 │ WARNING │   attempt 3 failed: Connection error.
+12:12:34 │ ERROR   │   chunk 75 failed after 3 attempts
+12:12:34 │ INFO    │ Translating chunk 76/293...
+12:12:34 │ INFO    │ Retrying request to /chat/completions in 0.405590 seconds
+12:12:34 │ INFO    │ Retrying request to /chat/completions in 0.809936 seconds
+12:12:35 │ WARNING │   attempt 1 failed: Connection error.
+12:12:37 │ INFO    │ Retrying request to /chat/completions in 0.380466 seconds
+12:12:37 │ INFO    │ Retrying request to /chat/completions in 0.952995 seconds
+12:12:38 │ WARNING │   attempt 2 failed: Connection error.
+12:12:42 │ INFO    │ Retrying request to /chat/completions in 0.378378 seconds
+12:12:43 │ INFO    │ Retrying request to /chat/completions in 0.754100 seconds
+12:12:43 │ WARNING │   attempt 3 failed: Connection error.
+12:12:43 │ ERROR   │   chunk 76 failed after 3 attempts
+12:12:43 │ INFO    │ Translating chunk 77/293...
+12:12:43 │ INFO    │ Retrying request to /chat/completions in 0.476075 seconds
+12:12:44 │ INFO    │ Retrying request to /chat/completions in 0.832632 seconds
+12:12:45 │ WARNING │   attempt 1 failed: Connection error.
+12:12:47 │ INFO    │ Retrying request to /chat/completions in 0.413156 seconds
+12:12:47 │ INFO    │ Retrying request to /chat/completions in 0.857888 seconds
+12:12:48 │ WARNING │   attempt 2 failed: Connection error.
+12:12:52 │ INFO    │ Retrying request to /chat/completions in 0.488525 seconds
+12:12:52 │ INFO    │ Retrying request to /chat/completions in 0.815284 seconds
+12:12:53 │ WARNING │   attempt 3 failed: Connection error.
+12:12:53 │ ERROR   │   chunk 77 failed after 3 attempts
+12:12:53 │ INFO    │ Translating chunk 78/293...
+12:12:53 │ INFO    │ Retrying request to /chat/completions in 0.434736 seconds
+12:12:54 │ INFO    │ Retrying request to /chat/completions in 0.760324 seconds
+12:12:54 │ WARNING │   attempt 1 failed: Connection error.
+12:12:56 │ INFO    │ Retrying request to /chat/completions in 0.376700 seconds
+12:12:57 │ INFO    │ Retrying request to /chat/completions in 0.869673 seconds
+12:12:58 │ WARNING │   attempt 2 failed: Connection error.
+12:13:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:13:13 │ INFO    │   ✓ chunk 78/293: 3817 in / 1353 out | ~$0.0185
+12:13:13 │ INFO    │ Translating chunk 79/293...
+12:13:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:13:23 │ INFO    │   ✓ chunk 79/293: 3776 in / 1408 out | ~$0.0188
+12:13:23 │ INFO    │ Translating chunk 80/293...
+12:13:32 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:13:32 │ INFO    │   ✓ chunk 80/293: 3826 in / 1268 out | ~$0.0178
+12:13:32 │ INFO    │ Translating chunk 81/293...
+12:13:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:13:42 │ INFO    │   ✓ chunk 81/293: 3745 in / 1253 out | ~$0.0175
+12:13:42 │ INFO    │ Translating chunk 82/293...
+12:13:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:13:52 │ INFO    │   ✓ chunk 82/293: 3818 in / 1272 out | ~$0.0178
+12:13:52 │ INFO    │ Translating chunk 83/293...
+12:14:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:01 │ INFO    │   ✓ chunk 83/293: 3805 in / 1188 out | ~$0.0171
+12:14:01 │ INFO    │ Translating chunk 84/293...
+12:14:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:13 │ INFO    │   ✓ chunk 84/293: 3930 in / 1581 out | ~$0.0205
+12:14:13 │ INFO    │ Translating chunk 85/293...
+12:14:22 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:22 │ INFO    │   ✓ chunk 85/293: 3778 in / 1137 out | ~$0.0167
+12:14:22 │ INFO    │ Translating chunk 86/293...
+12:14:35 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:35 │ INFO    │   ✓ chunk 86/293: 3775 in / 1719 out | ~$0.0213
+12:14:35 │ INFO    │ Translating chunk 87/293...
+12:14:47 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:47 │ INFO    │   ✓ chunk 87/293: 3818 in / 1204 out | ~$0.0173
+12:14:47 │ INFO    │ Translating chunk 88/293...
+12:14:57 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:14:57 │ INFO    │   ✓ chunk 88/293: 3578 in / 1132 out | ~$0.0162
+12:14:57 │ INFO    │ Translating chunk 89/293...
+12:15:07 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:07 │ INFO    │   ✓ chunk 89/293: 3707 in / 1148 out | ~$0.0166
+12:15:07 │ INFO    │ Translating chunk 90/293...
+12:15:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:19 │ INFO    │   ✓ chunk 90/293: 3769 in / 1512 out | ~$0.0196
+12:15:19 │ INFO    │ Translating chunk 91/293...
+12:15:29 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:29 │ INFO    │   ✓ chunk 91/293: 3705 in / 1374 out | ~$0.0184
+12:15:29 │ INFO    │ Translating chunk 92/293...
+12:15:39 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:39 │ INFO    │   ✓ chunk 92/293: 3760 in / 1473 out | ~$0.0193
+12:15:39 │ INFO    │ Translating chunk 93/293...
+12:15:49 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:49 │ INFO    │   ✓ chunk 93/293: 3663 in / 1477 out | ~$0.0191
+12:15:49 │ INFO    │ Translating chunk 94/293...
+12:15:58 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:15:58 │ INFO    │   ✓ chunk 94/293: 3703 in / 1226 out | ~$0.0172
+12:15:58 │ INFO    │ Translating chunk 95/293...
+12:16:07 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:07 │ INFO    │   ✓ chunk 95/293: 3609 in / 1279 out | ~$0.0175
+12:16:07 │ INFO    │ Translating chunk 96/293...
+12:16:18 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:18 │ INFO    │   ✓ chunk 96/293: 3774 in / 1452 out | ~$0.0192
+12:16:18 │ INFO    │ Translating chunk 97/293...
+12:16:28 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:28 │ INFO    │   ✓ chunk 97/293: 3757 in / 1441 out | ~$0.0190
+12:16:28 │ INFO    │ Translating chunk 98/293...
+12:16:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:36 │ INFO    │   ✓ chunk 98/293: 3732 in / 1277 out | ~$0.0177
+12:16:36 │ INFO    │ Translating chunk 99/293...
+12:16:46 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:46 │ INFO    │   ✓ chunk 99/293: 3707 in / 1334 out | ~$0.0181
+12:16:46 │ INFO    │ Translating chunk 100/293...
+12:16:55 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:16:55 │ INFO    │   ✓ chunk 100/293: 3713 in / 1270 out | ~$0.0176
+12:16:55 │ INFO    │ Translating chunk 101/293...
+12:17:03 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:03 │ INFO    │   ✓ chunk 101/293: 3729 in / 1197 out | ~$0.0170
+12:17:03 │ INFO    │ Translating chunk 102/293...
+12:17:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:13 │ INFO    │   ✓ chunk 102/293: 3813 in / 1222 out | ~$0.0174
+12:17:13 │ INFO    │ Translating chunk 103/293...
+12:17:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:25 │ INFO    │   ✓ chunk 103/293: 3567 in / 1542 out | ~$0.0195
+12:17:25 │ INFO    │ Translating chunk 104/293...
+12:17:34 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:34 │ INFO    │   ✓ chunk 104/293: 3749 in / 1248 out | ~$0.0175
+12:17:34 │ INFO    │ Translating chunk 105/293...
+12:17:43 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:43 │ INFO    │   ✓ chunk 105/293: 3739 in / 1223 out | ~$0.0173
+12:17:43 │ INFO    │ Translating chunk 106/293...
+12:17:53 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:17:53 │ INFO    │   ✓ chunk 106/293: 3808 in / 1196 out | ~$0.0172
+12:17:53 │ INFO    │ Translating chunk 107/293...
+12:18:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:01 │ INFO    │   ✓ chunk 107/293: 3737 in / 1162 out | ~$0.0168
+12:18:01 │ INFO    │ Translating chunk 108/293...
+12:18:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:13 │ INFO    │   ✓ chunk 108/293: 3824 in / 1544 out | ~$0.0200
+12:18:13 │ INFO    │ Translating chunk 109/293...
+12:18:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:21 │ INFO    │   ✓ chunk 109/293: 3709 in / 1140 out | ~$0.0165
+12:18:21 │ INFO    │ Translating chunk 110/293...
+12:18:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:31 │ INFO    │   ✓ chunk 110/293: 3720 in / 1396 out | ~$0.0186
+12:18:31 │ INFO    │ Translating chunk 111/293...
+12:18:40 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:40 │ INFO    │   ✓ chunk 111/293: 3690 in / 1344 out | ~$0.0181
+12:18:40 │ INFO    │ Translating chunk 112/293...
+12:18:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:18:50 │ INFO    │   ✓ chunk 112/293: 3751 in / 1278 out | ~$0.0177
+12:18:50 │ INFO    │ Translating chunk 113/293...
+12:19:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:19:01 │ INFO    │   ✓ chunk 113/293: 3697 in / 1380 out | ~$0.0184
+12:19:01 │ INFO    │ Translating chunk 114/293...
+12:19:12 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:19:12 │ INFO    │   ✓ chunk 114/293: 3726 in / 1427 out | ~$0.0189
+12:19:12 │ INFO    │ Translating chunk 115/293...
+12:19:22 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:19:22 │ INFO    │   ✓ chunk 115/293: 3701 in / 1362 out | ~$0.0183
+12:19:22 │ INFO    │ Translating chunk 116/293...
+12:19:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:19:31 │ INFO    │   ✓ chunk 116/293: 3696 in / 1164 out | ~$0.0167
+12:19:31 │ INFO    │ Translating chunk 117/293...
+12:19:54 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:19:54 │ INFO    │   ✓ chunk 117/293: 3725 in / 1100 out | ~$0.0163
+12:19:54 │ INFO    │ Translating chunk 118/293...
+12:20:02 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:02 │ INFO    │   ✓ chunk 118/293: 3606 in / 975 out | ~$0.0150
+12:20:02 │ INFO    │ Translating chunk 119/293...
+12:20:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:13 │ INFO    │   ✓ chunk 119/293: 3981 in / 1289 out | ~$0.0183
+12:20:13 │ INFO    │ Translating chunk 120/293...
+12:20:24 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:24 │ INFO    │   ✓ chunk 120/293: 3786 in / 1429 out | ~$0.0190
+12:20:24 │ INFO    │ Translating chunk 121/293...
+12:20:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:36 │ INFO    │   ✓ chunk 121/293: 3831 in / 1511 out | ~$0.0198
+12:20:36 │ INFO    │ Translating chunk 122/293...
+12:20:47 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:47 │ INFO    │   ✓ chunk 122/293: 3715 in / 1437 out | ~$0.0189
+12:20:47 │ INFO    │ Translating chunk 123/293...
+12:20:58 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:20:58 │ INFO    │   ✓ chunk 123/293: 3623 in / 1385 out | ~$0.0183
+12:20:58 │ INFO    │ Translating chunk 124/293...
+12:21:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:21:09 │ INFO    │   ✓ chunk 124/293: 3606 in / 1392 out | ~$0.0183
+12:21:09 │ INFO    │ Translating chunk 125/293...
+12:21:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:21:21 │ INFO    │   ✓ chunk 125/293: 3879 in / 1414 out | ~$0.0191
+12:21:21 │ INFO    │ Translating chunk 126/293...
+12:21:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:21:31 │ INFO    │   ✓ chunk 126/293: 3810 in / 1144 out | ~$0.0168
+12:21:31 │ INFO    │ Translating chunk 127/293...
+12:21:43 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:21:43 │ INFO    │   ✓ chunk 127/293: 3763 in / 1157 out | ~$0.0168
+12:21:43 │ INFO    │ Translating chunk 128/293...
+12:21:54 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:21:54 │ INFO    │   ✓ chunk 128/293: 3850 in / 1245 out | ~$0.0177
+12:21:54 │ INFO    │ Translating chunk 129/293...
+12:22:05 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:22:05 │ INFO    │   ✓ chunk 129/293: 3817 in / 1294 out | ~$0.0180
+12:22:05 │ INFO    │ Translating chunk 130/293...
+12:22:18 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:22:18 │ INFO    │   ✓ chunk 130/293: 3774 in / 1515 out | ~$0.0197
+12:22:18 │ INFO    │ Translating chunk 131/293...
+12:22:30 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:22:30 │ INFO    │   ✓ chunk 131/293: 3811 in / 1349 out | ~$0.0184
+12:22:30 │ INFO    │ Translating chunk 132/293...
+12:22:40 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:22:40 │ INFO    │   ✓ chunk 132/293: 3769 in / 1405 out | ~$0.0188
+12:22:40 │ INFO    │ Translating chunk 133/293...
+12:22:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:22:50 │ INFO    │   ✓ chunk 133/293: 3773 in / 1216 out | ~$0.0173
+12:22:50 │ INFO    │ Translating chunk 134/293...
+12:23:00 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:00 │ INFO    │   ✓ chunk 134/293: 3837 in / 1265 out | ~$0.0178
+12:23:00 │ INFO    │ Translating chunk 135/293...
+12:23:11 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:11 │ INFO    │   ✓ chunk 135/293: 3689 in / 1160 out | ~$0.0167
+12:23:11 │ INFO    │ Translating chunk 136/293...
+12:23:20 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:20 │ INFO    │   ✓ chunk 136/293: 3856 in / 1192 out | ~$0.0172
+12:23:20 │ INFO    │ Translating chunk 137/293...
+12:23:32 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:32 │ INFO    │   ✓ chunk 137/293: 3797 in / 1329 out | ~$0.0182
+12:23:32 │ INFO    │ Translating chunk 138/293...
+12:23:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:41 │ INFO    │   ✓ chunk 138/293: 3679 in / 1117 out | ~$0.0163
+12:23:41 │ INFO    │ Translating chunk 139/293...
+12:23:51 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:23:51 │ INFO    │   ✓ chunk 139/293: 3651 in / 1195 out | ~$0.0169
+12:23:51 │ INFO    │ Translating chunk 140/293...
+12:24:02 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:24:02 │ INFO    │   ✓ chunk 140/293: 3617 in / 1471 out | ~$0.0190
+12:24:02 │ INFO    │ Translating chunk 141/293...
+12:24:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:24:13 │ INFO    │   ✓ chunk 141/293: 3821 in / 1280 out | ~$0.0179
+12:24:13 │ INFO    │ Translating chunk 142/293...
+12:24:26 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:24:26 │ INFO    │   ✓ chunk 142/293: 3823 in / 1516 out | ~$0.0198
+12:24:26 │ INFO    │ Translating chunk 143/293...
+12:24:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:24:36 │ INFO    │   ✓ chunk 143/293: 3752 in / 1241 out | ~$0.0174
+12:24:36 │ INFO    │ Translating chunk 144/293...
+12:24:49 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:24:49 │ INFO    │   ✓ chunk 144/293: 3706 in / 1553 out | ~$0.0198
+12:24:49 │ INFO    │ Translating chunk 145/293...
+12:25:00 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:25:00 │ INFO    │   ✓ chunk 145/293: 3753 in / 1553 out | ~$0.0199
+12:25:00 │ INFO    │ Translating chunk 146/293...
+12:25:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:25:13 │ INFO    │   ✓ chunk 146/293: 3717 in / 1473 out | ~$0.0192
+12:25:13 │ INFO    │ Translating chunk 147/293...
+12:25:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:25:25 │ INFO    │   ✓ chunk 147/293: 3799 in / 1399 out | ~$0.0188
+12:25:25 │ INFO    │ Translating chunk 148/293...
+12:25:36 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:25:36 │ INFO    │   ✓ chunk 148/293: 3713 in / 1546 out | ~$0.0198
+12:25:36 │ INFO    │ Translating chunk 149/293...
+12:25:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:25:50 │ INFO    │   ✓ chunk 149/293: 3769 in / 1751 out | ~$0.0215
+12:25:50 │ INFO    │ Translating chunk 150/293...
+12:26:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:01 │ INFO    │   ✓ chunk 150/293: 3729 in / 1489 out | ~$0.0194
+12:26:01 │ INFO    │ Translating chunk 151/293...
+12:26:11 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:11 │ INFO    │   ✓ chunk 151/293: 3798 in / 1314 out | ~$0.0181
+12:26:11 │ INFO    │ Translating chunk 152/293...
+12:26:20 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:20 │ INFO    │   ✓ chunk 152/293: 3762 in / 1277 out | ~$0.0177
+12:26:20 │ INFO    │ Translating chunk 153/293...
+12:26:28 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:28 │ INFO    │   ✓ chunk 153/293: 3687 in / 1293 out | ~$0.0177
+12:26:28 │ INFO    │ Translating chunk 154/293...
+12:26:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:38 │ INFO    │   ✓ chunk 154/293: 3554 in / 1349 out | ~$0.0179
+12:26:38 │ INFO    │ Translating chunk 155/293...
+12:26:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:48 │ INFO    │   ✓ chunk 155/293: 3713 in / 1549 out | ~$0.0198
+12:26:48 │ INFO    │ Translating chunk 156/293...
+12:26:59 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:26:59 │ INFO    │   ✓ chunk 156/293: 3667 in / 1571 out | ~$0.0199
+12:26:59 │ INFO    │ Translating chunk 157/293...
+12:27:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:27:09 │ INFO    │   ✓ chunk 157/293: 3746 in / 1410 out | ~$0.0188
+12:27:09 │ INFO    │ Translating chunk 158/293...
+12:27:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:27:19 │ INFO    │   ✓ chunk 158/293: 3744 in / 1442 out | ~$0.0190
+12:27:19 │ INFO    │ Translating chunk 159/293...
+12:27:28 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:27:28 │ INFO    │   ✓ chunk 159/293: 3837 in / 1371 out | ~$0.0186
+12:27:28 │ INFO    │ Translating chunk 160/293...
+12:27:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:27:38 │ INFO    │   ✓ chunk 160/293: 3841 in / 1352 out | ~$0.0185
+12:27:38 │ INFO    │ Translating chunk 161/293...
+12:27:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:27:48 │ INFO    │   ✓ chunk 161/293: 3692 in / 1475 out | ~$0.0192
+12:27:48 │ INFO    │ Translating chunk 162/293...
+12:28:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:28:25 │ INFO    │   ✓ chunk 162/293: 3760 in / 7703 out | ~$0.0691
+12:28:25 │ INFO    │ Translating chunk 163/293...
+12:28:35 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:28:35 │ INFO    │   ✓ chunk 163/293: 3837 in / 1562 out | ~$0.0202
+12:28:35 │ INFO    │ Translating chunk 164/293...
+12:28:45 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:28:45 │ INFO    │   ✓ chunk 164/293: 3705 in / 1582 out | ~$0.0201
+12:28:45 │ INFO    │ Translating chunk 165/293...
+12:28:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:28:52 │ INFO    │   ✓ chunk 165/293: 3835 in / 1217 out | ~$0.0174
+12:28:52 │ INFO    │ Translating chunk 166/293...
+12:29:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:01 │ INFO    │   ✓ chunk 166/293: 3814 in / 1214 out | ~$0.0173
+12:29:01 │ INFO    │ Translating chunk 167/293...
+12:29:11 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:11 │ INFO    │   ✓ chunk 167/293: 3728 in / 1467 out | ~$0.0192
+12:29:11 │ INFO    │ Translating chunk 168/293...
+12:29:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:19 │ INFO    │   ✓ chunk 168/293: 3829 in / 1075 out | ~$0.0163
+12:29:19 │ INFO    │ Translating chunk 169/293...
+12:29:29 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:29 │ INFO    │   ✓ chunk 169/293: 3792 in / 1639 out | ~$0.0207
+12:29:29 │ INFO    │ Translating chunk 170/293...
+12:29:40 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:40 │ INFO    │   ✓ chunk 170/293: 3532 in / 1386 out | ~$0.0182
+12:29:40 │ INFO    │ Translating chunk 171/293...
+12:29:51 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:29:51 │ INFO    │   ✓ chunk 171/293: 3836 in / 1589 out | ~$0.0204
+12:29:51 │ INFO    │ Translating chunk 172/293...
+12:30:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:01 │ INFO    │   ✓ chunk 172/293: 3851 in / 1594 out | ~$0.0205
+12:30:01 │ INFO    │ Translating chunk 173/293...
+12:30:10 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:10 │ INFO    │   ✓ chunk 173/293: 3643 in / 1246 out | ~$0.0173
+12:30:10 │ INFO    │ Translating chunk 174/293...
+12:30:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:21 │ INFO    │   ✓ chunk 174/293: 3724 in / 1529 out | ~$0.0197
+12:30:21 │ INFO    │ Translating chunk 175/293...
+12:30:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:31 │ INFO    │   ✓ chunk 175/293: 3642 in / 1566 out | ~$0.0198
+12:30:31 │ INFO    │ Translating chunk 176/293...
+12:30:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:41 │ INFO    │   ✓ chunk 176/293: 3856 in / 1191 out | ~$0.0172
+12:30:41 │ INFO    │ Translating chunk 177/293...
+12:30:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:30:50 │ INFO    │   ✓ chunk 177/293: 3699 in / 1255 out | ~$0.0174
+12:30:50 │ INFO    │ Translating chunk 178/293...
+12:31:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:01 │ INFO    │   ✓ chunk 178/293: 3729 in / 1287 out | ~$0.0178
+12:31:01 │ INFO    │ Translating chunk 179/293...
+12:31:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:14 │ INFO    │   ✓ chunk 179/293: 3778 in / 1286 out | ~$0.0178
+12:31:14 │ INFO    │ Translating chunk 180/293...
+12:31:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:23 │ INFO    │   ✓ chunk 180/293: 3711 in / 1178 out | ~$0.0168
+12:31:23 │ INFO    │ Translating chunk 181/293...
+12:31:34 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:34 │ INFO    │   ✓ chunk 181/293: 3720 in / 1448 out | ~$0.0190
+12:31:34 │ INFO    │ Translating chunk 182/293...
+12:31:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:42 │ INFO    │   ✓ chunk 182/293: 3727 in / 977 out | ~$0.0153
+12:31:42 │ INFO    │ Translating chunk 183/293...
+12:31:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:31:52 │ INFO    │   ✓ chunk 183/293: 3797 in / 1364 out | ~$0.0185
+12:31:52 │ INFO    │ Translating chunk 184/293...
+12:32:02 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:02 │ INFO    │   ✓ chunk 184/293: 3916 in / 1178 out | ~$0.0173
+12:32:02 │ INFO    │ Translating chunk 185/293...
+12:32:10 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:10 │ INFO    │   ✓ chunk 185/293: 3966 in / 1119 out | ~$0.0169
+12:32:10 │ INFO    │ Translating chunk 186/293...
+12:32:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:19 │ INFO    │   ✓ chunk 186/293: 3887 in / 1145 out | ~$0.0169
+12:32:19 │ INFO    │ Translating chunk 187/293...
+12:32:28 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:28 │ INFO    │   ✓ chunk 187/293: 3858 in / 1292 out | ~$0.0181
+12:32:28 │ INFO    │ Translating chunk 188/293...
+12:32:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:38 │ INFO    │   ✓ chunk 188/293: 3827 in / 1180 out | ~$0.0171
+12:32:38 │ INFO    │ Translating chunk 189/293...
+12:32:47 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:47 │ INFO    │   ✓ chunk 189/293: 3836 in / 1105 out | ~$0.0165
+12:32:47 │ INFO    │ Translating chunk 190/293...
+12:32:59 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:32:59 │ INFO    │   ✓ chunk 190/293: 3808 in / 1253 out | ~$0.0176
+12:32:59 │ INFO    │ Translating chunk 191/293...
+12:33:08 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:33:08 │ INFO    │   ✓ chunk 191/293: 3799 in / 1054 out | ~$0.0160
+12:33:08 │ INFO    │ Translating chunk 192/293...
+12:33:20 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:33:20 │ INFO    │   ✓ chunk 192/293: 3801 in / 1278 out | ~$0.0178
+12:33:20 │ INFO    │ Translating chunk 193/293...
+12:33:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:33:33 │ INFO    │   ✓ chunk 193/293: 3602 in / 1645 out | ~$0.0204
+12:33:33 │ INFO    │ Translating chunk 194/293...
+12:33:43 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:33:43 │ INFO    │   ✓ chunk 194/293: 3685 in / 1376 out | ~$0.0184
+12:33:43 │ INFO    │ Translating chunk 195/293...
+12:33:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:33:52 │ INFO    │   ✓ chunk 195/293: 3713 in / 1283 out | ~$0.0177
+12:33:52 │ INFO    │ Translating chunk 196/293...
+12:34:05 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:05 │ INFO    │   ✓ chunk 196/293: 3753 in / 1468 out | ~$0.0192
+12:34:05 │ INFO    │ Translating chunk 197/293...
+12:34:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:14 │ INFO    │   ✓ chunk 197/293: 3672 in / 1278 out | ~$0.0176
+12:34:14 │ INFO    │ Translating chunk 198/293...
+12:34:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:23 │ INFO    │   ✓ chunk 198/293: 3907 in / 1276 out | ~$0.0180
+12:34:23 │ INFO    │ Translating chunk 199/293...
+12:34:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:33 │ INFO    │   ✓ chunk 199/293: 3879 in / 1163 out | ~$0.0171
+12:34:33 │ INFO    │ Translating chunk 200/293...
+12:34:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:42 │ INFO    │   ✓ chunk 200/293: 3937 in / 1133 out | ~$0.0169
+12:34:42 │ INFO    │ Translating chunk 201/293...
+12:34:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:34:52 │ INFO    │   ✓ chunk 201/293: 3739 in / 1400 out | ~$0.0187
+12:34:52 │ INFO    │ Translating chunk 202/293...
+12:35:00 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:35:00 │ INFO    │   ✓ chunk 202/293: 3842 in / 1104 out | ~$0.0165
+12:35:00 │ INFO    │ Translating chunk 203/293...
+12:35:10 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:35:10 │ INFO    │   ✓ chunk 203/293: 3747 in / 1105 out | ~$0.0163
+12:35:10 │ INFO    │ Translating chunk 204/293...
+12:35:17 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:35:17 │ INFO    │   ✓ chunk 204/293: 3715 in / 1015 out | ~$0.0156
+12:35:17 │ INFO    │ Translating chunk 205/293...
+12:35:44 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:35:44 │ INFO    │   ✓ chunk 205/293: 3765 in / 1512 out | ~$0.0196
+12:35:44 │ INFO    │ Translating chunk 206/293...
+12:35:53 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:35:53 │ INFO    │   ✓ chunk 206/293: 3799 in / 1201 out | ~$0.0172
+12:35:53 │ INFO    │ Translating chunk 207/293...
+12:36:03 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:03 │ INFO    │   ✓ chunk 207/293: 3924 in / 1444 out | ~$0.0194
+12:36:03 │ INFO    │ Translating chunk 208/293...
+12:36:12 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:12 │ INFO    │   ✓ chunk 208/293: 3794 in / 1323 out | ~$0.0182
+12:36:12 │ INFO    │ Translating chunk 209/293...
+12:36:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:21 │ INFO    │   ✓ chunk 209/293: 3714 in / 1231 out | ~$0.0173
+12:36:21 │ INFO    │ Translating chunk 210/293...
+12:36:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:31 │ INFO    │   ✓ chunk 210/293: 3890 in / 1332 out | ~$0.0184
+12:36:31 │ INFO    │ Translating chunk 211/293...
+12:36:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:38 │ INFO    │   ✓ chunk 211/293: 3782 in / 1133 out | ~$0.0166
+12:36:38 │ INFO    │ Translating chunk 212/293...
+12:36:45 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:45 │ INFO    │   ✓ chunk 212/293: 3678 in / 1074 out | ~$0.0159
+12:36:45 │ INFO    │ Translating chunk 213/293...
+12:36:54 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:36:54 │ INFO    │   ✓ chunk 213/293: 3779 in / 1136 out | ~$0.0166
+12:36:54 │ INFO    │ Translating chunk 214/293...
+12:37:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:01 │ INFO    │   ✓ chunk 214/293: 3679 in / 1037 out | ~$0.0157
+12:37:01 │ INFO    │ Translating chunk 215/293...
+12:37:10 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:10 │ INFO    │   ✓ chunk 215/293: 3843 in / 1191 out | ~$0.0172
+12:37:10 │ INFO    │ Translating chunk 216/293...
+12:37:20 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:20 │ INFO    │   ✓ chunk 216/293: 3806 in / 1575 out | ~$0.0202
+12:37:20 │ INFO    │ Translating chunk 217/293...
+12:37:30 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:30 │ INFO    │   ✓ chunk 217/293: 3761 in / 1478 out | ~$0.0193
+12:37:30 │ INFO    │ Translating chunk 218/293...
+12:37:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:38 │ INFO    │   ✓ chunk 218/293: 3757 in / 1025 out | ~$0.0157
+12:37:38 │ INFO    │ Translating chunk 219/293...
+12:37:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:37:50 │ INFO    │   ✓ chunk 219/293: 3809 in / 1089 out | ~$0.0163
+12:37:50 │ INFO    │ Translating chunk 220/293...
+12:38:02 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:02 │ INFO    │   ✓ chunk 220/293: 3667 in / 1459 out | ~$0.0190
+12:38:02 │ INFO    │ Translating chunk 221/293...
+12:38:12 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:12 │ INFO    │   ✓ chunk 221/293: 3724 in / 1489 out | ~$0.0194
+12:38:12 │ INFO    │ Translating chunk 222/293...
+12:38:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:21 │ INFO    │   ✓ chunk 222/293: 3857 in / 1434 out | ~$0.0192
+12:38:21 │ INFO    │ Translating chunk 223/293...
+12:38:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:31 │ INFO    │   ✓ chunk 223/293: 3660 in / 1375 out | ~$0.0183
+12:38:31 │ INFO    │ Translating chunk 224/293...
+12:38:40 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:40 │ INFO    │   ✓ chunk 224/293: 3663 in / 1371 out | ~$0.0183
+12:38:40 │ INFO    │ Translating chunk 225/293...
+12:38:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:50 │ INFO    │   ✓ chunk 225/293: 3605 in / 1437 out | ~$0.0187
+12:38:50 │ INFO    │ Translating chunk 226/293...
+12:38:59 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:38:59 │ INFO    │   ✓ chunk 226/293: 3926 in / 1470 out | ~$0.0196
+12:38:59 │ INFO    │ Translating chunk 227/293...
+12:39:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:09 │ INFO    │   ✓ chunk 227/293: 3794 in / 1433 out | ~$0.0191
+12:39:09 │ INFO    │ Translating chunk 228/293...
+12:39:17 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:17 │ INFO    │   ✓ chunk 228/293: 3730 in / 1298 out | ~$0.0178
+12:39:17 │ INFO    │ Translating chunk 229/293...
+12:39:24 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:24 │ INFO    │   ✓ chunk 229/293: 3801 in / 1149 out | ~$0.0168
+12:39:24 │ INFO    │ Translating chunk 230/293...
+12:39:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:33 │ INFO    │   ✓ chunk 230/293: 3814 in / 1226 out | ~$0.0174
+12:39:33 │ INFO    │ Translating chunk 231/293...
+12:39:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:41 │ INFO    │   ✓ chunk 231/293: 3790 in / 1065 out | ~$0.0161
+12:39:41 │ INFO    │ Translating chunk 232/293...
+12:39:49 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:49 │ INFO    │   ✓ chunk 232/293: 3845 in / 1235 out | ~$0.0176
+12:39:49 │ INFO    │ Translating chunk 233/293...
+12:39:59 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:39:59 │ INFO    │   ✓ chunk 233/293: 3605 in / 1528 out | ~$0.0194
+12:39:59 │ INFO    │ Translating chunk 234/293...
+12:40:07 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:07 │ INFO    │   ✓ chunk 234/293: 3787 in / 1099 out | ~$0.0164
+12:40:07 │ INFO    │ Translating chunk 235/293...
+12:40:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:14 │ INFO    │   ✓ chunk 235/293: 3555 in / 1014 out | ~$0.0152
+12:40:14 │ INFO    │ Translating chunk 236/293...
+12:40:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:23 │ INFO    │   ✓ chunk 236/293: 3488 in / 1458 out | ~$0.0186
+12:40:23 │ INFO    │ Translating chunk 237/293...
+12:40:32 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:32 │ INFO    │   ✓ chunk 237/293: 3833 in / 1401 out | ~$0.0189
+12:40:32 │ INFO    │ Translating chunk 238/293...
+12:40:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:41 │ INFO    │   ✓ chunk 238/293: 3635 in / 1324 out | ~$0.0179
+12:40:41 │ INFO    │ Translating chunk 239/293...
+12:40:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:40:52 │ INFO    │   ✓ chunk 239/293: 3837 in / 1892 out | ~$0.0228
+12:40:52 │ INFO    │ Translating chunk 240/293...
+12:41:00 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:00 │ INFO    │   ✓ chunk 240/293: 3772 in / 1283 out | ~$0.0178
+12:41:00 │ INFO    │ Translating chunk 241/293...
+12:41:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:09 │ INFO    │   ✓ chunk 241/293: 3852 in / 1294 out | ~$0.0181
+12:41:09 │ INFO    │ Translating chunk 242/293...
+12:41:19 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:19 │ INFO    │   ✓ chunk 242/293: 3863 in / 1491 out | ~$0.0197
+12:41:19 │ INFO    │ Translating chunk 243/293...
+12:41:29 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:29 │ INFO    │   ✓ chunk 243/293: 3777 in / 1492 out | ~$0.0195
+12:41:29 │ INFO    │ Translating chunk 244/293...
+12:41:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:41 │ INFO    │   ✓ chunk 244/293: 3768 in / 1466 out | ~$0.0193
+12:41:41 │ INFO    │ Translating chunk 245/293...
+12:41:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:48 │ INFO    │   ✓ chunk 245/293: 3706 in / 1143 out | ~$0.0166
+12:41:48 │ INFO    │ Translating chunk 246/293...
+12:41:57 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:41:57 │ INFO    │   ✓ chunk 246/293: 3672 in / 1218 out | ~$0.0171
+12:41:57 │ INFO    │ Translating chunk 247/293...
+12:42:07 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:07 │ INFO    │   ✓ chunk 247/293: 3851 in / 1601 out | ~$0.0205
+12:42:07 │ INFO    │ Translating chunk 248/293...
+12:42:17 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:17 │ INFO    │   ✓ chunk 248/293: 3764 in / 1363 out | ~$0.0184
+12:42:17 │ INFO    │ Translating chunk 249/293...
+12:42:26 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:26 │ INFO    │   ✓ chunk 249/293: 3760 in / 1195 out | ~$0.0171
+12:42:26 │ INFO    │ Translating chunk 250/293...
+12:42:37 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:37 │ INFO    │   ✓ chunk 250/293: 3724 in / 1569 out | ~$0.0200
+12:42:37 │ INFO    │ Translating chunk 251/293...
+12:42:44 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:44 │ INFO    │   ✓ chunk 251/293: 3784 in / 1120 out | ~$0.0165
+12:42:44 │ INFO    │ Translating chunk 252/293...
+12:42:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:42:52 │ INFO    │   ✓ chunk 252/293: 3660 in / 1255 out | ~$0.0174
+12:42:52 │ INFO    │ Translating chunk 253/293...
+12:43:04 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:04 │ INFO    │   ✓ chunk 253/293: 3835 in / 1536 out | ~$0.0200
+12:43:04 │ INFO    │ Translating chunk 254/293...
+12:43:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:14 │ INFO    │   ✓ chunk 254/293: 3809 in / 1537 out | ~$0.0199
+12:43:14 │ INFO    │ Translating chunk 255/293...
+12:43:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:23 │ INFO    │   ✓ chunk 255/293: 3723 in / 1410 out | ~$0.0187
+12:43:23 │ INFO    │ Translating chunk 256/293...
+12:43:30 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:30 │ INFO    │   ✓ chunk 256/293: 3701 in / 1133 out | ~$0.0165
+12:43:30 │ INFO    │ Translating chunk 257/293...
+12:43:39 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:39 │ INFO    │   ✓ chunk 257/293: 3820 in / 1382 out | ~$0.0187
+12:43:39 │ INFO    │ Translating chunk 258/293...
+12:43:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:48 │ INFO    │   ✓ chunk 258/293: 3682 in / 1407 out | ~$0.0186
+12:43:48 │ INFO    │ Translating chunk 259/293...
+12:43:58 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:43:58 │ INFO    │   ✓ chunk 259/293: 3824 in / 1600 out | ~$0.0204
+12:43:58 │ INFO    │ Translating chunk 260/293...
+12:44:06 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:44:06 │ INFO    │   ✓ chunk 260/293: 3822 in / 1199 out | ~$0.0172
+12:44:06 │ INFO    │ Translating chunk 261/293...
+12:44:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:44:13 │ INFO    │   ✓ chunk 261/293: 3823 in / 1172 out | ~$0.0170
+12:44:13 │ INFO    │ Translating chunk 262/293...
+12:44:22 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:44:22 │ INFO    │   ✓ chunk 262/293: 3724 in / 1336 out | ~$0.0181
+12:44:22 │ INFO    │ Translating chunk 263/293...
+12:44:45 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:44:45 │ INFO    │   ✓ chunk 263/293: 3742 in / 1287 out | ~$0.0178
+12:44:45 │ INFO    │ Translating chunk 264/293...
+12:44:55 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:44:55 │ INFO    │   ✓ chunk 264/293: 3753 in / 1570 out | ~$0.0201
+12:44:55 │ INFO    │ Translating chunk 265/293...
+12:45:04 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:04 │ INFO    │   ✓ chunk 265/293: 3592 in / 1370 out | ~$0.0181
+12:45:04 │ INFO    │ Translating chunk 266/293...
+12:45:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:13 │ INFO    │   ✓ chunk 266/293: 3862 in / 1287 out | ~$0.0180
+12:45:13 │ INFO    │ Translating chunk 267/293...
+12:45:23 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:23 │ INFO    │   ✓ chunk 267/293: 3804 in / 1432 out | ~$0.0191
+12:45:23 │ INFO    │ Translating chunk 268/293...
+12:45:34 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:34 │ INFO    │   ✓ chunk 268/293: 3804 in / 1532 out | ~$0.0199
+12:45:34 │ INFO    │ Translating chunk 269/293...
+12:45:41 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:41 │ INFO    │   ✓ chunk 269/293: 3752 in / 1136 out | ~$0.0166
+12:45:41 │ INFO    │ Translating chunk 270/293...
+12:45:50 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:50 │ INFO    │   ✓ chunk 270/293: 3698 in / 1360 out | ~$0.0183
+12:45:50 │ INFO    │ Translating chunk 271/293...
+12:45:58 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:45:58 │ INFO    │   ✓ chunk 271/293: 3799 in / 1286 out | ~$0.0179
+12:45:58 │ INFO    │ Translating chunk 272/293...
+12:46:06 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:06 │ INFO    │   ✓ chunk 272/293: 3777 in / 1262 out | ~$0.0176
+12:46:06 │ INFO    │ Translating chunk 273/293...
+12:46:14 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:14 │ INFO    │   ✓ chunk 273/293: 3714 in / 1162 out | ~$0.0167
+12:46:14 │ INFO    │ Translating chunk 274/293...
+12:46:22 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:22 │ INFO    │   ✓ chunk 274/293: 3807 in / 1148 out | ~$0.0168
+12:46:22 │ INFO    │ Translating chunk 275/293...
+12:46:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:31 │ INFO    │   ✓ chunk 275/293: 3814 in / 1251 out | ~$0.0176
+12:46:31 │ INFO    │ Translating chunk 276/293...
+12:46:39 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:39 │ INFO    │   ✓ chunk 276/293: 3676 in / 1220 out | ~$0.0171
+12:46:39 │ INFO    │ Translating chunk 277/293...
+12:46:48 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:48 │ INFO    │   ✓ chunk 277/293: 3695 in / 1225 out | ~$0.0172
+12:46:48 │ INFO    │ Translating chunk 278/293...
+12:46:56 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:46:56 │ INFO    │   ✓ chunk 278/293: 3741 in / 1215 out | ~$0.0172
+12:46:56 │ INFO    │ Translating chunk 279/293...
+12:47:03 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:03 │ INFO    │   ✓ chunk 279/293: 3762 in / 1126 out | ~$0.0165
+12:47:03 │ INFO    │ Translating chunk 280/293...
+12:47:13 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:13 │ INFO    │   ✓ chunk 280/293: 3790 in / 1223 out | ~$0.0174
+12:47:13 │ INFO    │ Translating chunk 281/293...
+12:47:21 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:21 │ INFO    │   ✓ chunk 281/293: 3760 in / 1223 out | ~$0.0173
+12:47:21 │ INFO    │ Translating chunk 282/293...
+12:47:31 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:31 │ INFO    │   ✓ chunk 282/293: 3663 in / 1563 out | ~$0.0198
+12:47:31 │ INFO    │ Translating chunk 283/293...
+12:47:38 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:38 │ INFO    │   ✓ chunk 283/293: 3814 in / 1117 out | ~$0.0166
+12:47:38 │ INFO    │ Translating chunk 284/293...
+12:47:46 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:46 │ INFO    │   ✓ chunk 284/293: 3760 in / 1060 out | ~$0.0160
+12:47:46 │ INFO    │ Translating chunk 285/293...
+12:47:53 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:47:53 │ INFO    │   ✓ chunk 285/293: 3780 in / 1006 out | ~$0.0156
+12:47:53 │ INFO    │ Translating chunk 286/293...
+12:48:01 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:01 │ INFO    │   ✓ chunk 286/293: 3842 in / 1208 out | ~$0.0173
+12:48:01 │ INFO    │ Translating chunk 287/293...
+12:48:09 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:09 │ INFO    │   ✓ chunk 287/293: 3859 in / 1178 out | ~$0.0171
+12:48:09 │ INFO    │ Translating chunk 288/293...
+12:48:17 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:17 │ INFO    │   ✓ chunk 288/293: 3726 in / 1061 out | ~$0.0159
+12:48:17 │ INFO    │ Translating chunk 289/293...
+12:48:25 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:25 │ INFO    │   ✓ chunk 289/293: 3759 in / 1167 out | ~$0.0169
+12:48:25 │ INFO    │ Translating chunk 290/293...
+12:48:33 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:33 │ INFO    │   ✓ chunk 290/293: 3695 in / 1188 out | ~$0.0169
+12:48:33 │ INFO    │ Translating chunk 291/293...
+12:48:42 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:42 │ INFO    │   ✓ chunk 291/293: 3780 in / 1270 out | ~$0.0177
+12:48:42 │ INFO    │ Translating chunk 292/293...
+12:48:52 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:52 │ INFO    │   ✓ chunk 292/293: 3665 in / 1269 out | ~$0.0175
+12:48:52 │ INFO    │ Translating chunk 293/293...
+12:48:57 │ INFO    │ HTTP Request: POST https://api.openai.com/v1/chat/completions "HTTP/1.1 200 OK"
+12:48:57 │ INFO    │   ✓ chunk 293/293: 1839 in / 694 out | ~$0.0092
+12:48:57 │ WARNING │ Some chunks failed. Cache kept at .Ambe_Ma_Devi_Bhagavata_cache — re-run to retry only the failed ones.
+12:48:57 │ INFO    │ 
+Done.
+  Output : Ambe_Ma_Devi_Bhagavata_english.txt
+  Chunks : 293
+  Tokens : 934,712 in / 343,153 out
+  Errors : 131
+  Cost   : ~$4.6146

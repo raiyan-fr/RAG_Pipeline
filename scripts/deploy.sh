@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# HareHare — RAG Engine GCloud Deploy
+#
+# Interactive deploy script. Each step only runs after the previous one succeeds.
+# Prompts you to enter the new tag, reminds you to open Docker, then builds,
+# pushes, and deploys via cloudrun.yaml + envsubst.
+#
+# Run from the rag-engine/ directory:
+#   ../scripts/rag-deploy.sh
+
+set -e  # abort immediately on any error
+
+# ─── Colour helpers ───────────────────────────────────────────────────────────
+bold='\033[1m'; reset='\033[0m'; yellow='\033[33m'; green='\033[32m'; red='\033[31m'
+
+# ─── Guard: must run from rag-engine/ ─────────────────────────────────────────
+[ -f app/main.py ] || {
+  echo -e "${red}❌ Run this from the rag-engine/ directory.${reset}"
+  echo "   cd rag-engine && bash scripts/deploy.sh"
+  exit 1
+}
+[ -f cloudrun.yaml ] || {
+  echo -e "${red}❌ cloudrun.yaml not found in rag-engine/ — aborting.${reset}"
+  exit 1
+}
+
+# ─── Constants ────────────────────────────────────────────────────────────────
+PROJECT_ID="harehare-d441a"
+REGION="asia-south1"
+REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/harehareaai"
+IMAGE_REPO="${REGISTRY}/rag-engine"
+RAG_SA="harehareaai-sa@${PROJECT_ID}.iam.gserviceaccount.com"
+
+echo ""
+echo -e "${bold}════════════════════════════════════════════════════${reset}"
+echo -e "${bold}   HareHare — RAG Engine Deploy to Cloud Run        ${reset}"
+echo -e "${bold}════════════════════════════════════════════════════${reset}"
+
+# ─── 0. GCloud auth ───────────────────────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 0 · GCloud auth ===${reset}"
+gcloud auth login
+echo "✅ auth login done"
+
+gcloud auth configure-docker "${REGION}-docker.pkg.dev"
+echo "✅ Docker registry configured"
+
+gcloud config set project "${PROJECT_ID}"
+echo "✅ Project set to ${PROJECT_ID}"
+
+# ─── 1. Show current tags & serving image ─────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 1 · Tags in Artifact Registry ===${reset}"
+gcloud artifacts docker images list \
+  "${IMAGE_REPO}" \
+  --include-tags \
+  --sort-by="~createTime" \
+  --format="table(digest.slice(7:19),tags,createTime)"
+
+echo ""
+echo -e "${bold}--- Currently serving on Cloud Run ---${reset}"
+SERVING_IMAGE=$(gcloud run services describe rag-engine \
+  --region="${REGION}" \
+  --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || echo "N/A")
+echo -e "  Serving: ${yellow}${SERVING_IMAGE}${reset}"
+
+# ─── 2. Prompt for new tag ────────────────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 2 · New tag ===${reset}"
+read -rp "Enter new tag (format x.x.x): " TAG
+
+if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo -e "${red}❌ Invalid tag '${TAG}'. Format must be x.x.x (e.g. 1.0.6)${reset}"
+  exit 1
+fi
+
+IMAGE_TAG="${IMAGE_REPO}:${TAG}"
+IMAGE_LATEST="${IMAGE_REPO}:latest"
+export IMAGE_URI="${IMAGE_TAG}"
+echo "✅ Will build and push → ${IMAGE_TAG}"
+
+# ─── 3. Docker Desktop reminder ───────────────────────────────────────────────
+echo ""
+echo -e "${yellow}╔══════════════════════════════════════════════════════════╗"
+echo -e "║  🐳  OPEN DOCKER DESKTOP BEFORE CONTINUING!               ║"
+echo -e "║  Make sure Docker Desktop is running and fully started.   ║"
+echo -e "║  Then come back here and press Enter.                     ║"
+echo -e "╚══════════════════════════════════════════════════════════╝${reset}"
+read -rp "Press Enter once Docker Desktop is running ▸ "
+
+# ─── 4. Build (no cache, linux/amd64) ────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 4 · docker build ===${reset}"
+echo "  Building ${IMAGE_TAG} + :latest (linux/amd64, --no-cache) …"
+docker build --no-cache --platform linux/amd64 \
+  -t "${IMAGE_TAG}" \
+  -t "${IMAGE_LATEST}" \
+  .
+echo -e "✅ Build done"
+
+# ─── 5. Push both tags ────────────────────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 5 · docker push ===${reset}"
+docker push "${IMAGE_TAG}"
+docker push "${IMAGE_LATEST}"
+echo -e "✅ Pushed ${IMAGE_TAG} and :latest"
+
+# ─── 6. Set envsubst vars + deploy ───────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 6 · Deploying rag-engine:${TAG} via cloudrun.yaml ===${reset}"
+
+export SERVICE_ACCOUNT="${RAG_SA}"
+export GCP_PROJECT_ID="${PROJECT_ID}"
+export GCP_REGION="${REGION}"
+export FIRESTORE_AI_DATABASE="harehare-ai"
+export VERTEX_EMBEDDING_MODEL="text-multilingual-embedding-002"
+export VERTEX_LLM_MODEL="gemini-2.5-flash"
+export APP_VERSION="${TAG}"
+# IMAGE_URI already exported above
+
+RESOLVED="cloudrun-resolved.yaml"
+envsubst < cloudrun.yaml > "${RESOLVED}"
+gcloud run services replace "${RESOLVED}" --region "${REGION}"
+rm -f "${RESOLVED}"
+echo "✅ cloudrun-resolved.yaml applied and cleaned up"
+
+# ─── 7. Verify ────────────────────────────────────────────────────────────────
+echo ""
+echo -e "${bold}=== Step 7 · Verify ===${reset}"
+CLOUDRUN_URL="$(gcloud run services describe rag-engine \
+  --region "${REGION}" \
+  --format='value(status.url)')"
+echo "  Hitting ${CLOUDRUN_URL}/health …"
+curl -sf "${CLOUDRUN_URL}/health" && echo "" || { echo -e "${red}❌ Health check failed${reset}"; exit 1; }
+
+echo ""
+echo -e "${green}✅ rag-engine:${TAG} is live.${reset}"
+echo "   URL: ${CLOUDRUN_URL}"
+echo ""
+echo "   ℹ️  If the server's RAG_API_URL in server/env-vars.yaml needs updating:"
+echo "   RAG_WS_URL = ${CLOUDRUN_URL/https:/wss:}/ws/chat"
