@@ -34,6 +34,7 @@ from app.dependencies import init_language_config, init_vertex_ai
 from app.middleware.auth import APIKeyMiddleware
 from app.routers import chat, health, ingestion, languages      # ← NEW ROUTER
 from app.routers import admin_api_v2
+from app.routers import feedback  # user feedback collection + dev triage
 from app.utils.logging import get_logger, setup_logging
 
 if not firebase_admin._apps:
@@ -123,6 +124,7 @@ app.include_router(chat.router)
 app.include_router(ingestion.router)
 app.include_router(languages.router)                             # NEW
 app.include_router(admin_api_v2.router)                          # For rag admin portal
+app.include_router(feedback.router)                              # User feedback + dev triage
 
 # ── Static UI ─────────────────────────────────────────────────────────────────
 # app.mount("/static", StaticFiles(directory="static"), name="static")
