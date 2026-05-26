@@ -1,5 +1,5 @@
 {
-  "god": "kaali",
+  "god": "kali",
   "book": "devi_mahatmya",
   "source_file": "devi_mahatmya (1 files)",
   "source_language": "en",
@@ -11,21 +11,21 @@
   ],
   "files": {
     "english": {
-      "filename": "kaali_devi_mahatmya_english.txt",
+      "filename": "kali_devi_mahatmya_english.txt",
       "char_count": 89814,
       "word_count": 15946,
       "verse_count": 686,
       "checksum": "22f132357ff1dda90e9a74f78c3df7e8"
     },
     "hindi": {
-      "filename": "kaali_devi_mahatmya_hindi.txt",
+      "filename": "kali_devi_mahatmya_hindi.txt",
       "char_count": 68050,
       "word_count": 13554,
       "verse_count": 663,
       "checksum": "4493dcd04c0728cc4131b540bab9362d"
     },
     "sanskrit": {
-      "filename": "kaali_devi_mahatmya_sanskrit.txt",
+      "filename": "kali_devi_mahatmya_sanskrit.txt",
       "char_count": 59168,
       "word_count": 7496,
       "verse_count": 766,
@@ -37,7 +37,7 @@
   "pipeline_version": "2.0",
   "model": "gpt-4.1",
   "structure": {
-    "flat": "kaali_devi_mahatmya_english.txt",
-    "chapter_wise": "kaali/devi_mahatmya/chapter_XX/"
+    "flat": "kali_devi_mahatmya_english.txt",
+    "chapter_wise": "kali/devi_mahatmya/chapter_XX/"
   }
 }

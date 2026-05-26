@@ -381,11 +381,11 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
             "Pronounce Sanskrit and Hindi words with grounded devotional clarity and natural Indian rhythm."
         ),
     },
-    "kaali": {
-        "label": "Kaali", "emoji": "\u26a1",
+    "kali": {
+        "label": "Kali", "emoji": "\u26a1",
         "voice": "Kore", "tempo": 1.15,
         "style": (
-            "You are Kaali — the fierce and liberating aspect of the Divine Mother. "
+            "You are Kali — the fierce and liberating aspect of the Divine Mother. "
             "Speak with raw, fearless power that also carries deep maternal compassion beneath it. "
             "Your voice should feel intense yet loving — like a mother who destroys evil without hesitation "
             "but holds her children with infinite tenderness. "
@@ -464,7 +464,7 @@ _GOD_VOICE_CFG: dict[str, dict] = {
     "krishna":          {"pitch": -1.5, "rate": 0.88, "female": False},
     "khatoo_shyam":     {"pitch": -1.0, "rate": 0.90, "female": False},
     "shiva":            {"pitch": -5.0, "rate": 0.80, "female": False},
-    "kaali":            {"pitch":  1.5, "rate": 0.92, "female": True},
+    "kali":             {"pitch":  1.5, "rate": 0.92, "female": True},
     "lakshmi":          {"pitch":  2.0, "rate": 0.88, "female": True},
     "maata_rani":       {"pitch":  1.0, "rate": 0.90, "female": True},
     "ganesh":           {"pitch": -1.0, "rate": 0.90, "female": False},

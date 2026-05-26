@@ -375,7 +375,7 @@ class TestTTSVoiceSelection:
         ("krishna",          "Alnilam"),
         ("khatoo_shyam",     "Algieba"),
         ("shiva",            "Charon"),
-        ("kaali",            "Kore"),
+        ("kali",             "Kore"),
         ("lakshmi",          "Aoede"),
         ("maata_rani",       "Pulcherrima"),
         ("ganesh",           "Gacrux"),
