@@ -122,6 +122,20 @@ async def ingest_file(
     )
 
 
+@router.get("/deity-mappings/{deity_id}")
+async def get_deity_mapping(deity_id: str) -> dict:
+    """Return the allowed_books list for a deity from the deity_mappings collection."""
+    db = get_firestore_client()
+    doc = await db.collection("deity_mappings").document(deity_id).get()
+    if not doc.exists:
+        return {"deity_id": deity_id, "allowed_books": []}
+    data = doc.to_dict() or {}
+    return {
+        "deity_id": deity_id,
+        "allowed_books": data.get("allowed_books", []),
+    }
+
+
 @router.get("/documents", response_model=list[DocumentListItem])
 async def list_documents(
     status: str | None = None, limit: int = 50
