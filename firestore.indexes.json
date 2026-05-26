@@ -9,13 +9,6 @@
       ]
     },
     {
-      "collectionGroup": "chunks_archive",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "archived_at", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "prompts",
       "queryScope": "COLLECTION",
       "fields": [
@@ -44,6 +37,31 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "phone",      "order": "ASCENDING"  },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "noted",      "order": "ASCENDING"  },
+        { "fieldPath": "fixed",      "order": "ASCENDING"  },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "fixed",      "order": "ASCENDING"  },
         { "fieldPath": "created_at", "order": "DESCENDING" }
       ]
     }

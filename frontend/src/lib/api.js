@@ -262,6 +262,24 @@ export const api = {
   },
   deleteDeityMedia: (deity, type) => request(`/admin/api/deity-media/${deity}/${type}`, { method: "DELETE" }),
 
+  // Feedback — user-submitted feedback from the mobile app, written by the
+  // server's /feedback proxy. The admin panel reads + triages it.
+  //   listFeedback({ phone, status, limit, cursor })
+  //     status: "all" | "new" | "noted" | "fixed"
+  //   patchFeedback(id, { noted?, fixed? })
+  listFeedback: ({ phone = "", status = "all", limit = 50, cursor = "" } = {}) => {
+    const params = new URLSearchParams();
+    if (phone)  params.set("phone",  phone);
+    if (status) params.set("status", status);
+    if (limit)  params.set("limit",  String(limit));
+    if (cursor) params.set("cursor", cursor);
+    const qs = params.toString();
+    return request(`/admin/api/feedback${qs ? `?${qs}` : ""}`);
+  },
+  patchFeedback: (id, patch) => request(`/admin/api/feedback/${id}`, {
+    method: "PATCH", body: JSON.stringify(patch),
+  }),
+
   // Prompt test — async generator that yields SSE events from real Gemini
   // Usage: for await (const evt of api.testPrompt(query, lang, overrides)) { ... }
   // overrides: { system_prompt_override, augmented_query_template_override, greeting_template_override }
