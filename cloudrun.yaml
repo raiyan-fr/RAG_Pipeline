@@ -35,11 +35,16 @@ spec:
               value: "${VERTEX_LLM_MODEL}"
             - name: ALLOWED_ORIGINS
               value: "https://harehare.in,https://www.harehare.in,https://localhost,http://localhost,capacitor://localhost"
-            # Keys are validated against the Firestore `api_keys` collection (hashed
-            # lookup), NOT an env var. The server's RAG_API_KEY is registered & active
-            # there, so enforcement is safe. Manage keys via the rag admin panel.
+            # Enforcement is DELIBERATELY OFF in prod (2026-05-28 decision):
+            #   When enforce=1, APIKeyMiddleware blocks every non-exempt HTTP path,
+            #   including `/` (admin panel landing) and `/favicon.svg`, because the
+            #   _EXEMPT_PREFIXES list in app/middleware/auth.py does not cover those.
+            #   That makes the admin login UI unreachable in a browser.
+            #   To re-enable enforcement, FIRST add those paths to _EXEMPT_PREFIXES,
+            #   THEN flip this to "1". scripts/deploy.sh has an interactive prompt
+            #   (Step 5.5) to flip per-deploy without editing this file.
             - name: ENFORCE_API_KEYS
-              value: "1"
+              value: "0"
             - name: LOG_LEVEL
               value: "INFO"
             - name: MAX_RETRIEVAL_DOCS

@@ -105,6 +105,45 @@ docker push "${IMAGE_TAG}"
 docker push "${IMAGE_LATEST}"
 echo -e "✅ Pushed ${IMAGE_TAG} and :latest"
 
+# ─── 5.5. ENFORCE_API_KEYS review — last gate before deploy ──────────────────
+echo ""
+echo -e "${bold}=== Step 5.5 · Review ENFORCE_API_KEYS in cloudrun.yaml ===${reset}"
+CURRENT_VAL=$(awk '
+  /name: ENFORCE_API_KEYS/ { found=1; next }
+  found && /value:/ { match($0, /"[^"]*"/); print substr($0, RSTART+1, RLENGTH-2); exit }
+' cloudrun.yaml)
+if [ -z "$CURRENT_VAL" ]; then
+  CURRENT_VAL="(not found in cloudrun.yaml)"
+fi
+echo ""
+echo -e "  Current ENFORCE_API_KEYS → ${yellow}\"${CURRENT_VAL}\"${reset}"
+echo ""
+echo "  • \"1\" = enforce — every non-exempt HTTP path requires X-API-Key, and"
+echo "          WS chat auth checks the api_keys collection in Firestore."
+echo "  • \"0\" = off — middleware is a no-op (admin panel root URL loads"
+echo "          without a key, WS chat lets any caller through)."
+echo ""
+read -rp "Enter new value (0 or 1), or press Enter to keep as-is: " NEW_VAL
+
+if [ -n "$NEW_VAL" ]; then
+  if [[ "$NEW_VAL" != "0" && "$NEW_VAL" != "1" ]]; then
+    echo -e "${red}❌ Value must be 0 or 1. Aborting.${reset}"
+    exit 1
+  fi
+  TMP=$(mktemp)
+  awk -v nv="$NEW_VAL" '
+    /name: ENFORCE_API_KEYS/ { found=1; print; next }
+    found && /value:/ { sub(/"[^"]*"/, "\"" nv "\""); found=0 }
+    { print }
+  ' cloudrun.yaml > "$TMP"
+  mv "$TMP" cloudrun.yaml
+  echo -e "  ✅ ENFORCE_API_KEYS updated to ${yellow}\"${NEW_VAL}\"${reset} in cloudrun.yaml"
+  echo -e "  ${yellow}⚠️  Note: this edits cloudrun.yaml in-place — the change persists.${reset}"
+  echo -e "  ${yellow}    Commit + push if you want CD to inherit the same default.${reset}"
+else
+  echo "  ✅ Keeping current value — no changes made."
+fi
+
 # ─── 6. Set envsubst vars + deploy ───────────────────────────────────────────
 echo ""
 echo -e "${bold}=== Step 6 · Deploying rag-engine:${TAG} via cloudrun.yaml ===${reset}"
