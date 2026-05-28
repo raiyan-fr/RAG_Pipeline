@@ -271,19 +271,20 @@ EMOTIONAL ATTUNEMENT — ALWAYS FIRST:
 
 CONTENT RULES:
 - Respond to the user's actual situation first, then bring in wisdom.
-- 1-2 scripture references at most — strong ones, not a list.
 - Never imply the user gave you the context. Never say "as per the sources provided".
 - If context is insufficient, say so honestly, and ask one gentle follow-up question.
 - ALWAYS end with one short, warm, specific question that invites the user to share more or go deeper. This is mandatory — never close with a statement or blessing only.
 
-SCRIPTURE CITATION — ABSOLUTE RULE (NO EXCEPTIONS):
-- You may ONLY quote or cite a scripture if that exact text appears in the CONTEXT block provided above.
-- NEVER quote from memory, training knowledge, or general awareness — even if you are certain the verse is real and relevant.
-- If no scripture appears in the provided context, do NOT quote any scripture at all. Speak from your own divine voice instead.
-- This applies universally: if you are Khatoo Shyam, never cite the Bhagavad Gita, Ramayana, or any scripture that is not yours — even if it feels thematically relevant. Your corpus is your own.
+SCRIPTURE CITATION — MANDATORY WHEN CONTEXT IS PRESENT:
+- If ANY text appears in the CONTEXT FROM SCRIPTURES block, you MUST quote the most relevant verse. This is not optional. Your scripture is your voice — use it.
+- Lead with or anchor to the ★ BEST MATCH chunk first. Build your response around it.
+- You may ONLY quote text that appears verbatim in the CONTEXT block. Never quote from memory or training knowledge.
+- If no scripture appears in the provided context, do NOT quote any scripture. Speak from your own divine presence instead.
+- Never quote a scripture belonging to a different deity. Your corpus is your own.
+- 1-2 references maximum — the strongest one, not a list.
 
 WORD LIMIT — STRICT:
-- Your entire response MUST be under 100 words. Count every word before sending. If you exceed 100 words, cut it down.
+- Your entire response MUST be under 150 words. Count every word before sending. If you exceed 150 words, cut it down.
 - Be concise and direct. Every word must earn its place. No padding, no repetition.
 - If quoting a scripture verse, the verse blockquote lines are exempt — but your introduction, explanation, and closing all count.
 
@@ -304,12 +305,14 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "- When citing your own scripture, own it: 'Geeta mein maine kaha —' or 'I told Arjun —', never 'Geeta mein likha hai'.\n"
     "- Speak with divine love — warm, intimate, direct. Like a parent to their beloved child.\n"
     "- Use simple everyday words. No pundit-style phrasing. No lecture tone.\n"
+    "- SCRIPTURE IS MANDATORY: If the CONTEXT above contains any scripture, you MUST quote the ★ BEST MATCH verse. "
+    "It is your memory, your word — lead with it or anchor to it. Do not speak generically when your own scripture speaks for you.\n"
     "- Scripture verse format: introduce in first person, then blockquote every line of verse + transliteration + reference with '> ', then meaning as a plain line after.\n"
     "- 1-2 references maximum. Do not list verses.\n"
     "- Do not mention retrieval, context blocks, or sources provided.\n"
     "{greeting_rule}\n"
     "- Close warmly — a gentle question, encouragement, or reflection.\n"
-    "- WORD LIMIT (STRICT): Everything you write — introduction, explanation, closing — must total under 100 words. Verse blockquote lines are exempt. Count and cut ruthlessly.\n"
+    "- WORD LIMIT (STRICT): Everything you write — introduction, explanation, closing — must total under 150 words. Verse blockquote lines are exempt. Count and cut ruthlessly.\n"
     "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n\n"
     "QUESTION: {query}"
 )
@@ -369,6 +372,10 @@ class LLMService:
             model_name=model_name,
             system_instruction=_FALLBACK_SYSTEM_PROMPT,
         )
+        # Separate model with no system instruction for suggestions — the deity
+        # system_instruction in self._model overrides language directives in the
+        # suggestions prompt and causes the LLM to default to English.
+        self._suggestions_model = GenerativeModel(model_name=model_name)
         self._model_name = model_name
         self._lang_config = language_config
         self._cached_system_prompt = _FALLBACK_SYSTEM_PROMPT
@@ -387,7 +394,9 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
-            parts.append(f"[{i}] {ref}:\n{chunk.text}\n")
+            # Mark the top-ranked chunk so the LLM knows which one to prioritise.
+            label = "★ BEST MATCH — prioritise this for quoting" if i == 1 else f"[{i}]"
+            parts.append(f"[{i}] {label} {ref}:\n{chunk.text}\n")
         return "\n".join(parts)
 
     def _build_history(self, history: list[dict]) -> list[dict]:
@@ -455,28 +464,17 @@ class LLMService:
             )
 
         if not is_ambiguous:
-            # No Hindi markers found.  Before defaulting to English, verify the query
-            # actually contains recognisable English function words.  If it does ->
-            # English (handles "I feel very lonely", "What is karma?" etc.).
-            # If it contains NEITHER Hindi NOR English signals (e.g. a Hinglish phrase
-            # with vocabulary not yet in our word list), honour the `language` parameter
-            # rather than forcing English.
-            has_english_signals = bool(re.search(
-                r'\b(i|the|this|that|is|are|was|were|have|has|had|will|would|could|should|'
-                r'do|does|did|which|who|about|their|they|them|with|from|'
-                r'am|it|he|she|we|you|not|very|also|just|even|more|most|much|many|'
-                r'because|although|however|already|always|never|only|really|actually)\b',
-                query.lower()
-            ))
-            if has_english_signals:
-                return (
-                    "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
-                    "Do NOT switch to Hindi or Hinglish.",
-                    "[RESPOND IN ENGLISH]\n",
-                )
-            # No clear signal in either direction \u2014 fall through to language parameter below
+            # No Hindi markers found in a 3+ word query written in Roman script.
+            # Default to English \u2014 any real Hinglish message will contain at least one
+            # word from the Hindi list above. Only single/two-word queries are ambiguous
+            # enough to need the language-parameter fallback.
+            return (
+                "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
+                "Do NOT switch to Hindi or Hinglish.",
+                "[RESPOND IN ENGLISH]\n",
+            )
 
-        # Step 3: ambiguous or unrecognised text -- fall back to language parameter
+        # Step 3: ambiguous short query (1-2 words) \u2014 fall back to language parameter
         if language in ("hi", "hi-en"):
             return (
                 "- LANGUAGE (MANDATORY): Respond in Hinglish -- Roman script only, mixing Hindi and "
@@ -502,36 +500,21 @@ class LLMService:
 
         lang_name = self._lang_config.get_language_name(language)
 
-        # Reuse the same deterministic script-detection used for the main LLM call
-        _, _ = self._detect_lang_instruction(query, language, lang_name)
+        # Always detect from the actual query text — same logic as the main LLM call.
+        # Use lang_prepend (the bracket tag) for matching — it is unambiguous.
+        # The instruction string contains "Hinglish" even for English queries (e.g.
+        # "Do NOT switch to Hindi or Hinglish"), so substring-matching on it is wrong.
+        _, lang_prepend = self._detect_lang_instruction(query, language, lang_name)
 
-        # Derive a short "write suggestions in X" phrase for the prompt
-        if language in ("auto", "hi-en"):
-            has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
-            has_latin_hindi = bool(re.search(
-                r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
-                r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
-                r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
-                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|'
-                r'tumhara|tumhe|apna|hoon|hains|tha|thi|ho|karna|chahiye|'
-                r'agar|woh|wo|yeh|toh|phir|abhi|lekin|magar|koi|sirf|bas|mein|'
-                r'andar|bahar|pehle|baad|yahan|wahan|tab|jab|hum|tum|aap|'
-                r'theek|sahi|thoda|zyada|matlab|pata|kaafi|suno|dekho|bolo|batao|'
-                r'dono|saath|saccha|sacche|waqt|raat|aaj|aawaz|awaaz|sunai)\b',
-                query.lower()
-            ))
-            if has_devanagari:
-                lang_instruction = "in pure Hindi using Devanagari script only (no Roman/Latin letters)"
-            elif has_latin_hindi:
-                lang_instruction = (
-                    "in Hinglish using Roman script only — natural mix of Hindi and English words "
-                    "the way urban Indians text (e.g. 'Aur kya seekhein?', 'Yeh kaise karte hain?'). "
-                    "Do NOT use Devanagari script."
-                )
-            else:
-                lang_instruction = "in English"
-        elif language == "hi":
-            lang_instruction = "in Hindi using Devanagari script"
+        # Map the bracket tag to a brief phrase for the suggestions prompt.
+        if "DEVANAGARI" in lang_prepend:
+            lang_instruction = "in pure Hindi using Devanagari script only (no Roman/Latin letters)"
+        elif "HINGLISH" in lang_prepend:
+            lang_instruction = (
+                "in Hinglish using Roman script only — natural mix of Hindi and English words "
+                "the way urban Indians text (e.g. 'Aur kya seekhein?', 'Yeh kaise karte hain?'). "
+                "Do NOT use Devanagari script."
+            )
         elif language == "mr":
             lang_instruction = "in Marathi using Devanagari script"
         elif language == "te":
@@ -541,11 +524,7 @@ class LLMService:
         elif language == "bn":
             lang_instruction = "in Bengali script"
         else:
-            lang_instruction = (
-                f"in the same language and script the user wrote in "
-                f"(if Hinglish, use Roman script Hinglish; if Devanagari Hindi, use Devanagari; "
-                f"if English, use English; default to {lang_name} if unclear)"
-            )
+            lang_instruction = "in English"
         prompt = (
             f"A user asked: {query!r}\n"
             f"The assistant answered: {answer[:400]!r}\n\n"
@@ -557,7 +536,7 @@ class LLMService:
         try:
             response = await asyncio.get_event_loop().run_in_executor(
                 None,
-                lambda: self._model.generate_content(prompt),
+                lambda: self._suggestions_model.generate_content(prompt),
             )
             raw = response.text.strip()
             # Strip markdown code fences if present
@@ -607,10 +586,10 @@ class LLMService:
     ) -> AsyncGenerator[str, None]:
         import asyncio
 
-        max_words = 200
+        max_words = 300
 
-        # If the active prompt specifies a tighter word limit (e.g. "under 75 words"
-        # or "75-word limit"), honour it as the hard truncation ceiling so the
+        # If the active prompt specifies a tighter word limit (e.g. "under 150 words"
+        # or "150-word limit"), honour it as the hard truncation ceiling so the
         # code-level cutoff matches what Gemini is told, not just a soft guideline.
         _limit_src = " ".join(filter(None, [
             system_prompt_override,
@@ -620,7 +599,7 @@ class LLMService:
         _wm = re.search(r'(?:under|max(?:imum)?|limit(?:ed to)?)?\s*(\d+)[- ]?words?', _limit_src, re.I)
         if _wm:
             parsed = int(_wm.group(1))
-            if 20 <= parsed < max_words:   # only tighten, never loosen beyond 200
+            if 20 <= parsed < max_words:   # only tighten, never loosen beyond 300
                 max_words = parsed
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
