@@ -45,11 +45,13 @@ from app.middleware.auth import validate_ws_api_key
 from app.models.schemas import (
     SourceReference,
     WSDoneMessage,
+    WSCorrectionMessage,
     WSErrorMessage,
     WSSourcesMessage,
     WSSuggestionsMessage,
     WSTokenMessage,
 )
+from app.services.llm import _sanitize_response_citations
 from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
@@ -208,6 +210,33 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 await websocket.send_text(WSDoneMessage().model_dump_json())
 
                 answer = "".join(full_response)
+
+                # ── Post-stream citation sanitizer ─────────────────────────
+                # Build the set of scripture titles that were actually retrieved
+                # for this query.  Any blockquote citation in the response that
+                # does NOT match one of these titles is a hallucinated cross-
+                # deity citation and is silently removed.  Works for every deity
+                # automatically — no per-deity configuration required.
+                allowed_titles: set[str] = {
+                    c.metadata.get("title", "").strip().lower()
+                    for c in chunks
+                    if c.metadata.get("title", "").strip()
+                }
+                sanitized = _sanitize_response_citations(answer, allowed_titles)
+                if sanitized != answer:
+                    logger.warning(
+                        "citation_sanitizer_applied",
+                        session_id=session_id,
+                        deity=god,
+                        original_len=len(answer),
+                        sanitized_len=len(sanitized),
+                    )
+                    # Notify the client so the displayed text can be updated
+                    await websocket.send_text(
+                        WSCorrectionMessage(text=sanitized).model_dump_json()
+                    )
+                    answer = sanitized
+                # ── End sanitizer ──────────────────────────────────────────
 
                 # Suggested follow-up queries
                 try:

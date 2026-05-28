@@ -1190,6 +1190,28 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
             answer = "".join(full_response)
 
+            # ── Post-stream citation sanitizer ─────────────────────────────
+            # Any blockquote citing a scripture not in the retrieved context is
+            # hallucinated — strip it so cross-deity citations never persist.
+            # Works for all deities without any per-deity configuration.
+            from app.services.llm import _sanitize_response_citations  # noqa: PLC0415
+            _allowed_titles: set[str] = {
+                c.metadata.get("title", "").strip().lower()
+                for c in chunks
+                if c.metadata.get("title", "").strip()
+            }
+            _sanitized = _sanitize_response_citations(answer, _allowed_titles)
+            if _sanitized != answer:
+                logger.warning(
+                    "citation_sanitizer_applied_admin",
+                    deity=req.god,
+                    original_len=len(answer),
+                    sanitized_len=len(_sanitized),
+                )
+                yield f"data: {_json.dumps({'type': 'correction', 'text': _sanitized})}\n\n"
+                answer = _sanitized
+            # ── End sanitizer ──────────────────────────────────────────────
+
             # Save history FIRST — before suggestions — so that if the user
             # sends a follow-up immediately after receiving 'done', the next
             # request already finds the saved context in Firestore.

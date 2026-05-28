@@ -33,7 +33,6 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const [voiceError, setVoiceError] = useState(null);
   const [voiceChatOpen, setVoiceChatOpen] = useState(false);
   const ref = useRef(null);
-  const abortRef = useRef(null);
   const recognitionRef = useRef(null);
   // Stable session ID — persists across messages so history is retained.
   // Reset to a fresh UUID whenever the user clears the chat.
@@ -170,6 +169,12 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           ));
         } else if (evt.type === "suggestions") {
           setSuggestions(evt.suggestions || []);
+        } else if (evt.type === "correction") {
+          // Citation sanitizer removed a forbidden scripture quote after streaming.
+          // Replace the entire AI message text with the corrected version.
+          setMsgs(p => p.map((m, i) =>
+            i === aiIdx ? { ...m, text: evt.text, streaming: false } : m
+          ));
         } else if (evt.type === "error") {
           setMsgs(p => p.map((m, i) =>
             i === aiIdx ? { ...m, text: `Error: ${evt.message}`, error: true, streaming: false } : m
@@ -228,7 +233,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           <button onClick={clearChat} title="Clear chat" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.7rem" }}>✕</button>
         </div>
       </div>
-      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10, position: "relative", zIndex: 1 }}>
         {msgs.length === 0 && (
           <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 4, color: t.textFaint }}>
             <I.Shield style={{ color: t.textFaint }} size={24}/>
@@ -239,12 +244,18 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "85%" }}>
+          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", gap: 2 }}>
             <div style={{
-              padding: "8px 12px", borderRadius: 9, fontSize: "0.8rem", lineHeight: 1.55,
+              padding: "10px 14px",
+              borderRadius: m.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px",
+              fontSize: "0.8rem",
+              lineHeight: 1.6,
               background: m.role === "user" ? t.userBubble : m.error ? "#3d1515" : t.aiBubble,
-              color: m.error ? "#ff8080" : t.text,
-              border: m.role === "ai" ? `1px solid ${m.error ? "#7d2020" : t.border}` : "none",
+              color: m.role === "user" ? (t.userBubbleText || "#fff") : m.error ? "#ff8080" : t.text,
+              border: m.role === "ai" ? `1px solid ${m.error ? "#7d2020" : (t.aiBubbleBorder || t.border)}` : "none",
+              boxShadow: m.role === "user"
+                ? "0 2px 8px rgba(74,62,184,0.35)"
+                : "0 1px 4px rgba(0,0,0,0.3)",
             }}>
               {m.role === "ai" && !m.error
                 ? <MdText text={m.text} streaming={m.streaming} color={t.text}/>
@@ -254,29 +265,34 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           </div>
         ))}
         {loading && msgs[msgs.length - 1]?.streaming === false && (
-          <div style={{ alignSelf: "flex-start", padding: "8px 12px", background: t.aiBubble, borderRadius: 9, border: `1px solid ${t.border}`, display: "flex", gap: 4 }}>
-            {[0, 1, 2].map(i => <div key={i} style={{ width: 5, height: 5, borderRadius: "50%", background: t.accent2, animation: `pulse 1.2s infinite ${i * 0.2}s` }}/>)}
+          <div style={{ alignSelf: "flex-start", padding: "10px 16px", background: t.aiBubble, borderRadius: "18px 18px 18px 4px", border: `1px solid ${t.aiBubbleBorder || t.border}`, display: "flex", gap: 5, alignItems: "center" }}>
+            {[0, 1, 2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: t.accent2, animation: `pulse 1.2s infinite ${i * 0.2}s` }}/>)}
           </div>
         )}
         <div ref={ref}/>
       </div>
       {suggestions.length > 0 && (
-        <div style={{ padding: "4px 10px 6px", display: "flex", gap: 5, flexWrap: "wrap", borderTop: `1px solid ${t.border}` }}>
+        <div style={{ padding: "8px 10px", display: "flex", gap: 6, flexWrap: "wrap", borderTop: `1px solid ${t.border}`, background: t.surface, position: "relative", zIndex: 1 }}>
           {suggestions.map((s, i) => (
             <button
               key={i}
               onClick={() => send(s)}
               style={{
-                background: t.surface2,
-                border: `1px solid ${t.accent2}44`,
-                borderRadius: 12,
-                color: t.accent2,
-                fontSize: "0.68rem",
-                padding: "3px 10px",
+                background: t.chipBg || t.surface2,
+                border: `1px solid ${t.chipBorder || t.accent2}`,
+                borderRadius: 20,
+                color: t.chipText || t.accent2,
+                fontSize: "0.7rem",
+                fontWeight: 500,
+                padding: "5px 13px",
                 cursor: "pointer",
                 fontFamily: "inherit",
-                transition: "background 0.15s",
+                transition: "all 0.15s ease",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                lineHeight: 1.3,
               }}
+              onMouseEnter={e => { e.currentTarget.style.background = t.chipBorder || t.accent2; e.currentTarget.style.color = "#fff"; }}
+              onMouseLeave={e => { e.currentTarget.style.background = t.chipBg || t.surface2; e.currentTarget.style.color = t.chipText || t.accent2; }}
             >
               {s}
             </button>

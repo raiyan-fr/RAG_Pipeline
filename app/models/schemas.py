@@ -64,6 +64,13 @@ class WSSuggestionsMessage(BaseModel):
     suggestions: list[str]
 
 
+class WSCorrectionMessage(BaseModel):
+    """Sent after 'done' when the post-stream sanitizer strips a forbidden citation.
+    The client should replace the full AI message text with this corrected version."""
+    type: Literal["correction"] = "correction"
+    text: str
+
+
 class WSErrorMessage(BaseModel):
     type: Literal["error"] = "error"
     message: str
