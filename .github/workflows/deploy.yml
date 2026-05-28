@@ -1,16 +1,34 @@
 name: Deploy RAG Engine to Cloud Run
 
+# ─────────────────────────────────────────────────────
+# TRIGGERS:
+#   1. Push to `deployment` branch → CD runs automatically
+#      (catches GitHub UI merges, VS Code merges, `git push` — all of them
+#      produce the same `push` event server-side).
+#   2. Manual → Actions tab → "Run workflow" (workflow_dispatch).
+#   3. Git tag push → `git tag v1.2.0 && git push origin v1.2.0`.
+#
+# Versioning is REGISTRY-DERIVED: the next patch number is computed from
+# the highest semver tag in Artifact Registry, so local deploys (which
+# bump image tags) and CI deploys can never drift. The matching git tag
+# is created here AFTER a successful deploy (registry → git, never the
+# other way around).
+# ─────────────────────────────────────────────────────
+
 on:
   workflow_dispatch:
     inputs:
       version_override:
         description: >
-          Leave empty to auto-increment patch (e.g. 1.0.3 → 1.0.4).
+          Leave empty to auto-increment patch from the highest tag in
+          Artifact Registry (e.g. 1.0.20 → 1.0.21).
           Or enter a specific version like 1.1.0 or 2.0.0.
         required: false
         default: ""
 
   push:
+    branches:
+      - deployment
     tags:
       - "v*"
 
@@ -29,51 +47,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Determine version
-        id: version
-        run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG="${{ github.ref_name }}"
-            VERSION="${TAG#v}"
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "tag=$TAG" >> $GITHUB_OUTPUT
-            echo "tag_exists=true" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          OVERRIDE="${{ github.event.inputs.version_override }}"
-          if [[ -n "$OVERRIDE" ]]; then
-            VERSION="$OVERRIDE"
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-            echo "tag_exists=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
-          if [ -z "$LATEST_TAG" ]; then
-            NEW_VERSION="1.0.3"
-          else
-            V="${LATEST_TAG#v}"
-            MAJOR=$(echo "$V" | cut -d. -f1)
-            MINOR=$(echo "$V" | cut -d. -f2)
-            PATCH=$(echo "$V" | cut -d. -f3)
-            PATCH=$((PATCH + 1))
-            NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-          fi
-          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
-          echo "tag=v$NEW_VERSION" >> $GITHUB_OUTPUT
-          echo "tag_exists=false" >> $GITHUB_OUTPUT
-
-      - name: Create and push version tag
-        if: steps.version.outputs.tag_exists == 'false'
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@github.com"
-          git tag -a "${{ steps.version.outputs.tag }}" \
-            -m "Deploy ${{ steps.version.outputs.tag }} by ${{ github.actor }}"
-          git push origin "${{ steps.version.outputs.tag }}"
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -85,6 +58,57 @@ jobs:
 
       - name: Set active GCP project
         run: gcloud config set project "${{ secrets.GCP_PROJECT_ID }}"
+
+      - name: Determine version (Artifact Registry-derived)
+        id: version
+        run: |
+          # 1) Tag-triggered run → use the tag's version verbatim
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+            echo "tag_pre_exists=true" >> $GITHUB_OUTPUT
+            echo "🏷️  Triggered by tag $TAG → version $VERSION"
+            exit 0
+          fi
+
+          # 2) Manual override (workflow_dispatch input) wins
+          OVERRIDE="${{ github.event.inputs.version_override }}"
+          if [[ -n "$OVERRIDE" ]]; then
+            echo "version=$OVERRIDE" >> $GITHUB_OUTPUT
+            echo "tag=v$OVERRIDE" >> $GITHUB_OUTPUT
+            echo "tag_pre_exists=false" >> $GITHUB_OUTPUT
+            echo "🏷️  Manual override → v$OVERRIDE"
+            exit 0
+          fi
+
+          # 3) Otherwise: query Artifact Registry for the highest semver tag
+          #    Local `scripts/deploy.sh` also writes here, so this is the
+          #    real source of truth and eliminates git/image-tag drift.
+          LATEST=$(gcloud artifacts tags list \
+            --repository="${{ secrets.ARTIFACT_REPO }}" \
+            --location="${{ secrets.GCP_REGION }}" \
+            --package="rag-engine" \
+            --format="value(tag.basename())" 2>/dev/null \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -1)
+
+          if [ -z "$LATEST" ]; then
+            NEW_VERSION="1.0.1"
+            echo "🏷️  No existing image tags found in registry — starting at $NEW_VERSION"
+          else
+            MAJOR=$(echo "$LATEST" | cut -d. -f1)
+            MINOR=$(echo "$LATEST" | cut -d. -f2)
+            PATCH=$(echo "$LATEST" | cut -d. -f3)
+            PATCH=$((PATCH + 1))
+            NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+            echo "🏷️  Latest registry tag: $LATEST → next: v$NEW_VERSION"
+          fi
+
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "tag=v$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "tag_pre_exists=false" >> $GITHUB_OUTPUT
 
       - name: Install envsubst
         run: |
@@ -131,6 +155,17 @@ jobs:
         run: |
           gcloud run services replace cloudrun-resolved.yaml \
             --region ${{ secrets.GCP_REGION }}
+
+      - name: Tag the deployed version in git
+        # Only run for branch/dispatch deploys (tag-triggered runs already have the tag).
+        # GITHUB_TOKEN-pushed tags do NOT retrigger this workflow — no loop risk.
+        if: steps.version.outputs.tag_pre_exists == 'false'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git tag -a "${{ steps.version.outputs.tag }}" \
+            -m "Deploy ${{ steps.version.outputs.tag }} by ${{ github.actor }} (registry-derived)"
+          git push origin "${{ steps.version.outputs.tag }}"
 
       - name: Deployment summary
         run: |
