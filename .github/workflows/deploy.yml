@@ -86,11 +86,14 @@ jobs:
           # 3) Otherwise: query Artifact Registry for the highest semver tag
           #    Local `scripts/deploy.sh` also writes here, so this is the
           #    real source of truth and eliminates git/image-tag drift.
+          # The `name` field is a full path: projects/.../tags/<TAG_NAME>.
+          # Strip everything up to and including the last slash to get the tag.
           LATEST=$(gcloud artifacts tags list \
             --repository="${{ secrets.ARTIFACT_REPO }}" \
             --location="${{ secrets.GCP_REGION }}" \
             --package="rag-engine" \
-            --format="value(tag.basename())" 2>/dev/null \
+            --format="value(name)" 2>/dev/null \
+            | sed 's|.*/||' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
             | sort -V | tail -1)
 
