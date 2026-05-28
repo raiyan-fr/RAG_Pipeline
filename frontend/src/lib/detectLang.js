@@ -3,14 +3,30 @@
 // Detects script (Devanagari, Telugu, Tamil, Bengali) and Romanized Hindi.
 
 export const HINDI_ROMAN_SEED = new Set([
-  "mein","se","ko","ka","ke","hai","hain","kya","koi","nahi","aur","mera","meri",
-  "hamara","hamare","hamen","tumhara","tumhare","tum","aap","main","hum",
-  "yeh","woh","iska","uska","isne","usne","kaise","kyun","kyunki","lekin",
-  "sath","bhi","hi","to","phir","ab","sirf","bahut","accha","theek",
-  "karta","karti","karte","hota","hoti","hote","tha","thi","the",
-  "jiyo","jiyo","jiyo","dharm","dharma","karma","jeevan","prem","satya",
-  "sikhata","sikhati","batao","bata","samajh","samjho","mann","mana",
-  "naam","baar","din","raat","samay","duniya","insaan","manushya",
+  // Pronouns / possessives
+  "mein","se","ko","ka","ke","hai","hain","kya","koi","nahi","nahin","aur","mera","meri","mere",
+  "hamara","hamare","hamen","tumhara","tumhare","tumhe","tumhein","tum","aap","main","hum",
+  "yeh","woh","wo","iska","iski","iske","uska","uski","unka","unki","isne","usne",
+  // Question words
+  "kaise","kyun","kyunki","lekin","magar","kab","kahan","kaun","kaunsa","kitna","kitne",
+  // Conjunctions / discourse markers
+  "agar","toh","warna","tab","jab","phir","abhi","pehle","baad","sirf","bas",
+  "sath","bhi","hi","isliye","dono","saath","bina","zaroor","shayad","bilkul",
+  // Common verbs / verb forms
+  "karta","karti","karte","hota","hoti","hote","tha","thi",
+  "hoon","hains","ho","karna","chahiye","chahta","chahti","chahte",
+  "batao","bata","samajh","samjho","suno","dekho","bolo","bol","sun","dekh",
+  // Common nouns / adjectives
+  "dharm","dharma","karma","jeevan","prem","satya","naam","baar","din","raat",
+  "samay","duniya","insaan","manushya","dil","mann","mana","dost","ghar",
+  "pyar","mohabbat","zindagi","baat","andar","bahar","yahan","wahan",
+  "theek","sahi","accha","thoda","zyada","bahut","matlab","pata","kaafi",
+  "saccha","sacche","bachcha","bachche","waqt","aaj","kal",
+  // Perception / emotion words common in spiritual Hinglish
+  "aawaz","awaaz","sunai","sunaai","takleef","mushkil","dard","khushi","gham",
+  "pareshaan","thaka","akela","akelapan","shanti","anand","vishwas","asha",
+  // Spiritual vocabulary
+  "jiyo","dharm","karma","prem","satya","bhagwan","ishwar","mandir","puja","pooja",
 ]);
 
 // Common English-only words that signal intentional English use.

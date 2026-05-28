@@ -19,6 +19,7 @@ import ClientsPage from "./pages/ClientsPage.jsx";
 import VoiceProfilesPage from "./pages/VoiceProfilesPage.jsx";
 import DeityMappingsPage from "./pages/DeityMappingsPage.jsx";
 import FeedbackPage from "./pages/FeedbackPage.jsx";
+import HindiRomanWordsPage from "./pages/HindiRomanWordsPage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
 export const AuthContext = createContext();
@@ -98,9 +99,10 @@ export default function App() {
             {page === "configs"   && <ConfigsPage />}
             {page === "voice"    && <VoiceProfilesPage />}
             {page === "deity-map" && <DeityMappingsPage />}
-            {page === "feedback" && <FeedbackPage />}
-            {page === "settings"  && <SettingsPage />}
-            {page === "clients"   && <ClientsPage />}
+            {page === "feedback"     && <FeedbackPage />}
+            {page === "hindi-words"  && <HindiRomanWordsPage />}
+            {page === "settings"     && <SettingsPage />}
+            {page === "clients"      && <ClientsPage />}
           </main>
         </div>
       </AuthContext.Provider>

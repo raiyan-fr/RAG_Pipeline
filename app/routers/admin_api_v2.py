@@ -60,18 +60,25 @@ from app.utils.logging import get_logger
 logger = get_logger(__name__)
 router = APIRouter(prefix="/admin/api", tags=["admin-v2"])
 
-# ── Romanized Hindi word list — loaded from a single JSON file so new words
-#    can be added without a code change or redeploy. Frontend fetches the same
-#    list via GET /admin/api/hindi-roman-words.
+# ── Romanized Hindi word list — loaded from Firestore (admin_config/hindi_roman_words)
+#    on startup, falling back to the bundled JSON file. Admin panel can update the list
+#    via PUT /admin/api/hindi-roman-words, which persists to Firestore and hot-reloads
+#    _HINDI_ROMAN_WORDS_TTS in-process (no restart needed).
 _HINDI_ROMAN_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "hindi_roman_words.json"
+_HINDI_ROMAN_FIRESTORE_COLLECTION = "admin_config"
+_HINDI_ROMAN_FIRESTORE_DOC = "hindi_roman_words"
 
-def _load_hindi_roman_words() -> set[str]:
+def _load_hindi_roman_words_from_file() -> set[str]:
     try:
         data = _json.loads(_HINDI_ROMAN_CONFIG.read_text(encoding="utf-8"))
         return set(data.get("words", []))
     except Exception as exc:
-        logger.warning("hindi_roman_words_load_failed", error=str(exc))
+        logger.warning("hindi_roman_words_file_load_failed", error=str(exc))
         return set()
+
+def _load_hindi_roman_words() -> set[str]:
+    """Load word list from file (synchronous, used at startup)."""
+    return _load_hindi_roman_words_from_file()
 
 _HINDI_ROMAN_WORDS_TTS: set[str] = _load_hindi_roman_words()
 
@@ -79,10 +86,60 @@ _HINDI_ROMAN_WORDS_TTS: set[str] = _load_hindi_roman_words()
 @router.get("/hindi-roman-words")
 async def get_hindi_roman_words():
     """Return the current Romanized Hindi detection word list.
-    Frontend loads this once on startup so both sides stay in sync with
-    the same source file — app/config_data/hindi_roman_words.json.
+    Reads from Firestore (admin_config/hindi_roman_words) first;
+    falls back to the bundled JSON file if not yet persisted.
     """
-    return {"words": sorted(_HINDI_ROMAN_WORDS_TTS)}
+    try:
+        db = get_firestore_client()
+        doc = await db.collection(_HINDI_ROMAN_FIRESTORE_COLLECTION).document(_HINDI_ROMAN_FIRESTORE_DOC).get()
+        if doc.exists:
+            data = doc.to_dict() or {}
+            words = data.get("words", [])
+            if words:
+                return {"words": sorted(set(words)), "source": "firestore"}
+    except Exception as exc:
+        logger.warning("hindi_roman_words_firestore_read_failed", error=str(exc))
+    # Fallback: return in-memory set (loaded from file at startup)
+    return {"words": sorted(_HINDI_ROMAN_WORDS_TTS), "source": "file"}
+
+
+@router.put("/hindi-roman-words")
+async def update_hindi_roman_words(payload: dict, request: Request):
+    """Persist an updated Romanized Hindi word list to Firestore and hot-reload
+    the in-process detection set so changes take effect immediately without a restart.
+
+    Body: {"words": ["agar", "toh", ...]}
+    """
+    global _HINDI_ROMAN_WORDS_TTS  # noqa: PLW0603
+
+    identity = await _resolve_identity(request)
+    if identity.get("role") not in ("super_admin", "client_admin"):
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+    words = payload.get("words")
+    if not isinstance(words, list):
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=422, detail="'words' must be a list of strings")
+
+    cleaned = sorted({str(w).strip().lower() for w in words if str(w).strip()})
+
+    try:
+        db = get_firestore_client()
+        await db.collection(_HINDI_ROMAN_FIRESTORE_COLLECTION).document(_HINDI_ROMAN_FIRESTORE_DOC).set(
+            {"words": cleaned, "updated_by": identity.get("email", "unknown")},
+            merge=True,
+        )
+    except Exception as exc:
+        logger.error("hindi_roman_words_firestore_write_failed", error=str(exc))
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=500, detail="Failed to persist word list") from exc
+
+    # Hot-reload in-process set
+    _HINDI_ROMAN_WORDS_TTS = set(cleaned)
+    logger.info("hindi_roman_words_updated", count=len(cleaned), by=identity.get("email"))
+
+    return {"words": cleaned, "count": len(cleaned), "source": "firestore"}
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

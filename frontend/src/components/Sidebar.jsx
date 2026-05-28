@@ -18,8 +18,9 @@ export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, 
     { id: "voice",     label: "Voice Profiles",  icon: I.Voice,  roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
     { id: "deity-map", label: "Deity Mappings",  icon: I.Link,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
     { id: "clients",   label: "API Clients",    icon: I.Key,    roles: [ROLES.SUPER_ADMIN] },
-    { id: "feedback",  label: "Feedback",       icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.DEVELOPER] },
-    { id: "settings",  label: "Settings",       icon: I.Gear,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
+    { id: "feedback",    label: "Feedback",        icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.DEVELOPER] },
+    { id: "hindi-words", label: "Language Words", icon: I.Tag,    roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
+    { id: "settings",    label: "Settings",        icon: I.Gear,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
   ].filter(n => n.roles.includes(user.role));
 
   return (

@@ -402,21 +402,37 @@ class LLMService:
         Return (lang_instruction, prepend_override) based on the user's ACTUAL message text.
 
         RULE: Always detect from the actual query first, regardless of the `language` parameter.
-        The `language` param is only a fallback for ambiguous short inputs (<=2 words).
-        This ensures "I feel very lonely" -> English even when language="hi-en".
+        The `language` param is only a fallback for ambiguous/unrecognised inputs (<=2 words OR
+        no clear language signal in either direction).
+        This ensures "I feel very lonely" -> English even when language="hi-en",
+        and "Agar aawaz na sunai de?" -> Hinglish even when language="en".
         """
         # Step 1: always run script detection on what the user actually wrote
         has_devanagari  = bool(re.search(r'[\u0900-\u097F]', query))
+
+        # Comprehensive Hinglish word list \u2014 aligned with app/config_data/hindi_roman_words.json.
+        # NOTE: "the" is intentionally ABSENT \u2014 it matches the English article and causes
+        # false positives.  Hindi past-tense "the" (e.g. "woh the") is covered by detecting
+        # "woh", "hain", "tha", "thi" etc. from the surrounding words.
         has_latin_hindi = bool(re.search(
-            r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
+            r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
             r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
             r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
             r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|mera|'
-            r'tumhara|apna|hoon|hain|tha|thi|the|ho|karna|chahiye|milega|rehta|'
+            r'tumhara|tumhe|tumhein|apna|hoon|hain|tha|thi|ho|karna|chahiye|milega|rehta|'
             r'lagta|sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
-            r'khushi|gham|takleef|mushkil|pareshaan|thaka|akela|akelapan)\b',
+            r'khushi|gham|takleef|mushkil|pareshaan|thaka|akela|akelapan|'
+            # Words present in hindi_roman_words.json but previously missing from this regex:
+            r'agar|woh|wo|yeh|toh|phir|abhi|lekin|magar|koi|sirf|bas|mein|'
+            r'andar|bahar|pehle|baad|yahan|wahan|tab|jab|hum|tum|aap|'
+            r'theek|sahi|thoda|zyada|matlab|pata|kaafi|zaroor|shayad|bilkul|'
+            r'suno|dekho|bolo|batao|bata|bol|sun|dekh|samay|duniya|insaan|'
+            r'dono|saath|saccha|sacche|bachcha|bachche|waqt|raat|aaj|'
+            # Conversational audio/perception words often used in Hinglish:
+            r'aawaz|awaaz|sunai|sunaai|awaazein|aankhein|mann|aankh)\b',
             query.lower()
         ))
+
         # Message is ambiguous if very short (e.g. "hi", "okay", single emoji)
         is_ambiguous = len(query.split()) <= 2
 
@@ -439,14 +455,28 @@ class LLMService:
             )
 
         if not is_ambiguous:
-            # Enough words, no Hindi markers -> confidently English
-            return (
-                "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
-                "Do NOT switch to Hindi or Hinglish.",
-                "[RESPOND IN ENGLISH]\n",
-            )
+            # No Hindi markers found.  Before defaulting to English, verify the query
+            # actually contains recognisable English function words.  If it does ->
+            # English (handles "I feel very lonely", "What is karma?" etc.).
+            # If it contains NEITHER Hindi NOR English signals (e.g. a Hinglish phrase
+            # with vocabulary not yet in our word list), honour the `language` parameter
+            # rather than forcing English.
+            has_english_signals = bool(re.search(
+                r'\b(i|the|this|that|is|are|was|were|have|has|had|will|would|could|should|'
+                r'do|does|did|which|who|about|their|they|them|with|from|'
+                r'am|it|he|she|we|you|not|very|also|just|even|more|most|much|many|'
+                r'because|although|however|already|always|never|only|really|actually)\b',
+                query.lower()
+            ))
+            if has_english_signals:
+                return (
+                    "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
+                    "Do NOT switch to Hindi or Hinglish.",
+                    "[RESPOND IN ENGLISH]\n",
+                )
+            # No clear signal in either direction \u2014 fall through to language parameter below
 
-        # Step 3: ambiguous short input -- fall back to language parameter
+        # Step 3: ambiguous or unrecognised text -- fall back to language parameter
         if language in ("hi", "hi-en"):
             return (
                 "- LANGUAGE (MANDATORY): Respond in Hinglish -- Roman script only, mixing Hindi and "
@@ -479,10 +509,15 @@ class LLMService:
         if language in ("auto", "hi-en"):
             has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
             has_latin_hindi = bool(re.search(
-                r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
+                r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
                 r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
                 r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
-                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam)\b',
+                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|'
+                r'tumhara|tumhe|apna|hoon|hains|tha|thi|ho|karna|chahiye|'
+                r'agar|woh|wo|yeh|toh|phir|abhi|lekin|magar|koi|sirf|bas|mein|'
+                r'andar|bahar|pehle|baad|yahan|wahan|tab|jab|hum|tum|aap|'
+                r'theek|sahi|thoda|zyada|matlab|pata|kaafi|suno|dekho|bolo|batao|'
+                r'dono|saath|saccha|sacche|waqt|raat|aaj|aawaz|awaaz|sunai)\b',
                 query.lower()
             ))
             if has_devanagari:

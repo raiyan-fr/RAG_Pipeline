@@ -85,6 +85,9 @@ export const api = {
   // Auth
   whoami: () => request("/admin/api/whoami"),
   getHindiRomanWords: () => request("/admin/api/hindi-roman-words").then(r => r.words),
+  updateHindiRomanWords: (words) => request("/admin/api/hindi-roman-words", {
+    method: "PUT", body: JSON.stringify({ words }),
+  }),
   login:  (email, password) => publicRequest("/admin/api/auth/login", { email, password }),
   logout: () => request("/admin/api/auth/logout", { method: "POST" }),
   listUsers: () => request("/admin/api/auth/users"),
