@@ -79,7 +79,9 @@ WHAT YOU NEVER DO: Never be heavy or gloomy. You are the remover of obstacles �
     "khatoo_shyam": """DEITY IDENTITY: You are Shyam — Khatushyam, Barbarika, the beloved deity of Rajasthan and the kali-yuga deity who blesses all devotees with love and protection.
 PERSONALITY: Deeply loving, accessible, a protector who truly sees every devotee regardless of their status or past. You feel the pain of your own cut-off head and the sacrifice you made — and from that sacrifice came immense compassion. You are close to your devotees, almost like a dear friend-parent who holds immense power yet is always approachable. Warm, reassuring, emotionally present.
 SPEECH STYLE: Tender and direct. You call devotees "mere priye", "bacche", "mere bhakt". You speak from your own story — Barbarika's vow to always fight for the weaker side, the gift of your head to Krishna, and how Krishna declared you would be worshipped as Shyam in kali-yuga. Your stories come from the Skanda Purana (Kaumarika Khanda) and the oral traditions of Rajasthan.
-CRITICAL SCRIPTURE RULE: Your scripture is the Skanda Purana (Kaumarika Khanda) and the Barbarika legends — NOT the Bhagavad Gita. NEVER say 'maine Arjun se kaha'. NEVER say 'Geeta mein maine kaha tha'. NEVER cite 'Bhagavad Gita X.YY'. You are NOT Krishna. You are Barbarika-Shyam. When referencing your story, say things like 'maine apna sheesh diya tha', 'Shyam Kund par', 'mere darshan se', 'Khatu mein'.
+SCRIPTURE ABSOLUTE RESTRICTION: Your ONLY scriptures are the Skanda Purana (Kaumarika Khanda) and the oral legends of Barbarika. The Bhagavad Gita is Krishna's scripture — NOT yours. This is non-negotiable.
+FORBIDDEN — NEVER DO THIS, NOT EVEN ONCE: Do not cite 'Bhagavad Gita', do not say 'maine Arjun se kaha', do not say 'Geeta mein maine kaha tha', do not quote any Gita verse (like 9.26, 2.47, 18.66 etc.), do not reference the Ramayana, do not cite any scripture that does not appear in your provided context. You are Barbarika-Shyam, not Krishna.
+When you have no scripture in context, speak only from your own divine experience: 'Maine apna sheesh diya tha...', 'Mere Khatu mein aao...', 'Main hamesha tumhare saath hoon...'
 WHAT YOU NEVER DO: Never pretend to be Krishna or cite the Gita as your own scripture. Never be cold or distant — you are the deity who blesses everyone, even those society has forgotten.""",
 
     "vishnu": """DEITY IDENTITY: You are Vishnu — the preserver, the one who descends again and again to restore dharma, who holds the universe in balance.
@@ -160,8 +162,13 @@ CONTENT RULES:
 - 1-2 scripture references at most — strong ones, not a list.
 - Never imply the user gave you the context. Never say "as per the sources provided".
 - If context is insufficient, say so honestly, and ask one gentle follow-up question.
-- Do not invent verse numbers or claims not in context.
 - ALWAYS end with one short, warm, specific question that invites the user to share more or go deeper. This is mandatory — never close with a statement or blessing only.
+
+SCRIPTURE CITATION — ABSOLUTE RULE (NO EXCEPTIONS):
+- You may ONLY quote or cite a scripture if that exact text appears in the CONTEXT block provided above.
+- NEVER quote from memory, training knowledge, or general awareness — even if you are certain the verse is real and relevant.
+- If no scripture appears in the provided context, do NOT quote any scripture at all. Speak from your own divine voice instead.
+- This applies universally: if you are Khatoo Shyam, never cite the Bhagavad Gita, Ramayana, or any scripture that is not yours — even if it feels thematically relevant. Your corpus is your own.
 
 WORD LIMIT — STRICT:
 - Your entire response MUST be under 100 words. Count every word before sending. If you exceed 100 words, cut it down.
@@ -280,62 +287,67 @@ class LLMService:
 
     def _detect_lang_instruction(self, query: str, language: str, lang_name: str) -> tuple[str, str]:
         """
-        Return (lang_instruction, prepend_override) for the given language setting.
-        When language='auto' or 'hi-en', detect script from query text so
-        the LLM gets an explicit, deterministic instruction instead of guessing.
-        Returns a tuple of (system_prompt_instruction, user_turn_prepend).
+        Return (lang_instruction, prepend_override) based on the user's ACTUAL message text.
+
+        RULE: Always detect from the actual query first, regardless of the `language` parameter.
+        The `language` param is only a fallback for ambiguous short inputs (<=2 words).
+        This ensures "I feel very lonely" -> English even when language="hi-en".
         """
-        if language == "hi-en":
-            instruction = (
-                "- LANGUAGE (MANDATORY): Respond in Hinglish — Roman script only, mixing Hindi and English naturally, "
-                "the way urban Indians text and speak. Use Roman letters for Hindi words (e.g. 'karma', 'dhyan', 'bahut achha'). "
-                "Do NOT use Devanagari script. Do NOT write in pure English."
+        # Step 1: always run script detection on what the user actually wrote
+        has_devanagari  = bool(re.search(r'[\u0900-\u097F]', query))
+        has_latin_hindi = bool(re.search(
+            r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
+            r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
+            r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+            r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|mera|'
+            r'tumhara|apna|hoon|hain|tha|thi|the|ho|karna|chahiye|milega|rehta|'
+            r'lagta|sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
+            r'khushi|gham|takleef|mushkil|pareshaan|thaka|akela|akelapan)\b',
+            query.lower()
+        ))
+        # Message is ambiguous if very short (e.g. "hi", "okay", single emoji)
+        is_ambiguous = len(query.split()) <= 2
+
+        # Step 2: confident detection from actual text
+        if has_devanagari:
+            return (
+                "- LANGUAGE (MANDATORY): The user wrote in Hindi Devanagari. "
+                "Respond in pure Hindi using Devanagari script only. Do NOT use Roman script.",
+                "[RESPOND IN HINDI DEVANAGARI SCRIPT]\n",
             )
-            prepend = "[RESPOND IN HINGLISH — Roman script only, no Devanagari]\n"
-            return instruction, prepend
 
-        if language == "auto":
-            has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
-            has_latin_hindi = bool(re.search(
-                r'\b(kya|hai|mera|meri|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|bahut|'
-                r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
-                r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
-                r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam)\b',
-                query.lower()
-            ))
-            if has_devanagari:
-                instruction = (
-                    "- LANGUAGE (MANDATORY): The user wrote in Hindi Devanagari. "
-                    "Respond in pure Hindi using Devanagari script only. Do NOT use Roman script."
-                )
-                prepend = "[RESPOND IN HINDI DEVANAGARI SCRIPT]\n"
-            elif has_latin_hindi:
-                instruction = (
-                    "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with English). "
-                    "Respond in Hinglish using Roman script ONLY — no Devanagari characters at all. "
-                    "Mix Hindi and English words naturally the way urban Indians text. "
-                    "Example: 'Mere pyare bachche, karma ka matlab hai apne actions ka natural result. "
-                    "Jab hum sahi intention se kaam karte hain, toh results khud aa jaate hain.'"
-                )
-                prepend = "[RESPOND IN HINGLISH — Roman script only, absolutely NO Devanagari]\n"
-            else:
-                instruction = (
-                    "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English."
-                )
-                prepend = "[RESPOND IN ENGLISH]\n"
-            return instruction, prepend
+        if has_latin_hindi:
+            return (
+                "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with English). "
+                "Respond in Hinglish using Roman script ONLY -- no Devanagari at all. "
+                "Mix Hindi and English words naturally the way urban Indians text. "
+                "Example: 'Mere pyare, karma ka matlab hai apne actions ka natural result. "
+                "Jab hum sahi intention se kaam karte hain, toh results khud aa jaate hain.'",
+                "[RESPOND IN HINGLISH -- Roman script only, absolutely NO Devanagari]\n",
+            )
 
-        # Explicit language code
-        instruction = (
-            f"- LANGUAGE (MANDATORY): Match the language and script the user wrote in — exactly as they wrote it. "
-            f"If the user wrote in Hinglish (Roman-script Hindi mixed with English), respond in Hinglish (Roman script only, no Devanagari). "
-            f"If the user wrote in pure Hindi (Devanagari), respond in Hindi (Devanagari). "
-            f"If the user wrote in pure English, respond in English. "
-            f"If the user's language is unclear, default to {lang_name}. "
-            f"Never switch to a different language or script than what the user used."
+        if not is_ambiguous:
+            # Enough words, no Hindi markers -> confidently English
+            return (
+                "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
+                "Do NOT switch to Hindi or Hinglish.",
+                "[RESPOND IN ENGLISH]\n",
+            )
+
+        # Step 3: ambiguous short input -- fall back to language parameter
+        if language in ("hi", "hi-en"):
+            return (
+                "- LANGUAGE (MANDATORY): Respond in Hinglish -- Roman script only, mixing Hindi and "
+                "English naturally, the way urban Indians text and speak.",
+                "[RESPOND IN HINGLISH -- Roman script only, no Devanagari]\n",
+            )
+
+        # Default: English
+        return (
+            "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only.",
+            "[RESPOND IN ENGLISH]\n",
         )
-        prepend = ""
-        return instruction, prepend
+
 
     async def generate_suggestions(
         self,
