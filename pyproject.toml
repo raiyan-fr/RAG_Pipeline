@@ -1,0 +1,41 @@
+# pyproject.toml — single source of project metadata + tool config for the
+# HareHare RAG engine (FastAPI: document ingestion + LLM retrieval).
+#
+# Dependencies still live in requirements.txt (the deploy/Docker source of
+# truth); this file just references them so there's no second list to maintain.
+# Note: the React admin panel under frontend/ has its own package.json — that
+# one is a *real* Node project and is unrelated to this file.
+
+[project]
+name = "harehare-rag-engine"
+version = "0.1.0"
+description = "HareHare RAG engine — document ingestion and LLM retrieval (FastAPI)."
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# The FastAPI app lives in the `app` package (uvicorn target: app.main:app).
+include = ["app*"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+# ── ruff (migrated from ruff.toml) ─────────────────────────────────────────
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["F", "E", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F811"]
+
+# ── pytest ─────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests"]
