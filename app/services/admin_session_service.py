@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 
 from app.utils.logging import get_logger
 
@@ -107,7 +108,7 @@ async def revoke_session(db: AsyncClient, raw_token: str) -> dict[str, Any]:
 
 async def revoke_all_for_user(db: AsyncClient, user_id: str) -> dict[str, Any]:
     """Kill every active session for a user. Useful when role changes or user is deactivated."""
-    docs = await db.collection(COLLECTION).where("user_id", "==", user_id).where("revoked", "==", False).get()
+    docs = await db.collection(COLLECTION).where(filter=FieldFilter("user_id", "==", user_id)).where(filter=FieldFilter("revoked", "==", False)).get()
     for d in docs:
         await d.reference.update({"revoked": True})
     return {"status": "ok", "revoked_count": len(docs)}

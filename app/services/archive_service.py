@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 from google.cloud.firestore_v1.vector import Vector
 
 from app.utils.logging import get_logger
@@ -52,7 +53,7 @@ async def set_retention_days(db: AsyncClient, days: int) -> None:
 
 async def count_existing_chunks(db: AsyncClient, doc_id: str, language: str) -> int:
     """Quick pre-flight check: how many chunks already exist for this book+language?"""
-    q = db.collection("chunks").where("doc_id", "==", doc_id).where("language", "==", language)
+    q = db.collection("chunks").where(filter=FieldFilter("doc_id", "==", doc_id)).where(filter=FieldFilter("language", "==", language))
     docs = await q.get()
     return len(docs)
 
@@ -72,7 +73,7 @@ async def archive_and_delete(
     # ms-precision batch id, unique enough for our scale
     batch_id = f"{doc_id}_{language}_{int(archived_at.timestamp() * 1000)}"
 
-    q = db.collection("chunks").where("doc_id", "==", doc_id).where("language", "==", language)
+    q = db.collection("chunks").where(filter=FieldFilter("doc_id", "==", doc_id)).where(filter=FieldFilter("language", "==", language))
     chunks = await q.get()
 
     if not chunks:
@@ -110,7 +111,7 @@ async def rollback(db: AsyncClient, archive_batch_id: str) -> dict[str, Any]:
     Deletes whatever is currently under (doc_id, language) — caller should
     know what they're doing. Returns counts of what was deleted and restored.
     """
-    q = db.collection("chunks_archive").where("archive_batch_id", "==", archive_batch_id)
+    q = db.collection("chunks_archive").where(filter=FieldFilter("archive_batch_id", "==", archive_batch_id))
     archived_docs = await q.get()
     if not archived_docs:
         raise ValueError(f"No archive batch found: {archive_batch_id}")
@@ -123,7 +124,7 @@ async def rollback(db: AsyncClient, archive_batch_id: str) -> dict[str, Any]:
         raise ValueError(f"Archive batch {archive_batch_id} is missing original_doc_id/language")
 
     # Delete current live chunks
-    live_q = db.collection("chunks").where("doc_id", "==", doc_id).where("language", "==", language)
+    live_q = db.collection("chunks").where(filter=FieldFilter("doc_id", "==", doc_id)).where(filter=FieldFilter("language", "==", language))
     live_docs = await live_q.get()
     for d in live_docs:
         await d.reference.delete()
@@ -166,7 +167,7 @@ async def purge_old_archives(db: AsyncClient, retention_days: int | None = None)
         retention_days = await get_retention_days(db)
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
-    q = db.collection("chunks_archive").where("archived_at", "<", cutoff)
+    q = db.collection("chunks_archive").where(filter=FieldFilter("archived_at", "<", cutoff))
     old_docs = await q.get()
 
     deleted = 0

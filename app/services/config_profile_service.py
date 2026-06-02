@@ -49,6 +49,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 
 from app.utils.logging import get_logger
 
@@ -120,7 +121,7 @@ async def upsert_profile(
 
     # If activating a festival, deactivate other festivals (at most one festival at a time)
     if record["active"] and record["type"] == "festival":
-        siblings = await db.collection(COLLECTION).where("type", "==", "festival").where("active", "==", True).get()
+        siblings = await db.collection(COLLECTION).where(filter=FieldFilter("type", "==", "festival")).where(filter=FieldFilter("active", "==", True)).get()
         for s in siblings:
             if s.id != profile_id:
                 await s.reference.update({"active": False, "updated_at": now})
@@ -153,7 +154,7 @@ async def resolve_active_profile(
     Returns the full profile record or None if nothing matches.
     """
     # 1. Festival
-    fest = await db.collection(COLLECTION).where("type", "==", "festival").where("active", "==", True).limit(1).get()
+    fest = await db.collection(COLLECTION).where(filter=FieldFilter("type", "==", "festival")).where(filter=FieldFilter("active", "==", True)).limit(1).get()
     if fest:
         d = fest[0]
         data = d.to_dict() or {}
@@ -161,14 +162,14 @@ async def resolve_active_profile(
 
     # 2. Subscription matching tier
     if user_tier != "all":
-        subs = await db.collection(COLLECTION).where("type", "==", "subscription").where("active", "==", True).get()
+        subs = await db.collection(COLLECTION).where(filter=FieldFilter("type", "==", "subscription")).where(filter=FieldFilter("active", "==", True)).get()
         for s in subs:
             data = s.to_dict() or {}
             if data.get("users") == user_tier:
                 return {"id": s.id, **data}
 
     # 3. Base
-    base = await db.collection(COLLECTION).where("type", "==", "base").where("active", "==", True).limit(1).get()
+    base = await db.collection(COLLECTION).where(filter=FieldFilter("type", "==", "base")).where(filter=FieldFilter("active", "==", True)).limit(1).get()
     if base:
         d = base[0]
         data = d.to_dict() or {}

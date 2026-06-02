@@ -35,6 +35,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+from google.cloud.firestore_v1 import FieldFilter
 from pydantic import BaseModel, Field
 
 from app.dependencies import get_firestore_client
@@ -126,13 +127,13 @@ async def list_feedback(
     # Filters are mutually exclusive to keep composite-index requirements small.
     # The admin UI lets the user pick one mode.
     if phone:
-        q = q.where("phone", "==", phone.strip())
+        q = q.where(filter=FieldFilter("phone", "==", phone.strip()))
     elif status == "noted":
-        q = q.where("noted", "==", True).where("fixed", "==", False)
+        q = q.where(filter=FieldFilter("noted", "==", True)).where(filter=FieldFilter("fixed", "==", False))
     elif status == "fixed":
-        q = q.where("fixed", "==", True)
+        q = q.where(filter=FieldFilter("fixed", "==", True))
     elif status == "new":
-        q = q.where("noted", "==", False).where("fixed", "==", False)
+        q = q.where(filter=FieldFilter("noted", "==", False)).where(filter=FieldFilter("fixed", "==", False))
     # status == "all" and no phone → no filter, just orderBy
 
     q = q.order_by("created_at", direction="DESCENDING").limit(limit)

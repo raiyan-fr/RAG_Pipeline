@@ -22,6 +22,7 @@ import time
 from typing import Any
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
 from google.cloud.firestore_v1.vector import Vector
 
@@ -100,9 +101,9 @@ class RetrievalService:
         use the dot-notation paths "metadata.god" and "metadata.book" for
         Firestore filters.
         """
-        chunks_ref = self._db.collection("chunks").where("metadata.god", "==", god)
+        chunks_ref = self._db.collection("chunks").where(filter=FieldFilter("metadata.god", "==", god))
         if book:
-            chunks_ref = chunks_ref.where("metadata.book", "==", book)
+            chunks_ref = chunks_ref.where(filter=FieldFilter("metadata.book", "==", book))
         vq = chunks_ref.find_nearest(
             vector_field="embedding",
             query_vector=Vector(query_embedding),

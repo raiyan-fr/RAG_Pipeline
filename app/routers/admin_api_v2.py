@@ -46,6 +46,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Reque
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
+from google.cloud.firestore_v1 import FieldFilter
 from app.dependencies import get_firestore_client, get_ingestion_service
 from app.services import (
     admin_session_service,
@@ -656,7 +657,7 @@ async def list_voice_profiles() -> dict:
     }
     # Custom (Firestore-only) deities — any doc with custom=True
     try:
-        docs = await db.collection(_VOICE_PROFILES_COLLECTION).where("custom", "==", True).get()
+        docs = await db.collection(_VOICE_PROFILES_COLLECTION).where(filter=FieldFilter("custom", "==", True)).get()
         for doc in docs:
             key = doc.id
             if key in result:
@@ -1763,8 +1764,8 @@ async def upload_bulk_scriptures(
                         )
                     else:
                         old = await db.collection("chunks").where(
-                            "doc_id", "==", doc_id
-                        ).where("language", "==", p["language"]).get()
+                            filter=FieldFilter("doc_id", "==", doc_id)
+                        ).where(filter=FieldFilter("language", "==", p["language"])).get()
                         for o in old:
                             await o.reference.delete()
                         archive_info = {"archived_count": 0, "archive_batch_id": None}
@@ -1855,16 +1856,16 @@ async def list_scriptures() -> dict[str, Any]:
 async def delete_scripture(god: str, book: str, language: str = "", request: Request = None) -> dict[str, Any]:
     db = get_firestore_client()
     doc_id = f"{god.lower()}_{book.lower()}"
-    q = db.collection("chunks").where("doc_id", "==", doc_id)
+    q = db.collection("chunks").where(filter=FieldFilter("doc_id", "==", doc_id))
     if language:
-        q = q.where("language", "==", language)
+        q = q.where(filter=FieldFilter("language", "==", language))
     chunks = await q.get()
     for c in chunks:
         await c.reference.delete()
 
-    doc_q = db.collection("documents").where("metadata.god", "==", god.lower()).where("metadata.book", "==", book.lower())
+    doc_q = db.collection("documents").where(filter=FieldFilter("metadata.god", "==", god.lower())).where(filter=FieldFilter("metadata.book", "==", book.lower()))
     if language:
-        doc_q = doc_q.where("language", "==", language)
+        doc_q = doc_q.where(filter=FieldFilter("language", "==", language))
     docs_to_del = await doc_q.get()
     for d in docs_to_del:
         await d.reference.delete()

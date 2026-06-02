@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 
 from app.utils.logging import get_logger
 
@@ -88,7 +89,7 @@ async def create_user(
         raise ValueError("password must be at least 8 characters")
 
     # Check for existing user with the same email
-    existing = await db.collection(COLLECTION).where("email", "==", email).limit(1).get()
+    existing = await db.collection(COLLECTION).where(filter=FieldFilter("email", "==", email)).limit(1).get()
     if existing:
         raise ValueError(f"user with email {email} already exists")
 
@@ -114,7 +115,7 @@ async def create_user(
 async def authenticate(db: AsyncClient, email: str, password: str) -> Optional[dict[str, Any]]:
     """Returns the public user record on success, None on failure. Updates last_login_at."""
     email = email.strip().lower()
-    docs = await db.collection(COLLECTION).where("email", "==", email).limit(1).get()
+    docs = await db.collection(COLLECTION).where(filter=FieldFilter("email", "==", email)).limit(1).get()
     if not docs:
         return None
     doc = docs[0]
@@ -134,14 +135,14 @@ async def list_users(db: AsyncClient, client_id: Optional[str] = None) -> list[d
     """List all admin users. If client_id given, scoped to that client's team."""
     q = db.collection(COLLECTION)
     if client_id:
-        q = q.where("client_id", "==", client_id)
+        q = q.where(filter=FieldFilter("client_id", "==", client_id))
     docs = await q.get()
     return [_to_public(d.to_dict() or {}) for d in docs]
 
 
 async def get_user_by_email(db: AsyncClient, email: str) -> Optional[dict[str, Any]]:
     email = email.strip().lower()
-    docs = await db.collection(COLLECTION).where("email", "==", email).limit(1).get()
+    docs = await db.collection(COLLECTION).where(filter=FieldFilter("email", "==", email)).limit(1).get()
     if not docs:
         return None
     return _to_public(docs[0].to_dict() or {})
