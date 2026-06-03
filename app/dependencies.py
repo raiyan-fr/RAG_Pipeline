@@ -31,6 +31,7 @@ from app.services.retrieval import RetrievalService
 
 _firestore_client: AsyncClient | None = None
 _language_config_service: LanguageConfigService | None = None
+_ingestion_service = None
 
 
 def get_firestore_client() -> AsyncClient:
@@ -101,7 +102,7 @@ def get_ingestion_service():
         from app.config import get_settings
         settings = get_settings()
         db = get_firestore_client()
-        emb = EmbeddingService(model_name=settings.embedding_model)
+        emb = EmbeddingService(model_name=settings.vertex_embedding_model)
         ret = RetrievalService(db, emb)
         _ingestion_service = IngestionService(
             db, emb, ret,
