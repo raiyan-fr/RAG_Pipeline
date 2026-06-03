@@ -318,6 +318,9 @@ export default function VoiceProfilesPage() {
   const [toast,       setToast]       = useState(null);
   const [media,       setMedia]       = useState({});   // { deity: { image_url, music_url } }
   const [toggling,    setToggling]    = useState(null); // deity key currently being toggled
+  const [publishing,  setPublishing]  = useState(false); // publish-onboarding upload in flight
+  const [testing,     setTesting]     = useState(false); // Test (preview) audio fetch in flight
+  const testAudioRef = useRef(null);                     // currently playing preview audio
 
   const loadProfiles = useCallback(async () => {
     setLoading(true);
@@ -353,8 +356,22 @@ export default function VoiceProfilesPage() {
   async function handleSave() {
     setSaving(true);
     try {
-      const saved = await api.saveVoiceProfile(selected, { voice: draft.voice, tempo: draft.tempo, style: draft.style });
-      setProfiles(p => ({ ...p, [selected]: { ...p[selected], voice: saved.voice, tempo: saved.tempo, style: saved.style } }));
+      const saved = await api.saveVoiceProfile(selected, {
+        voice: draft.voice,
+        tempo: draft.tempo,
+        style: draft.style,
+        onboarding_script: draft.onboarding_script ?? "",
+      });
+      setProfiles(p => ({
+        ...p,
+        [selected]: {
+          ...p[selected],
+          voice: saved.voice,
+          tempo: saved.tempo,
+          style: saved.style,
+          onboarding_script: saved.onboarding_script,
+        },
+      }));
       setDirty(false);
       setToast({ message: `${getMeta(selected).label} saved ✓`, type: "success" });
     } catch (err) { setToast({ message: err.message, type: "error" }); }
@@ -371,6 +388,69 @@ export default function VoiceProfilesPage() {
       setProfiles(p => ({ ...p, [key]: { ...p[key], enabled: !current } }));
     } catch (err) { setToast({ message: err.message, type: "error" }); }
     finally { setToggling(null); }
+  }
+
+  // Test = preview audio of the CURRENT textarea contents using the deity's
+  // voice profile. No upload, no Firestore writes — safe to iterate without
+  // overwriting whatever is live in production. Routes through the existing
+  // /tts endpoint with language=hi-en so Gemini treats it as Hinglish.
+  async function handleTestOnboarding() {
+    const text = (draft?.onboarding_script ?? "").trim();
+    if (!text) {
+      setToast({ message: "Type a script first, then click Test.", type: "error" });
+      return;
+    }
+    setTesting(true);
+    try {
+      const url = await api.tts(text, "hi-en", selected);
+      // Stop whatever was playing from a previous Test press.
+      if (testAudioRef.current) {
+        testAudioRef.current.pause();
+        URL.revokeObjectURL(testAudioRef.current.src);
+      }
+      const audio = new Audio(url);
+      testAudioRef.current = audio;
+      audio.onended = () => { URL.revokeObjectURL(url); testAudioRef.current = null; };
+      await audio.play();
+    } catch (err) {
+      setToast({ message: `Test failed: ${err.message}`, type: "error" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  // Publish = render the SAVED script + upload to the deity-media bucket +
+  // write URL + version to Firestore. Production users see the new clip on
+  // their next /api/gods/onboarding-clips fetch. Requires the script to be
+  // saved first so what gets published matches what the admin sees.
+  async function handlePublishOnboarding() {
+    if (dirty) {
+      setToast({ message: "Save changes first, then publish.", type: "error" });
+      return;
+    }
+    if (!confirm(`Publish onboarding voice clip for "${getMeta(selected).label}" to production?\n\nThis overwrites the existing clip in the deity-media bucket — every user app picks it up on next launch.`)) {
+      return;
+    }
+    setPublishing(true);
+    try {
+      const res = await api.publishOnboardingClip(selected);
+      setProfiles(p => ({
+        ...p,
+        [selected]: {
+          ...p[selected],
+          onboarding_voice_url: res.onboarding_voice_url,
+          onboarding_version: res.onboarding_version,
+        },
+      }));
+      setToast({
+        message: `Published to production (${res.size_kb} KB)`,
+        type: "success",
+      });
+    } catch (err) {
+      setToast({ message: `Publish failed: ${err.message}`, type: "error" });
+    } finally {
+      setPublishing(false);
+    }
   }
 
   async function handleDelete() {
@@ -546,6 +626,87 @@ export default function VoiceProfilesPage() {
                   onMediaChange={updated => setMedia(m => ({ ...m, [selected]: { ...(m[selected] || {}), ...updated } }))}
                   onToast={setToast}
                 />
+              )}
+
+              {/* ── Onboarding voice clip ── */}
+              {selected !== "_default" && (
+                <div style={{
+                  background: t.cardBg, border: `1px solid ${t.border}`,
+                  borderRadius: 10, padding: 16, marginTop: 12,
+                }}>
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: "0.85rem", fontWeight: 600, color: t.text }}>
+                      Onboarding voice clip
+                    </div>
+                    <div style={{ fontSize: "0.72rem", color: t.textMuted, marginTop: 2 }}>
+                      5–8s tutorial-tour clip. Edit script → Test (preview, no upload) → Save → Publish (production).
+                    </div>
+                  </div>
+
+                  {/* Editable script */}
+                  <label style={{ fontSize: "0.7rem", color: t.textMuted, display: "block", marginBottom: 4 }}>
+                    Script (Hinglish)
+                  </label>
+                  <textarea
+                    value={draft?.onboarding_script ?? ""}
+                    onChange={e => setDraftField("onboarding_script", e.target.value)}
+                    placeholder="e.g. Mere priya, mujhse boli mein baat karni ho toh yeh button daba dena…"
+                    rows={3}
+                    style={{
+                      width: "100%", boxSizing: "border-box",
+                      background: t.inputBg || t.cardBg,
+                      color: t.text,
+                      border: `1px solid ${t.border}`,
+                      borderRadius: 6, padding: 8,
+                      fontSize: "0.8rem", lineHeight: 1.45,
+                      resize: "vertical",
+                      fontFamily: "inherit",
+                    }}
+                  />
+                  <div style={{ fontSize: "0.65rem", color: t.textFaint, marginTop: 4 }}>
+                    Empty → resets to the gendered default for this deity.
+                  </div>
+
+                  {/* Action row: Test (no upload) + Publish (production) */}
+                  <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
+                    <Btn
+                      onClick={handleTestOnboarding}
+                      disabled={testing || publishing}
+                      title="Render current textarea text and play it back. No upload, no Firestore write."
+                    >
+                      {testing ? "Generating…" : "▶ Test"}
+                    </Btn>
+                    <Btn
+                      onClick={handlePublishOnboarding}
+                      disabled={publishing || testing || saving}
+                      title="Render the SAVED script and upload to production. Save changes first."
+                      style={{ background: "rgba(239,68,68,0.12)", borderColor: "rgba(239,68,68,0.4)", color: "#f87171" }}
+                    >
+                      {publishing ? "Publishing…" : "⬆ Publish to production"}
+                    </Btn>
+                  </div>
+
+                  {/* Currently-published clip preview */}
+                  {profiles[selected]?.onboarding_voice_url && (
+                    <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.border}` }}>
+                      <div style={{ fontSize: "0.7rem", color: t.textMuted, marginBottom: 6 }}>
+                        Currently published in production:
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <audio
+                          controls
+                          src={profiles[selected].onboarding_voice_url}
+                          style={{ flex: 1, height: 32 }}
+                        />
+                        {profiles[selected].onboarding_version && (
+                          <span style={{ fontSize: "0.7rem", color: t.textFaint }}>
+                            v{new Date(profiles[selected].onboarding_version).toISOString().slice(0, 16).replace("T", " ")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}

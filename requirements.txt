@@ -20,3 +20,7 @@ tenacity==9.0.0
 structlog==24.4.0
 python-dotenv==1.0.1
 tiktoken==0.8.0
+# MP3 encoder for the onboarding voice clip. Pure pip — ships pre-built wheels
+# for cp37–cp312, no system ffmpeg dependency. ~6× smaller than the raw WAV
+# the Gemini TTS endpoint streams (672 KB → ~112 KB at 64 kbps mono).
+lameenc==1.8.1

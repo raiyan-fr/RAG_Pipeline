@@ -46,6 +46,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Reque
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
+from google.cloud.firestore_v1 import FieldFilter
 from app.dependencies import get_firestore_client, get_ingestion_service
 from app.services import (
     admin_session_service,
@@ -556,17 +557,69 @@ _BUILTIN_DEITY_KEYS = frozenset(_GEMINI_DEITY_CFG.keys()) | {"_default"}
 
 async def _load_deity_cfg_from_firestore(db, deity_key: str) -> dict:
     """Return merged deity config: Firestore override (if any) on top of
-    the hardcoded default. Only fields present in the Firestore doc override."""
+    the hardcoded default. Only fields present in the Firestore doc override.
+
+    onboarding_voice_url and onboarding_version are pass-through-only — they
+    exist only in Firestore (written by the regenerate-onboarding endpoint)
+    and are not in the hardcoded base."""
     base = dict(_GEMINI_DEITY_CFG.get(deity_key, _GEMINI_DEFAULT_CFG))
+    # Pre-seed the gendered default script so callers always see *some*
+    # value — Firestore overrides win below if present.
+    base["onboarding_script"] = _onboarding_script_default(deity_key)
     try:
         doc = await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).get()
         if doc.exists:
-            overrides = {k: v for k, v in (doc.to_dict() or {}).items()
+            data = doc.to_dict() or {}
+            overrides = {k: v for k, v in data.items()
                          if k in ("voice", "tempo", "style", "enabled") and v is not None}
             base.update(overrides)
+            # Pass through onboarding fields verbatim. URL/version exist only
+            # in Firestore (written by publish-onboarding); script may also
+            # come from there to override the hardcoded gendered default.
+            for k in ("onboarding_voice_url", "onboarding_version", "onboarding_script"):
+                if k in data and data[k] is not None:
+                    base[k] = data[k]
     except Exception:  # noqa: BLE001
         pass  # Firestore unavailable — fall back to hardcoded default
     return base
+
+
+# Per-deity onboarding voice scripts — used by the publish-onboarding endpoint
+# when the deity's Firestore doc has no onboarding_script override.
+#
+# Gendered Hindi verbs are pre-applied per deity:
+#   "sun loonga"  for male deities (krishna, shiva, khatoo_shyam, ganesh, bangla_muki_baba)
+#   "sun loongi"  for female deities (kali, lakshmi, maata_rani)
+#
+# Vocative also matches each deity's chat persona ("Mere priya" for the lord-style
+# voices, "Mere pyare bachche" for the parental ones). Admins can override the
+# whole string per deity via the admin panel — these are just sensible defaults.
+_ONBOARDING_SCRIPT_DEFAULT_MALE = (
+    "Mere priya, mujhse boli mein baat karni ho toh yeh button daba dena. "
+    "Pause hote hi main tumhari awaaz sun loonga — har din ek baar tumhare liye taiyaar hoon."
+)
+_ONBOARDING_SCRIPT_DEFAULT_FEMALE = (
+    "Mere pyaare bachche, mujhse boli mein baat karni ho toh yeh button daba dena. "
+    "Pause hote hi main tumhari awaaz sun loongi — har din ek baar tumhare liye taiyaar hoon."
+)
+_ONBOARDING_SCRIPT_DEFAULTS: dict[str, str] = {
+    "krishna":          _ONBOARDING_SCRIPT_DEFAULT_MALE,
+    "shiva":            _ONBOARDING_SCRIPT_DEFAULT_MALE,
+    "ganesh":           _ONBOARDING_SCRIPT_DEFAULT_MALE,
+    "bangla_muki_baba": _ONBOARDING_SCRIPT_DEFAULT_MALE,
+    "khatoo_shyam": (
+        "Mere pyare bachche, mujhse boli mein baat karni ho toh yeh button daba dena. "
+        "Pause hote hi main tumhari awaaz sun loonga — har din ek baar tumhare liye taiyaar hoon."
+    ),
+    "kali":             _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
+    "lakshmi":          _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
+    "maata_rani":       _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
+}
+
+
+def _onboarding_script_default(deity_key: str) -> str:
+    """Return the gendered default script for a deity, falling back to male."""
+    return _ONBOARDING_SCRIPT_DEFAULTS.get(deity_key, _ONBOARDING_SCRIPT_DEFAULT_MALE)
 
 
 @router.get("/voice-profiles")
@@ -587,6 +640,9 @@ async def list_voice_profiles() -> dict:
             "emoji": base_cfg.get("emoji", "✨"),
             "builtin": True,
             "enabled": cfg.get("enabled", True),
+            "onboarding_voice_url": cfg.get("onboarding_voice_url"),
+            "onboarding_version": cfg.get("onboarding_version"),
+            "onboarding_script": cfg.get("onboarding_script"),
         }
     # Default profile
     default_cfg = await _load_deity_cfg_from_firestore(db, "_default")
@@ -601,7 +657,7 @@ async def list_voice_profiles() -> dict:
     }
     # Custom (Firestore-only) deities — any doc with custom=True
     try:
-        docs = await db.collection(_VOICE_PROFILES_COLLECTION).where("custom", "==", True).get()
+        docs = await db.collection(_VOICE_PROFILES_COLLECTION).where(filter=FieldFilter("custom", "==", True)).get()
         for doc in docs:
             key = doc.id
             if key in result:
@@ -615,6 +671,9 @@ async def list_voice_profiles() -> dict:
                 "emoji": data.get("emoji", "✨"),
                 "builtin": False,
                 "enabled": data.get("enabled", True),
+                "onboarding_voice_url": data.get("onboarding_voice_url"),
+                "onboarding_version": data.get("onboarding_version"),
+                "onboarding_script": data.get("onboarding_script") or _onboarding_script_default(key),
             }
     except Exception:  # noqa: BLE001
         pass
@@ -626,6 +685,10 @@ class VoiceProfileUpdate(BaseModel):
     tempo: Optional[float] = None
     style: Optional[str] = None
     enabled: Optional[bool] = None
+    # Per-deity onboarding voice script — what gets TTS-rendered when admin
+    # clicks Publish. None leaves the existing value untouched; empty string
+    # is treated as "reset to default" by save_voice_profile.
+    onboarding_script: Optional[str] = None
 
 
 class VoiceProfileCreate(BaseModel):
@@ -689,12 +752,29 @@ async def save_voice_profile(deity: str, req: VoiceProfileUpdate) -> dict:
         patch["style"] = req.style
     if req.enabled is not None:
         patch["enabled"] = req.enabled
+    if req.onboarding_script is not None:
+        # Empty string → clear override so the gendered default takes over again.
+        # Otherwise keep what the admin typed, capped at 1 KB to stop runaway input.
+        stripped = req.onboarding_script.strip()
+        if not stripped:
+            from google.cloud.firestore_v1 import DELETE_FIELD  # noqa: PLC0415
+            patch["onboarding_script"] = DELETE_FIELD
+        else:
+            if len(stripped) > 1024:
+                raise HTTPException(status_code=400, detail="onboarding_script must be ≤ 1024 chars")
+            patch["onboarding_script"] = stripped
     if not patch:
         raise HTTPException(status_code=400, detail="Nothing to update")
 
     await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).set(patch, merge=True)
     cfg = await _load_deity_cfg_from_firestore(db, deity_key)
-    return {"deity": deity_key, "voice": cfg.get("voice"), "tempo": cfg.get("tempo"), "style": cfg.get("style")}
+    return {
+        "deity": deity_key,
+        "voice": cfg.get("voice"),
+        "tempo": cfg.get("tempo"),
+        "style": cfg.get("style"),
+        "onboarding_script": cfg.get("onboarding_script"),
+    }
 
 
 @router.delete("/voice-profiles/{deity}")
@@ -715,6 +795,158 @@ async def delete_voice_profile(deity: str) -> dict:
         raise HTTPException(status_code=404, detail=f"Deity {deity_key!r} not found")
     await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).delete()
     return {"deity": deity_key, "deleted": True}
+
+
+@router.post("/voice-profiles/{deity}/publish-onboarding")
+async def publish_onboarding_clip(deity: str) -> dict:
+    """Render the deity's *saved* onboarding voice script with its voice profile,
+    upload as WAV to the deity-media bucket, and persist URL+version to
+    voice_profiles/{deity}.
+
+    Source of the script: the `onboarding_script` field on the deity's
+    Firestore doc. Falls back to the gendered per-deity default in
+    _ONBOARDING_SCRIPT_DEFAULTS when no override is saved.
+
+    Workflow expected from the admin panel:
+      1. Edit textarea → click "Save Changes" (persists script to Firestore).
+      2. Click "Test" → calls /tts with current textarea content (no upload,
+         used for trial-and-error without overwriting prod).
+      3. Click "Publish" → this endpoint reads the SAVED script and writes
+         the rendered clip to GCS + Firestore, where production picks it up
+         via the server-proxied /api/gods/onboarding-clips route.
+
+    Zero TTS API calls happen during the actual tutorial — the user app
+    plays the pre-rendered MP3 directly from the public deity-media bucket,
+    so daily voice credits are never decremented.
+
+    Output is encoded as 64 kbps mono MP3 (lameenc) so the file stays under
+    ~120 KB for a 14s clip — uncompressed WAV at the same length is ~670 KB.
+    """
+    import time as _time  # noqa: PLC0415
+
+    deity_key = _GOD_ALIASES_GLOBAL.get(deity.lower().strip(), deity.lower().strip())
+    db = get_firestore_client()
+
+    # Verify deity exists in either the hardcoded set or Firestore.
+    if deity_key not in _BUILTIN_DEITY_KEYS:
+        doc = await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).get()
+        if not doc.exists:
+            raise HTTPException(status_code=404, detail=f"Unknown deity: {deity_key!r}")
+
+    deity_cfg = await _load_deity_cfg_from_firestore(db, deity_key)
+    style_instruction = deity_cfg.get("style", "")
+    # Script: saved override → gendered default. Never empty by construction
+    # (deity_cfg always seeds the default first), but guard anyway.
+    script = (deity_cfg.get("onboarding_script") or _onboarding_script_default(deity_key)).strip()
+    if not script:
+        raise HTTPException(status_code=400, detail="No onboarding script available for this deity")
+
+    # Wrap meta-directives in voice_instructions tags so Gemini treats them as
+    # stage directions, not text to read aloud (same pattern as /tts above).
+    tts_contents = (
+        f"<voice_instructions>\n{style_instruction}\n</voice_instructions>\n\n{script}"
+    ) if style_instruction else script
+
+    from google import genai          # noqa: PLC0415
+    from google.genai import types as _gtypes  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+
+    _settings = get_settings()
+    _gai = genai.Client(
+        vertexai=True,
+        project=_settings.google_cloud_project,
+        location="us-central1",
+    )
+
+    # Collect the full PCM stream to bytes — for a 5–8s clip this is well under
+    # 500 KB so single-shot collection is fine (no need to stream to GCS).
+    loop = asyncio.get_event_loop()
+
+    def _generate_pcm() -> bytes:
+        chunks: list[bytes] = []
+        try:
+            for _chunk in _gai.models.generate_content_stream(
+                model="gemini-2.5-flash-preview-tts",
+                contents=tts_contents,
+                config=_gtypes.GenerateContentConfig(
+                    response_modalities=["AUDIO"],
+                    speech_config=_gtypes.SpeechConfig(
+                        voice_config=_gtypes.VoiceConfig(
+                            prebuilt_voice_config=_gtypes.PrebuiltVoiceConfig(
+                                voice_name=deity_cfg.get("voice", "Puck"),
+                            )
+                        )
+                    ),
+                ),
+            ):
+                try:
+                    _pcm = _chunk.candidates[0].content.parts[0].inline_data.data
+                    if _pcm:
+                        chunks.append(_pcm)
+                except (IndexError, AttributeError):
+                    pass
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(str(exc)) from exc
+        return b"".join(chunks)
+
+    try:
+        pcm = await loop.run_in_executor(None, _generate_pcm)
+    except RuntimeError as exc:
+        logger.warning("onboarding_tts_failed", deity=deity_key, error=str(exc))
+        raise HTTPException(status_code=503, detail=f"TTS generation failed: {exc}") from exc
+
+    if not pcm:
+        raise HTTPException(status_code=503, detail="TTS returned no audio data")
+
+    # Encode the raw PCM (24kHz 16-bit mono) to MP3 at 64 kbps mono.
+    # 64 kbps voice is indistinguishable from the source for spoken content
+    # and lands a 14s clip around ~110 KB vs ~670 KB for uncompressed WAV.
+    # lameenc ships pre-built wheels (no ffmpeg dependency on the runtime).
+    import lameenc  # noqa: PLC0415
+
+    def _pcm_to_mp3(pcm_bytes: bytes) -> bytes:
+        encoder = lameenc.Encoder()
+        encoder.set_bit_rate(64)
+        encoder.set_in_sample_rate(24000)
+        encoder.set_channels(1)
+        encoder.set_quality(2)  # 0=best/slowest, 9=worst/fastest. 2 is the sweet spot.
+        mp3 = encoder.encode(pcm_bytes)
+        mp3 += encoder.flush()
+        return mp3
+
+    mp3_bytes = await loop.run_in_executor(None, _pcm_to_mp3, pcm)
+
+    # Upload to the existing deity-media bucket under onboarding/ so the same
+    # public-read IAM that already powers deity images/music applies here too.
+    bucket = _require_bucket()
+    object_name = f"onboarding/{deity_key}.mp3"
+    project = _settings.google_cloud_project
+    url = await _dms.upload_file(project, bucket, object_name, mp3_bytes, "audio/mpeg")
+
+    # Bump version (unix ms) so frontends can cache-bust when content changes.
+    version = int(_time.time() * 1000)
+    await db.collection(_VOICE_PROFILES_COLLECTION).document(deity_key).set(
+        {
+            "onboarding_voice_url": url,
+            "onboarding_version": version,
+        },
+        merge=True,
+    )
+
+    logger.info(
+        "onboarding_clip_published",
+        deity=deity_key,
+        pcm_bytes=len(pcm),
+        mp3_bytes=len(mp3_bytes),
+        version=version,
+        script_len=len(script),
+    )
+    return {
+        "deity": deity_key,
+        "onboarding_voice_url": url,
+        "onboarding_version": version,
+        "size_kb": round(len(mp3_bytes) / 1024, 1),
+    }
 
 
 # ── end Voice-profile management ─────────────────────────────────────────────
@@ -1534,8 +1766,8 @@ async def upload_bulk_scriptures(
                         )
                     else:
                         old = await db.collection("chunks").where(
-                            "doc_id", "==", doc_id
-                        ).where("language", "==", p["language"]).get()
+                            filter=FieldFilter("doc_id", "==", doc_id)
+                        ).where(filter=FieldFilter("language", "==", p["language"])).get()
                         for o in old:
                             await o.reference.delete()
                         archive_info = {"archived_count": 0, "archive_batch_id": None}
@@ -1626,16 +1858,16 @@ async def list_scriptures() -> dict[str, Any]:
 async def delete_scripture(god: str, book: str, language: str = "", request: Request = None) -> dict[str, Any]:
     db = get_firestore_client()
     doc_id = f"{god.lower()}_{book.lower()}"
-    q = db.collection("chunks").where("doc_id", "==", doc_id)
+    q = db.collection("chunks").where(filter=FieldFilter("doc_id", "==", doc_id))
     if language:
-        q = q.where("language", "==", language)
+        q = q.where(filter=FieldFilter("language", "==", language))
     chunks = await q.get()
     for c in chunks:
         await c.reference.delete()
 
-    doc_q = db.collection("documents").where("metadata.god", "==", god.lower()).where("metadata.book", "==", book.lower())
+    doc_q = db.collection("documents").where(filter=FieldFilter("metadata.god", "==", god.lower())).where(filter=FieldFilter("metadata.book", "==", book.lower()))
     if language:
-        doc_q = doc_q.where("language", "==", language)
+        doc_q = doc_q.where(filter=FieldFilter("language", "==", language))
     docs_to_del = await doc_q.get()
     for d in docs_to_del:
         await d.reference.delete()
