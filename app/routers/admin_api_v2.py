@@ -1468,7 +1468,7 @@ async def _sync_remote_config_safe(god, book, languages, chapters_count=0):
 
 async def _update_job(db, job_id, patch):
     patch["updated_at"] = datetime.now(timezone.utc)
-    await db.collection("ingestion_jobs").document(job_id).set(patch, merge=True)
+    await db.collection("ingestion_jobs").document(job_id).update(patch)
 
 
 @router.post("/scriptures/upload-bulk", status_code=202)
@@ -1501,15 +1501,17 @@ async def upload_bulk_scriptures(
             "language": lang, "text": text, "text_len": len(text),
         })
 
-    await _update_job(db, job_id, {
+    await db.collection("ingestion_jobs").document(job_id).set({
         "job_id": job_id, "type": "bulk_upload", "status": "processing",
         "total_files": len(parsed_files), "completed_files": 0,
-        "files": [
-            {"filename": p["filename"], "god": p["god"], "book": p["book"],
-             "language": p["language"], "status": "queued"} for p in parsed_files
-        ],
+        "files": {
+            str(i): {"filename": p["filename"], "god": p["god"], "book": p["book"],
+                     "language": p["language"], "status": "queued"}
+            for i, p in enumerate(parsed_files)
+        },
         "create_backup": create_backup, "sync_remote_config": sync_remote_config,
         "initiated_by": actor, "created_at": datetime.now(timezone.utc),
+        "updated_at": datetime.now(timezone.utc),
     })
 
     async def _do_bulk():
