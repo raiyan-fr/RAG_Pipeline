@@ -192,7 +192,7 @@ def test_get_ingestion_service_does_not_raise_name_error():
         deps.get_ingestion_service.cache_clear()
 
         try:
-            result = deps.get_ingestion_service()
+            deps.get_ingestion_service()
         except NameError as e:
             pytest.fail(f"get_ingestion_service() raised NameError: {e}")
         finally:
