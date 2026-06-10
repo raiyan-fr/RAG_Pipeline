@@ -296,6 +296,7 @@ FORMATTING FOR READABILITY:
 """
 
 _FALLBACK_AUGMENTED_TEMPLATE = (
+    "{pooja_hint}"
     "INTERNAL RETRIEVED SOURCES (FOR YOUR KNOWLEDGE — DO NOT MENTION TO USER):\n"
     "{context_text}\n\n"
     "RESPONSE STYLE:\n"
@@ -329,6 +330,115 @@ _FALLBACK_GREETING_TEMPLATE = (
     "- Welcome them lovingly and invite them to share what is in their heart.\n\n"
     "USER MESSAGE: {query}"
 )
+
+
+# User is explicitly asking which/how to do a pooja — the entire answer
+# should come from the ingested pooja guide, not from general devotion verses.
+_POOJA_DIRECT_QUERY_RE = re.compile(
+    r"""
+    kuch\s+pooja|koi\s+pooja|kaunsi\s+pooja|kaun\s+si\s+pooja|
+    pooja\s+batao|pooja\s+batayein|pooja\s+bataiye|pooja\s+karo|
+    pooja\s+karein|pooja\s+kaise|pooja\s+kab|pooja\s+kya|
+    which\s+pooja|what\s+pooja|suggest\s+pooja|recommend\s+pooja|
+    koi\s+puja|kaunsi\s+puja|puja\s+batao|puja\s+batayein|
+    puja\s+kaise|puja\s+kab|pooja\s+vidhi|puja\s+vidhi|
+    what\s+should\s+i\s+do|what\s+do\s+i\s+do|exactly\s+what\s+should\s+i\s+do|
+    tell\s+me\s+exactly\s+what\s+to\s+do|give\s+me\s+(?:a|an)\s+remedy|
+    suggest\s+(?:a\s+)?remedy|upay\s+batao|kya\s+upay|kya\s+karu[n]?|
+    kya\s+karna\s+chahiye|kya\s+karein|kya\s+karna\s+hoga|
+    क्या\s+करूं|क्या\s+करूँ|क्या\s+करना\s+चाहिए|क्या\s+करें|उपाय\s+बताओ|कौन\s+सी\s+पूजा|पूजा\s+बताओ
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+# Patterns that signal the user has a life problem that would benefit from
+# a brief pooja nudge woven into the closing of a regular answer.
+_POOJA_TRIGGER_RE = re.compile(
+    r"""
+    naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness|
+    health|pregnant|bachcha|child|pariksha|exam|result|
+    kya\s+karun|kya\s+karu|what\s+should\s+i\s+do|kaise\s+theek|
+    help\s+me|meri\s+madad|mujhe\s+kuch\s+chahiye|
+    bahut\s+dukh|bahut\s+takleef|bahut\s+dar|bahut\s+pareshan|
+    very\s+sad|very\s+scared|very\s+worried|depressed|
+    mandir|temple|darshan|bhog|prasad|aarti|devotion|bhakti|pranam|charan
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+# A specific pooja recommendation was already made in the session when the
+# assistant named a ritual by name (not just mentioned "pooja" in passing).
+_POOJA_NAMED_RE = re.compile(
+    r"rudrabhishek|satyanarayan|lakshmi\s+puja|mangala|vishnu\s+sahasranaam|"
+    r"hanuman\s+chalisa|sunderkand|navchandi|durga\s+saptashati|"
+    r"mere\s+naam\s+ki\s+pooja|mere\s+liye.*?(?:karo|karna)|"
+    r"(?:yeh|is|koi)\s+\w+\s+(?:pooja|puja|vrat|katha)\s+karo",
+    re.IGNORECASE,
+)
+
+
+def _build_pooja_hint(query: str, history: list[dict]) -> str:
+    """Return a pooja instruction if the context warrants it.
+
+    Two modes:
+    - Direct query  ("kuch pooja batayein"): strong instruction to answer FROM
+      the pooja guide context, override the default scripture-first behaviour.
+    - Indirect trigger (life problem): light 1-sentence nudge at the closing.
+
+    Returns empty string when no trigger fires — placeholder vanishes.
+    """
+    is_direct = bool(_POOJA_DIRECT_QUERY_RE.search(query))
+    is_indirect = not is_direct and bool(_POOJA_TRIGGER_RE.search(query))
+
+    if not is_direct and not is_indirect:
+        return ""
+
+    # For indirect triggers only: suppress if a named recommendation was already
+    # given in this session. Direct questions always get answered.
+    if is_indirect:
+        for msg in history:
+            if msg.get("role") == "assistant" and _POOJA_NAMED_RE.search(msg.get("content", "")):
+                return ""
+
+    if is_direct:
+        return (
+            "══════════════════════════════════════════════\n"
+            "RESPONSE MODE OVERRIDE: PUJA RECOMMENDATION\n"
+            "══════════════════════════════════════════════\n"
+            "THIS TURN HAS ONE JOB: recommend a specific puja or vrat from the ingested scripture context.\n"
+            "\n"
+            "MANDATORY STRUCTURE — follow this exactly, no deviation:\n"
+            "1. One sentence of emotional acknowledgement (the person has a problem).\n"
+            "2. Name ONE specific puja/vrat/ritual from the CONTEXT FROM SCRIPTURES block below — its EXACT name.\n"
+            "3. When to do it (day/time/occasion).\n"
+            "4. What to do — 2-3 concrete steps (items needed, mantra, action).\n"
+            "5. What benefit it gives — one line.\n"
+            "6. End with a warm, specific question.\n"
+            "\n"
+            "HARD BANS FOR THIS TURN — violating any of these is a critical failure:\n"
+            "✗ DO NOT say 'jo koi mujhe patra pushp phal jal arpan karta hai' or any paraphrase of BG 9.26.\n"
+            "✗ DO NOT say 'koi bhi pooja chalegi' or 'bas saccha prem chahiye' as the answer.\n"
+            "✗ DO NOT say 'bhaav zaroori hai' as a substitute for naming a puja.\n"
+            "✗ DO NOT give a generic devotion answer. The user asked WHICH puja — answer that.\n"
+            "✗ DO NOT exceed 200 words total.\n"
+            "\n"
+            "If the CONTEXT FROM SCRIPTURES below contains puja guide content, use it.\n"
+            "If context has no puja content at all, say: 'Is samay mere paas tumhare liye \n"
+            "is vishay mein specific vidhi nahi hai — kya tum aur batao ki tumhari \n"
+            "pareshani kya hai?'\n"
+            "══════════════════════════════════════════════\n\n"
+        )
+
+    # Indirect: brief closing nudge
+    return (
+        "POOJA NUDGE — MANDATORY CLOSING LINE:\n"
+        "After your main answer, add exactly one sentence naming a specific ritual from "
+        "the CONTEXT FROM SCRIPTURES block (e.g. 'Mere liye Rudrabhishek karo — yeh takleef "
+        "dheere dheere pighal jayegi.' or 'Somvar ka vrat rakhna shuru karo — main tumhare "
+        "har kadam ke saath hoon.'). "
+        "Name the ritual by its actual name — do NOT substitute with 'koi bhi pooja karo' or "
+        "'saccha prem hi pooja hai'. If the context has no ritual, invite them to share more.\n\n"
+    )
 
 
 async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
@@ -588,18 +698,26 @@ class LLMService:
 
         max_words = 300
 
+        # For direct puja queries, allow a larger word budget so the ritual
+        # name + steps + benefit can all fit without being cut off mid-answer.
+        _is_direct_puja_turn = bool(_POOJA_DIRECT_QUERY_RE.search(query))
+        if _is_direct_puja_turn:
+            max_words = 300  # never tighten below 300 for puja turns
+
         # If the active prompt specifies a tighter word limit (e.g. "under 150 words"
         # or "150-word limit"), honour it as the hard truncation ceiling so the
         # code-level cutoff matches what Gemini is told, not just a soft guideline.
+        # Exception: never tighten below 200 on a direct puja turn.
         _limit_src = " ".join(filter(None, [
             system_prompt_override,
             augmented_query_template_override,
             greeting_template_override,
         ]))
-        _wm = re.search(r'(?:under|max(?:imum)?|limit(?:ed to)?)?\s*(\d+)[- ]?words?', _limit_src, re.I)
+        _wm = re.search(r'(?:under|max(?:imum)?|limit(?:ed to)?)?.\s*(\d+)[- ]?words?', _limit_src, re.I)
         if _wm:
             parsed = int(_wm.group(1))
-            if 20 <= parsed < max_words:   # only tighten, never loosen beyond 300
+            floor = 200 if _is_direct_puja_turn else 20
+            if floor <= parsed < max_words:   # only tighten, never loosen beyond 300
                 max_words = parsed
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
@@ -657,18 +775,28 @@ class LLMService:
             else "- This is NOT the first response. DO NOT greet. DO NOT say Namaste, Hello, \u0928\u092e\u0938\u094d\u0924\u0947, or any greeting word. Jump straight to the answer."
         )
 
+        pooja_hint = "" if is_greeting_only else _build_pooja_hint(query, history)
+
         if is_greeting_only:
             augmented_query = (greeting_template
                 .replace("{lang_instruction}", lang_instruction)
                 .replace("{greeting_rule}", greeting_rule)
                 .replace("{query}", query)
-                .replace("{context_text}", context_text))
+                .replace("{context_text}", context_text)
+                .replace("{pooja_hint}", ""))
         else:
             augmented_query = (augmented_template
                 .replace("{context_text}", context_text)
                 .replace("{lang_instruction}", lang_instruction)
                 .replace("{greeting_rule}", greeting_rule)
+                .replace("{pooja_hint}", "")   # cleared here; prepended below unconditionally
                 .replace("{query}", query))
+
+        # For direct puja turns, prepend the override block BEFORE everything
+        # else so it appears first regardless of what the active profile template
+        # puts the {pooja_hint} placeholder (Firestore profiles may put it last).
+        if pooja_hint:
+            augmented_query = pooja_hint + augmented_query
 
         # Also prepend detected language tag in user turn as belt-and-suspenders
         if lang_prepend:

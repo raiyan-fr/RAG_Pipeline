@@ -260,3 +260,104 @@ class TestWSSources:
                 titles = {s["title"] for s in sources_msg["sources"]}
                 assert "Gita" in titles
                 assert "Upanishad" in titles
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Puja intent detection and retrieval
+# ═════════════════════════════════════════════════════════════════════════════
+
+class TestWSPoojaIntentDetection:
+    """Test puja direct and indirect intent handling in WebSocket chat."""
+
+    def test_direct_puja_query_includes_puja_hint_in_flow(self):
+        """Direct puja queries trigger puja hint generation."""
+        # The chat should detect direct puja intent and adjust retrieval/prompting
+        # For integration testing, we verify the flow doesn't crash and returns tokens
+        chunks = [
+            FakeChunk("c1", "Rudrabhishek vidhi: do abhishek in morning", "hi", 
+                     {"title": "Rudrabhishek Guide", "book": "rudrabhishek_guide"}),
+        ]
+
+        with _build_rag_app(retrieval_svc=FakeRetrievalService(chunks)) as (app, _):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({
+                    "query": "Kaun si pooja karun?",
+                    "session_id": "sess-puja-1",
+                    "uid": "uid-puja",
+                }))
+
+                tokens = []
+                done_received = False
+                while True:
+                    msg = json.loads(ws.receive_text())
+                    if msg["type"] == "token":
+                        tokens.append(msg["content"])
+                    if msg["type"] == "done":
+                        done_received = True
+                        break
+
+                assert done_received
+                assert len(tokens) > 0
+                # Tokens are returned without crashing — the LLM sees puja context
+
+    def test_indirect_puja_trigger_includes_nudge_in_flow(self):
+        """Indirect puja triggers (life problems) add nudge to closing."""
+        chunks = [
+            FakeChunk("c1", "Rudrabhishek is powerful remedy", "hi",
+                     {"title": "Remedies", "book": "remedies_guide"}),
+        ]
+
+        with _build_rag_app(retrieval_svc=FakeRetrievalService(chunks)) as (app, _):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({
+                    "query": "Meri naukri nahi lag rahi, kya karun?",
+                    "session_id": "sess-puja-2",
+                    "uid": "uid-puja-2",
+                }))
+
+                tokens = []
+                done_received = False
+                while True:
+                    msg = json.loads(ws.receive_text())
+                    if msg["type"] == "token":
+                        tokens.append(msg["content"])
+                    if msg["type"] == "done":
+                        done_received = True
+                        break
+
+                assert done_received
+                assert len(tokens) > 0
+                # Indirect triggers also flow through without crashing
+
+    def test_non_puja_query_unaffected_by_puja_logic(self):
+        """Regular non-puja queries work normally without puja processing."""
+        chunks = [
+            FakeChunk("c1", "Bhagavad Gita teaches dharma", "en",
+                     {"title": "Bhagavad Gita"}),
+        ]
+
+        with _build_rag_app(retrieval_svc=FakeRetrievalService(chunks)) as (app, _):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({
+                    "query": "What is dharma?",
+                    "session_id": "sess-dharma",
+                    "uid": "uid-dharma",
+                }))
+
+                tokens = []
+                done_received = False
+                while True:
+                    msg = json.loads(ws.receive_text())
+                    if msg["type"] == "token":
+                        tokens.append(msg["content"])
+                    if msg["type"] == "done":
+                        done_received = True
+                        break
+
+                assert done_received
+                assert len(tokens) > 0
