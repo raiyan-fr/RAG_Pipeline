@@ -612,15 +612,14 @@ class TestPoojaGuideBooksMapping:
 
     def test_pooja_guide_books_normalization(self):
         """Puja book names are normalized (lowercased, whitespace stripped)."""
-        db, _ = _make_firestore_col([])
-        
+
         # Simulate a mapping with non-normalized input
         mapping_dict = {
             "corpus_god": "KRISHNA",
             "allowed_books": ["GITA"],
             "pooja_guide_books": ["  Rudrabhishek_Guide  ", "SOMVAR_VRAT"],
         }
-        
+
         # The endpoint would normalize these
         # pooja_guide_books = [b.lower().strip() for b in req.pooja_guide_books if b.strip()]
         normalized = [b.lower().strip() for b in mapping_dict["pooja_guide_books"] if b.strip()]
@@ -634,7 +633,7 @@ class TestPoojaGuideBooksMapping:
             "allowed_books": ["shiva_purana"],
             "pooja_guide_book": "rudrabhishek_guide",  # OLD: singular
         }
-        
+
         # When loading, backend should promote it to list
         puja_books = (
             [old_mapping["pooja_guide_book"]]

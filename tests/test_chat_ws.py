@@ -273,7 +273,7 @@ class TestWSPoojaIntentDetection:
         # The chat should detect direct puja intent and adjust retrieval/prompting
         # For integration testing, we verify the flow doesn't crash and returns tokens
         chunks = [
-            FakeChunk("c1", "Rudrabhishek vidhi: do abhishek in morning", "hi", 
+            FakeChunk("c1", "Rudrabhishek vidhi: do abhishek in morning", "hi",
                      {"title": "Rudrabhishek Guide", "book": "rudrabhishek_guide"}),
         ]
 
@@ -299,6 +299,8 @@ class TestWSPoojaIntentDetection:
 
                 assert done_received
                 assert len(tokens) > 0
+
+
                 # Tokens are returned without crashing — the LLM sees puja context
 
     def test_indirect_puja_trigger_includes_nudge_in_flow(self):

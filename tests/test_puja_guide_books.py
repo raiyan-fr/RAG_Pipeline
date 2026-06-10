@@ -80,7 +80,7 @@ class TestDeityMappingUpsertEndpoint:
         )
 
         with patch("app.routers.admin_api_v2.get_firestore_client", return_value=mock_db):
-            result = asyncio.run(upsert_deity_mapping("shiva", req))
+            asyncio.run(upsert_deity_mapping("shiva", req))
 
         # Verify set() was called with cleaned pooja_guide_books
         mock_doc_ref.set.assert_called_once()

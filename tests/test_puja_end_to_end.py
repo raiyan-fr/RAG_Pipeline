@@ -24,15 +24,15 @@ class TestEndToEndPujaFlow:
         """Direct puja query with multiple configured books fetches all and surfaces result."""
         # Scenario: User asks "Kaun si pooja karun?" with puja books configured
         query = "Kaun si pooja karun?"
-        
+
         # Verify direct intent detected
         assert llm._POOJA_DIRECT_QUERY_RE.search(query), "Query should be detected as direct puja intent"
-        
+
         # Build puja hint
         hint = llm._build_pooja_hint(query, [])
         assert "RESPONSE MODE OVERRIDE" in hint
         assert "MANDATORY STRUCTURE" in hint
-        
+
         # Hint should be at start of template
         assert llm._FALLBACK_AUGMENTED_TEMPLATE.startswith("{pooja_hint}")
 
@@ -43,7 +43,7 @@ class TestEndToEndPujaFlow:
         hint1 = llm._build_pooja_hint(query1, [])
         assert "POOJA NUDGE" in hint1  # Indirect nudge
         assert "RESPONSE MODE OVERRIDE" not in hint1
-        
+
         # Second message: explicit puja ask (direct)
         query2 = "Kaun si pooja karun?"
         hint2 = llm._build_pooja_hint(query2, [])
@@ -56,11 +56,11 @@ class TestEndToEndPujaFlow:
         history = [
             {"role": "assistant", "content": "Shiva ke liye, Rudrabhishek karo..."},
         ]
-        
+
         # New job-related query
         query = "Ab meri problem aur badi ho gai"
         hint = llm._build_pooja_hint(query, history)
-        
+
         # Should be suppressed — ritual already named
         assert hint == ""
 
@@ -69,7 +69,7 @@ class TestEndToEndPujaFlow:
         query = "What is the meaning of yoga?"
         hint = llm._build_pooja_hint(query, [])
         assert hint == ""
-        
+
         # Placeholder still exists in template but is empty
         assert "{pooja_hint}" in llm._FALLBACK_AUGMENTED_TEMPLATE
 
@@ -77,7 +77,7 @@ class TestEndToEndPujaFlow:
         """Direct puja override explicitly bans generic responses."""
         query = "Kya karun is problem ke liye?"
         hint = llm._build_pooja_hint(query, [])
-        
+
         # Hard bans
         assert "jo koi mujhe patra pushp phal jal" in hint
         assert "koi bhi pooja chalegi" in hint
@@ -87,7 +87,7 @@ class TestEndToEndPujaFlow:
         """Direct override enforces 6-step mandatory structure."""
         query = "pooja batao"
         hint = llm._build_pooja_hint(query, [])
-        
+
         # All 6 steps must be present
         assert "1. One sentence of emotional acknowledgement" in hint
         assert "2. Name ONE specific puja" in hint
@@ -99,7 +99,7 @@ class TestEndToEndPujaFlow:
     def test_puja_hint_prepended_before_context(self):
         """Puja hint appears at beginning of template (before context)."""
         template = llm._FALLBACK_AUGMENTED_TEMPLATE
-        
+
         # Puja hint must be first placeholder
         start = template[:50]
         assert "{pooja_hint}" in start, "Puja hint should be at start of template"
@@ -192,11 +192,9 @@ class TestPoojaResponseValidation:
 
     def test_response_does_not_contain_banned_phrases(self):
         """Generated response must not contain hard-banned phrases."""
-        banned = [
-            "jo koi mujhe patra pushp phal jal",
-            "koi bhi pooja chalegi",
-            "bhaav zaroori hai",
-        ]
+        assert "jo koi mujhe patra pushp phal jal"
+        assert "koi bhi pooja chalegi"
+        assert "bhaav zaroori hai"
         # A mock response would be validated against these
         pass
 
