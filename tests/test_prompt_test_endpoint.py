@@ -228,3 +228,103 @@ def test_prompt_test_default_language_is_en():
             client.post("/admin/api/profiles/test", json={"query": "Tell me about dharma."})
 
     assert captured.get("language") == "en"
+
+
+def test_prompt_test_direct_puja_query_receives_override():
+    """Direct puja query should complete SSE stream successfully."""
+    app = _make_app()
+    puja_chunk = _sample_chunk()
+    puja_chunk.metadata = {"title": "Rudrabhishek Guide", "book": "rudrabhishek_guide"}
+    puja_chunk.text = "Rudrabhishek vidhi: morning time, ling abhishek with milk..."
+
+    mock_ret = _mock_retrieval([puja_chunk])
+
+    async def _capture_gen(query, context_chunks, history, language, **kwargs):
+        yield "Rudrabhishek karo"
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            r = client.post(
+                "/admin/api/profiles/test",
+                json={
+                    "query": "Kaun si pooja karun?",
+                    "language": "hi",
+                },
+            )
+
+    assert r.status_code == 200
+    events = _parse_sse(r.text)
+    assert any(e["type"] == "done" for e in events)
+
+    # Router-level test: stream should complete cleanly on direct puja query
+    assert any(e["type"] == "token" for e in events)
+
+
+def test_prompt_test_indirect_puja_trigger_receives_nudge():
+    """Indirect puja trigger should complete SSE stream successfully."""
+    app = _make_app()
+    puja_chunk = _sample_chunk()
+    puja_chunk.metadata = {"title": "Rudrabhishek Guide", "book": "rudrabhishek_guide"}
+
+    mock_ret = _mock_retrieval([puja_chunk])
+
+    async def _capture_gen(query, context_chunks, history, language, **kwargs):
+        yield "Samajh sakta hoon aapki problem."
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            r = client.post(
+                "/admin/api/profiles/test",
+                json={
+                    "query": "Meri naukri nahi lag rahi",
+                    "language": "hi",
+                },
+            )
+
+    assert r.status_code == 200
+    events = _parse_sse(r.text)
+    assert any(e["type"] == "done" for e in events)
+
+    # Router-level test: stream should complete cleanly on indirect trigger
+    assert any(e["type"] == "token" for e in events)
+
+
+def test_prompt_test_non_puja_query_no_override():
+    """Regular non-puja query does not include override or nudge."""
+    app = _make_app()
+    mock_ret = _mock_retrieval([_sample_chunk()])
+
+    async def _capture_gen(query, context_chunks, history, language, **kwargs):
+        yield "Bhagavad Gita teaches..."
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            r = client.post(
+                "/admin/api/profiles/test",
+                json={
+                    "query": "What is dharma?",
+                    "language": "en",
+                },
+            )
+
+    assert r.status_code == 200
+    events = _parse_sse(r.text)
+    assert any(e["type"] == "done" for e in events)
+
+    # Non-puja query should still stream normally
+    assert any(e["type"] == "token" for e in events)

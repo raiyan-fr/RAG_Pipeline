@@ -9,6 +9,7 @@
 //                     `god` field stored on Firestore chunks (e.g. "khatushaam")
 //   • Allowed books — toggle which books are included in retrieval;
 //                     no books selected = all books allowed (no restriction)
+//   • Pooja guide book — optional dedicated book for targeted puja retrieval
 //
 // Layout:
 //   Left panel  — list of all known deities (from voice profiles + Firestore docs)
@@ -42,7 +43,7 @@ export default function DeityMappingsPage() {
   const [toast, setToast] = useState(null);
 
   // Raw data from API
-  const [mappings, setMappings] = useState({});          // { deity_key: { corpus_god, allowed_books, display_name } }
+  const [mappings, setMappings] = useState({});          // { deity_key: { corpus_god, allowed_books, display_name, pooja_guide_books } }
   const [available, setAvailable] = useState([]);        // [{ god, book, title }]
   const [voiceDeities, setVoiceDeities] = useState([]);  // [{ key, label }] from voice profiles
 
@@ -131,6 +132,8 @@ export default function DeityMappingsPage() {
       corpus_god: defaultCorpusGod,
       allowed_books: existing.allowed_books || [],
       display_name: existing.display_name || capitalize(key),
+      // support old single-string field gracefully
+      pooja_guide_books: existing.pooja_guide_books || (existing.pooja_guide_book ? [existing.pooja_guide_book] : []),
     });
     setIsDirty(false);
   }
@@ -150,6 +153,15 @@ export default function DeityMappingsPage() {
     patchDraft({ allowed_books: next });
   }
 
+  function togglePoojaBook(bookId) {
+    const current = (draft.pooja_guide_books || []).map(b => b.toLowerCase());
+    const id = bookId.toLowerCase();
+    const next = current.includes(id)
+      ? current.filter(b => b !== id)
+      : [...current, id];
+    patchDraft({ pooja_guide_books: next });
+  }
+
   // ── save ─────────────────────────────────────────────────────────────────
   async function save() {
     if (!selected || !draft) return;
@@ -159,6 +171,7 @@ export default function DeityMappingsPage() {
         corpus_god: draft.corpus_god.trim().toLowerCase(),
         allowed_books: draft.allowed_books,
         display_name: draft.display_name,
+        pooja_guide_books: draft.pooja_guide_books || [],
       });
       setMappings(m => ({ ...m, [selected]: resp.mapping }));
       setIsDirty(false);
@@ -180,7 +193,7 @@ export default function DeityMappingsPage() {
       const next = { ...mappings };
       delete next[selected];
       setMappings(next);
-      setDraft({ corpus_god: selected, allowed_books: [], display_name: capitalize(selected) });
+      setDraft({ corpus_god: selected, allowed_books: [], display_name: capitalize(selected), pooja_guide_books: [] });
       setIsDirty(false);
       setToast({ message: `Mapping removed — defaults restored`, type: "info" });
     } catch (err) {
@@ -390,6 +403,61 @@ export default function DeityMappingsPage() {
                   />
                 </div>
 
+                {/* Pooja guide books */}
+                <div style={{ marginBottom: 24 }}>
+                  <div style={{ fontSize: "0.78rem", color: t.textMuted, fontWeight: 600, marginBottom: 4 }}>
+                    Puja guide books
+                    <span style={{ fontWeight: 400, marginLeft: 6, color: t.textFaint }}>— checked books are targeted first on remedy / upay queries</span>
+                  </div>
+                  <div style={{ fontSize: "0.72rem", color: t.textFaint, marginBottom: 10 }}>
+                    {(draft?.pooja_guide_books?.length || 0) === 0
+                      ? "None selected — will search across all allowed books."
+                      : `${draft.pooja_guide_books.length} book(s) targeted for puja queries.`}
+                  </div>
+                  {scriptureOptions.length === 0 ? (
+                    <div style={{ fontSize: "0.78rem", color: t.textFaint }}>No scriptures available — upload books first.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {scriptureOptions.map(s => {
+                        const checked = (draft?.pooja_guide_books || [])
+                          .map(b => b.toLowerCase())
+                          .includes(s.book.toLowerCase());
+                        return (
+                          <label
+                            key={`pgb-${s.god}-${s.book}`}
+                            style={{
+                              display: "flex", alignItems: "center", gap: 12,
+                              padding: "10px 14px",
+                              background: checked ? "rgba(74,120,212,0.08)" : t.surface2,
+                              border: `1px solid ${checked ? "rgba(74,120,212,0.35)" : t.border}`,
+                              borderRadius: 8, cursor: "pointer",
+                              transition: "all 0.1s",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => togglePoojaBook(s.book)}
+                              style={{ accentColor: "#4a78d4", width: 15, height: 15, flexShrink: 0 }}
+                            />
+                            <div style={{ flex: 1, overflow: "hidden" }}>
+                              <div style={{ fontSize: "0.84rem", color: t.text, fontWeight: 500 }}>
+                                {s.title || capitalize(s.book)}
+                              </div>
+                              <div style={{ fontSize: "0.68rem", color: t.textFaint, marginTop: 1 }}>
+                                god: {s.god} · book: {s.book}
+                              </div>
+                            </div>
+                            {checked && (
+                              <span style={{ fontSize: "0.68rem", color: "#4a78d4", flexShrink: 0 }}>puja target</span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Scripture toggles */}
                 <div>
                   <div style={{ fontSize: "0.78rem", color: t.textMuted, fontWeight: 600, marginBottom: 4 }}>
@@ -468,6 +536,11 @@ export default function DeityMappingsPage() {
                       {(draft?.allowed_books?.length || 0) > 0
                         ? <>Search only <strong>{draft.allowed_books.join(", ")}</strong></>
                         : <>Search <strong>all books</strong> for that deity</>}
+                    </li>
+                    <li>
+                      {(draft?.pooja_guide_books?.length || 0) > 0
+                        ? <>For puja/remedy queries, target <strong>{draft.pooja_guide_books.join(", ")}</strong> first</>
+                        : <>For puja/remedy queries, auto-search across all allowed books</>}
                     </li>
                   </ol>
                 </div>

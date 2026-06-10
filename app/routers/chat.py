@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import uuid
 import os
+import re
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -51,7 +52,11 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services.llm import _sanitize_response_citations
+from app.services.llm import (
+    _sanitize_response_citations,
+    _POOJA_TRIGGER_RE,
+    _POOJA_DIRECT_QUERY_RE,
+)
 from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
@@ -178,6 +183,55 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         god=god,
                     )
                     chunks = []
+
+                # Secondary pooja retrieval: when the query is pooja-related,
+                # re-query targeting the deity's dedicated pooja guide book so
+                # those chunks surface ahead of general scripture content.
+                is_direct_pooja = bool(_POOJA_DIRECT_QUERY_RE.search(query))
+                if is_direct_pooja or _POOJA_TRIGGER_RE.search(query):
+                    try:
+                        # Look up the pooja guide book name for this deity from deity_mappings
+                        pooja_guide_book: str | None = None
+                        if god:
+                            try:
+                                dm_doc = await retrieval_svc._db.collection("deity_mappings").document(god.lower()).get()
+                                if dm_doc.exists:
+                                    pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
+                            except Exception:
+                                pass
+
+                        has_pooja_terms = bool(re.search(
+                            r"pooja|puja|vidhi|vrat|upay|anushthan|अनुष्ठान|पूजा|विधि|व्रत|उपाय",
+                            query,
+                            re.IGNORECASE,
+                        ))
+                        pooja_query = query if (is_direct_pooja and has_pooja_terms) else f"pooja vidhi upay {query}"
+                        pooja_top_k = 4 if is_direct_pooja else 2
+                        pooja_chunks = await retrieval_svc.retrieve(
+                            pooja_query, god=god, top_k=pooja_top_k,
+                            book=pooja_guide_book or None,
+                        )
+                        existing_ids = {c.chunk_id for c in chunks}
+                        added = 0
+                        for pc in pooja_chunks:
+                            if pc.chunk_id not in existing_ids:
+                                # Direct queries: prepend so the guide ranks first in context.
+                                # Indirect nudges: append so they don't displace the scripture.
+                                if is_direct_pooja:
+                                    chunks.insert(0, pc)
+                                else:
+                                    chunks.append(pc)
+                                existing_ids.add(pc.chunk_id)
+                                added += 1
+                        logger.info(
+                            "pooja_chunks_supplemented",
+                            direct=is_direct_pooja,
+                            book=pooja_guide_book,
+                            added=added,
+                            session_id=session_id,
+                        )
+                    except Exception as exc:
+                        logger.warning("pooja_retrieval_failed", error=str(exc))
 
                 # Load conversation history
                 history = await history_svc.get_history(session_id)

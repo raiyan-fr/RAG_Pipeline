@@ -168,7 +168,46 @@ Changes stored in `voice_profiles/{deity_key}` in Firestore.
 
 ---
 
-## 7. Quick Reference — Key Limits
+## 7. Pooja Recommendation
+
+The deity recommends pooja **automatically** when the user's message matches a trigger. No prompt editing is required.
+
+### What triggers it
+Any message containing words from these categories:
+
+| Category | Examples |
+|---|---|
+| Life events seeking blessing | naukri, job, shaadi, bimari, bachcha, pariksha, result, vyapar |
+| "What exactly should I do?" (treated as direct pooja intent) | kya karun, kya karna chahiye, what should I do, tell me exactly what to do, remedy/upay |
+| Emotional distress | bahut dukh, bahut pareshan, very sad, depressed |
+| Devotion / connecting | pooja, puja, mandir, darshan, bhakti, aarti, pranam |
+
+### What it says
+- **Direct pooja intent** (including "what should I do?"): the answer prioritizes pooja guidance from ingested scripture context and recommends one concrete ritual with: name, when to do it, how to do it (simple steps), and expected benefit.
+- **Indirect trigger** (problem statement): one pooja nudge sentence is woven into the closing.
+
+Example direct output style:
+
+> *"Tumhare iss sankat ke liye Somvar Rudrabhishek karo. Isse pratahkal Shivling par jal, doodh aur belpatra chadhaao, fir Mahamrityunjaya mantra ka 108 baar jap karo. Is vidhi se bhay aur rukavat dheere dheere kam hoti hai."*
+
+Example indirect nudge style:
+
+> *"Agar mann kare, mere naam ki pooja mein aao — main wahan bhi hoon."*
+
+### What it never does
+- Repeats within the same session (once a pooja mention has appeared, it won't fire again)
+- Appears as a standalone paragraph or call-to-action
+- Fires on intellectual questions ("what is karma?", "explain dharma")
+- Uses words like "book", "product", "service", or "offer"
+
+### Where this lives in code
+`app/services/llm.py` → `_build_pooja_hint()`, `_POOJA_DIRECT_QUERY_RE`, `_POOJA_TRIGGER_RE`.
+
+`app/routers/chat.py` → secondary pooja retrieval supplement. For trigger matches, the router runs an additional retrieval pass using `pooja vidhi upay {query}` (or the query as-is when pooja terms are already present) and merges those chunks into context.
+
+---
+
+## 8. Quick Reference — Key Limits
 
 | Setting | Default | Where to change |
 |---|---|---|
@@ -183,7 +222,7 @@ Changes stored in `voice_profiles/{deity_key}` in Firestore.
 
 ---
 
-## 8. How Everything Fits Together (Per Request)
+## 9. How Everything Fits Together (Per Request)
 
 ```
 User message arrives
@@ -192,6 +231,7 @@ User message arrives
         ├─ Detect language (Devanagari → Roman Hindi words → client param → English)
         ├─ Load last 10 turns of chat history
         ├─ Embed query → KNN search (top 20) → rerank (top 5 chunks)
+        ├─ If pooja-trigger matched: run secondary pooja-focused retrieval and merge chunks
         │
         ▼
   Assemble prompt:

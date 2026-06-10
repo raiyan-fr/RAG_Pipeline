@@ -38,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import json as _json
 import pathlib
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Optional
@@ -56,6 +57,7 @@ from app.services import (
     archive_service,
     config_profile_service,
 )
+from app.services.llm import _POOJA_DIRECT_QUERY_RE, _POOJA_TRIGGER_RE, set_hindi_roman_words
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -138,6 +140,7 @@ async def update_hindi_roman_words(payload: dict, request: Request):
 
     # Hot-reload in-process set
     _HINDI_ROMAN_WORDS_TTS = set(cleaned)
+    set_hindi_roman_words(cleaned)
     logger.info("hindi_roman_words_updated", count=len(cleaned), by=identity.get("email"))
 
     return {"words": cleaned, "count": len(cleaned), "source": "firestore"}
@@ -1458,6 +1461,54 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             logger.warning("prompt_test_retrieval_failed", error=str(exc), god=req.god)
             chunks = []
 
+        # Keep admin Live Preview behaviour aligned with production chat:
+        # if the query is pooja-related, run a secondary pooja-focused retrieval
+        # pass and merge those chunks into the prompt context.
+        is_direct_pooja = bool(_POOJA_DIRECT_QUERY_RE.search(req.query))
+        if is_direct_pooja or _POOJA_TRIGGER_RE.search(req.query):
+            try:
+                pooja_guide_book: str | None = None
+                if req.god:
+                    try:
+                        dm_doc = await retrieval_svc._db.collection("deity_mappings").document(req.god.lower()).get()
+                        if dm_doc.exists:
+                            pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
+                    except Exception:
+                        pass
+
+                has_pooja_terms = bool(re.search(
+                    r"pooja|puja|vidhi|vrat|upay|anushthan|अनुष्ठान|पूजा|विधि|व्रत|उपाय",
+                    req.query,
+                    re.IGNORECASE,
+                ))
+                pooja_query = req.query if (is_direct_pooja and has_pooja_terms) else f"pooja vidhi upay {req.query}"
+                pooja_top_k = 4 if is_direct_pooja else 2
+                pooja_chunks = await retrieval_svc.retrieve(
+                    pooja_query,
+                    god=req.god,
+                    top_k=pooja_top_k,
+                    book=pooja_guide_book or None,
+                )
+                existing_ids = {c.chunk_id for c in chunks}
+                added = 0
+                for pc in pooja_chunks:
+                    if pc.chunk_id not in existing_ids:
+                        if is_direct_pooja:
+                            chunks.insert(0, pc)
+                        else:
+                            chunks.append(pc)
+                        existing_ids.add(pc.chunk_id)
+                        added += 1
+                logger.info(
+                    "prompt_test_pooja_chunks_supplemented",
+                    direct=is_direct_pooja,
+                    book=pooja_guide_book,
+                    added=added,
+                    deity=req.god,
+                )
+            except Exception as exc:
+                logger.warning("prompt_test_pooja_retrieval_failed", error=str(exc), god=req.god)
+
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
         full_response: list[str] = []
@@ -2048,6 +2099,7 @@ class DeityMappingUpsert(BaseModel):
     corpus_god: Optional[str] = None       # alias to Firestore god field; defaults to deity key
     allowed_books: list[str] = []          # empty = unrestricted
     display_name: Optional[str] = None
+    pooja_guide_books: list[str] = []       # book IDs for targeted puja retrieval (multiple allowed)
 
 
 @router.get("/deity-mappings")
@@ -2086,6 +2138,7 @@ async def upsert_deity_mapping(deity: str, req: DeityMappingUpsert) -> dict[str,
         patch["corpus_god"] = req.corpus_god.lower().strip()
     if req.display_name is not None:
         patch["display_name"] = req.display_name
+    patch["pooja_guide_books"] = [b.lower().strip() for b in req.pooja_guide_books if b.strip()]
 
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).set(patch, merge=True)
     doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity_key).get()

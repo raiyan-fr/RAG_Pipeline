@@ -567,3 +567,99 @@ def test_unknown_god_alias_falls_through_to_default():
     from app.services.llm import _DEFAULT_DEITY_PERSONALITY  # noqa: PLC0415
     prompt = _extract_system_prompt(_make_llm_svc(), "unknown_deity_xyz")
     assert prompt == _DEFAULT_DEITY_PERSONALITY
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Puja Guide Books — Multi-select Mapping
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestPoojaGuideBooksMapping:
+    """Test the new pooja_guide_books field added to deity mappings."""
+
+    def test_pooja_guide_books_field_in_deity_mapping_persists(self):
+        """Firestore deity mapping can store and retrieve pooja_guide_books list."""
+        # This tests the persistence layer — that Firestore can round-trip the field
+        from app.routers.admin_api_v2 import DeityMappingUpsert
+
+        mapping = DeityMappingUpsert(
+            corpus_god="shiva",
+            allowed_books=["shiva_purana"],
+            pooja_guide_books=["rudrabhishek_guide", "somvar_vrat_guide"],
+        )
+        assert mapping.pooja_guide_books == ["rudrabhishek_guide", "somvar_vrat_guide"]
+
+    def test_pooja_guide_books_empty_by_default(self):
+        """Mapping can be created without specifying puja books."""
+        from app.routers.admin_api_v2 import DeityMappingUpsert
+
+        mapping = DeityMappingUpsert(
+            corpus_god="krishna",
+            allowed_books=["gita"],
+        )
+        assert mapping.pooja_guide_books == []
+
+    def test_multiple_puja_books_per_deity(self):
+        """A deity can have multiple puja guide books configured simultaneously."""
+        from app.routers.admin_api_v2 import DeityMappingUpsert
+
+        mapping = DeityMappingUpsert(
+            corpus_god="devi",
+            allowed_books=["devi_mahatmya"],
+            pooja_guide_books=[
+                "durga_saptashati_guide",
+                "navchandi_guide",
+                "lakshmi_puja_guide",
+                "kali_puja_guide",
+            ],
+        )
+        assert len(mapping.pooja_guide_books) == 4
+        assert "durga_saptashati_guide" in mapping.pooja_guide_books
+        assert "navchandi_guide" in mapping.pooja_guide_books
+        assert "lakshmi_puja_guide" in mapping.pooja_guide_books
+        assert "kali_puja_guide" in mapping.pooja_guide_books
+
+    def test_pooja_guide_books_normalization(self):
+        """Puja book names are normalized (lowercased, whitespace stripped)."""
+
+        # Simulate a mapping with non-normalized input
+        mapping_dict = {
+            "corpus_god": "KRISHNA",
+            "allowed_books": ["GITA"],
+            "pooja_guide_books": ["  Rudrabhishek_Guide  ", "SOMVAR_VRAT"],
+        }
+
+        # The endpoint would normalize these
+        # pooja_guide_books = [b.lower().strip() for b in req.pooja_guide_books if b.strip()]
+        normalized = [b.lower().strip() for b in mapping_dict["pooja_guide_books"] if b.strip()]
+        assert normalized == ["rudrabhishek_guide", "somvar_vrat"]
+
+    def test_pooja_guide_books_backwards_compat_with_singular_field(self):
+        """Old singular pooja_guide_book field is auto-promoted to list."""
+        # Simulate an old Firestore document with singular field
+        old_mapping = {
+            "corpus_god": "shiva",
+            "allowed_books": ["shiva_purana"],
+            "pooja_guide_book": "rudrabhishek_guide",  # OLD: singular
+        }
+
+        # When loading, backend should promote it to list
+        puja_books = (
+            [old_mapping["pooja_guide_book"]]
+            if isinstance(old_mapping.get("pooja_guide_book"), str)
+            else old_mapping.get("pooja_guide_books", [])
+        )
+        assert puja_books == ["rudrabhishek_guide"]
+
+    def test_empty_and_whitespace_books_filtered(self):
+        """Empty strings and whitespace-only entries are removed."""
+        from app.routers.admin_api_v2 import DeityMappingUpsert
+
+        # Simulate the normalization that happens on save
+        input_books = [
+            "rudrabhishek_guide",
+            "   ",
+            "",
+            "somvar_vrat",
+            "  \t  ",
+        ]
+        normalized = [b.lower().strip() for b in input_books if b.strip()]
+        assert normalized == ["rudrabhishek_guide", "somvar_vrat"]

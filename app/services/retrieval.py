@@ -117,6 +117,7 @@ class RetrievalService:
         query: str,
         top_k: int | None = None,
         god: str | None = None,
+        book: str | None = None,
     ) -> list[DocumentChunk]:
         """
         Embed query → KNN search (optionally filtered by god/books) → dot-product rerank → return top_k chunks.
@@ -125,6 +126,9 @@ class RetrievalService:
         Firestore to resolve:
           • corpus_god    — actual 'god' field to filter on (alias support)
           • allowed_books — restrict retrieval to specific books; [] = all books
+
+        `book` overrides the allowed_books from deity_mappings — use it when you
+        need to target a specific ingested book directly (e.g. a pooja guide).
 
         If multiple books are allowed, a separate KNN query is issued per book
         and results are merged before reranking.
@@ -138,7 +142,10 @@ class RetrievalService:
             corpus_god, allowed_books = await self._resolve_deity_mapping(god)
             logger.info("retrieval_god_filter", deity=god, corpus_god=corpus_god)
 
-            if not allowed_books:
+            if book:
+                # Caller pinpointed a specific book — skip deity_mappings allowed_books
+                docs = list(await self._knn_query(query_embedding, god=corpus_god, book=book))
+            elif not allowed_books:
                 # No book restriction — single query filtered by god alias only
                 docs_raw = await self._knn_query(query_embedding, god=corpus_god)
                 docs = list(docs_raw)
@@ -146,8 +153,8 @@ class RetrievalService:
                 # Run one query per allowed book and deduplicate by chunk_id
                 seen_ids: set[str] = set()
                 docs = []
-                for book in allowed_books:
-                    for doc in await self._knn_query(query_embedding, god=corpus_god, book=book):
+                for allowed_book in allowed_books:
+                    for doc in await self._knn_query(query_embedding, god=corpus_god, book=allowed_book):
                         if doc.id not in seen_ids:
                             seen_ids.add(doc.id)
                             docs.append(doc)
