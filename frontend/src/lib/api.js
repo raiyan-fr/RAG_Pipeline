@@ -185,6 +185,18 @@ export const api = {
   }),
   deleteVoiceProfile: (deity) => request(`/admin/api/voice-profiles/${deity}`, { method: "DELETE" }),
 
+  // Publish the onboarding voice clip for a deity to production.
+  // Reads the SAVED onboarding_script (or gendered default) from Firestore,
+  // TTS-renders with the deity's voice profile, uploads WAV to the
+  // deity-media GCS bucket, writes URL + version to Firestore.
+  // For trial-and-error before publish, use api.tts(text, 'hi-en', deity) —
+  // that returns audio without touching GCS or production state.
+  // Returns { deity, onboarding_voice_url, onboarding_version, size_kb }.
+  publishOnboardingClip: (deity) => request(
+    `/admin/api/voice-profiles/${deity}/publish-onboarding`,
+    { method: "POST" },
+  ),
+
   // Text-to-speech — calls Google Cloud TTS via the backend proxy (keeps API
   // key server-side). Returns a blob URL (audio/mpeg) ready for `new Audio(url)`.
   // Caller is responsible for revoking the URL after playback.

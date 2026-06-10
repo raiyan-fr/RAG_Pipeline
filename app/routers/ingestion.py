@@ -23,6 +23,7 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, File, Form
 
+from google.cloud.firestore_v1 import FieldFilter
 from app.dependencies import get_firestore_client, get_ingestion_service
 from app.models.schemas import DocumentDetail, DocumentListItem, IngestResponse, IngestTextRequest
 from app.utils.logging import get_logger
@@ -144,7 +145,7 @@ async def list_documents(
     db = get_firestore_client()
     ref = db.collection("documents").order_by("created_at", direction="DESCENDING").limit(limit)
     if status:
-        ref = ref.where(filter=("status", "==", status))
+        ref = ref.where(filter=FieldFilter("status", "==", status))
     docs = await ref.get()
     return [DocumentListItem(**d.to_dict()) for d in docs]
 

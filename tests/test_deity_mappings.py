@@ -181,7 +181,9 @@ async def test_knn_query_without_book_filters_only_by_god():
 
     svc = _make_retrieval_svc(db)
     result = await svc._knn_query([0.1] * 768, god="krishna")
-    chunks_col.where.assert_called_once_with("metadata.god", "==", "krishna")
+    chunks_col.where.assert_called_once()
+    ff = chunks_col.where.call_args.kwargs['filter']
+    assert ff.field_path == "metadata.god" and ff.value == "krishna"
     filtered_col.where.assert_not_called()
     assert result == docs
 
@@ -204,8 +206,12 @@ async def test_knn_query_with_book_adds_second_where():
     svc = _make_retrieval_svc(db)
     result = await svc._knn_query([0.1] * 768, god="krishna", book="gita")
 
-    chunks_col.where.assert_called_once_with("metadata.god", "==", "krishna")
-    god_col.where.assert_called_once_with("metadata.book", "==", "gita")
+    chunks_col.where.assert_called_once()
+    ff_god = chunks_col.where.call_args.kwargs['filter']
+    assert ff_god.field_path == "metadata.god" and ff_god.value == "krishna"
+    god_col.where.assert_called_once()
+    ff_book = god_col.where.call_args.kwargs['filter']
+    assert ff_book.field_path == "metadata.book" and ff_book.value == "gita"
     assert result == docs
 
 
@@ -228,9 +234,10 @@ async def test_retrieve_uses_corpus_god_alias_from_mapping():
     # The where() call on chunks should use the corpus_god alias
     call_args = col.where.call_args_list
     assert any(
-        args[0] == "metadata.god" and args[1] == "==" and args[2] == "khatushaam"
+        call.kwargs.get('filter') is not None
+        and call.kwargs['filter'].field_path == "metadata.god"
+        and call.kwargs['filter'].value == "khatushaam"
         for call in call_args
-        for args in [call.args]
     )
     assert len(results) >= 0  # structural
 

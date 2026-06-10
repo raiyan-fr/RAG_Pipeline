@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1 import FieldFilter
 
 from app.utils.logging import get_logger
 
@@ -144,7 +145,7 @@ async def queries_per_day(db: AsyncClient, days: int = 7) -> dict[str, Any]:
     try:
         # Scan recent chat_sessions. Expected shape:
         #   { "messages": [{"role":"user", "content":"...", "language":"en", "timestamp":"..."}, ...] }
-        q = db.collection("chat_sessions").where("updated_at", ">=", since)
+        q = db.collection("chat_sessions").where(filter=FieldFilter("updated_at", ">=", since))
         sessions = await q.get()
         if sessions:
             source = "chat_sessions"
@@ -225,7 +226,7 @@ async def trending_queries(
     source = "empty"
 
     try:
-        q = db.collection("chat_sessions").where("updated_at", ">=", since)
+        q = db.collection("chat_sessions").where(filter=FieldFilter("updated_at", ">=", since))
         sessions = await q.get()
         if sessions:
             source = "chat_sessions"

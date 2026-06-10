@@ -115,7 +115,9 @@ async def test_retrieve_with_god_calls_where():
     svc = RetrievalService(db=db, embedding_svc=emb, max_retrieval_docs=5, rerank_top_k=3)
     await svc.retrieve("what is karma?", god="krishna")
 
-    col.where.assert_called_once_with("metadata.god", "==", "krishna")
+    col.where.assert_called_once()
+    ff = col.where.call_args.kwargs['filter']
+    assert ff.field_path == "metadata.god" and ff.value == "krishna"
 
 
 @pytest.mark.asyncio
