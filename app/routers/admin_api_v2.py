@@ -57,7 +57,7 @@ from app.services import (
     archive_service,
     config_profile_service,
 )
-from app.services.llm import _POOJA_DIRECT_QUERY_RE, _POOJA_TRIGGER_RE
+from app.services.llm import _POOJA_DIRECT_QUERY_RE, _POOJA_TRIGGER_RE, set_hindi_roman_words
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -140,6 +140,7 @@ async def update_hindi_roman_words(payload: dict, request: Request):
 
     # Hot-reload in-process set
     _HINDI_ROMAN_WORDS_TTS = set(cleaned)
+    set_hindi_roman_words(cleaned)
     logger.info("hindi_roman_words_updated", count=len(cleaned), by=identity.get("email"))
 
     return {"words": cleaned, "count": len(cleaned), "source": "firestore"}

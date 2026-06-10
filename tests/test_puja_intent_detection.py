@@ -295,3 +295,45 @@ class TestPoojaHintIntegration:
         assert "{lang_instruction}" in template
         assert "SCRIPTURE IS MANDATORY" in template
         assert "{query}" in template
+
+
+class TestLanguageInstructionDetection:
+    """Regression tests for language routing in mixed Hindi/Hinglish chats."""
+
+    def test_hinglish_detection_for_mantra_style_query(self):
+        """Queries like 'Kaunsa mantra jaap karein?' must stay Hinglish, not flip to English."""
+        instruction, prepend = llm.LLMService._detect_lang_instruction(
+            None,
+            "Kaunsa mantra jaap karein?",
+            "hi-en",
+            "Hinglish",
+        )
+        assert "Hinglish" in instruction
+        assert "HINGLISH" in prepend
+
+    def test_english_detection_for_clear_english_query(self):
+        """Pure English query should still be classified as English."""
+        instruction, prepend = llm.LLMService._detect_lang_instruction(
+            None,
+            "Please explain focus meditation in simple terms",
+            "hi-en",
+            "Hinglish",
+        )
+        assert "English" in instruction
+        assert "ENGLISH" in prepend
+
+    def test_dynamic_wordlist_update_affects_detection(self):
+        """Hot-updated Hindi Roman words should be honored by LLM detector."""
+        original_words = set(llm._HINDI_ROMAN_WORDS)
+        try:
+            llm.set_hindi_roman_words(["xyzcustomhindiword"])
+            instruction, prepend = llm.LLMService._detect_lang_instruction(
+                None,
+                "xyzcustomhindiword bol raha hun",
+                "en",
+                "English",
+            )
+            assert "Hinglish" in instruction
+            assert "HINGLISH" in prepend
+        finally:
+            llm._HINDI_ROMAN_WORDS = original_words

@@ -31,6 +31,8 @@ changes string-for-string. No overhead when nothing changed.
 """
 from __future__ import annotations
 
+import json
+import pathlib
 import re
 import time
 from typing import AsyncGenerator
@@ -40,6 +42,26 @@ from app.services.language_config import LanguageConfigService
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+_HINDI_ROMAN_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "hindi_roman_words.json"
+
+
+def _load_hindi_roman_words_from_file() -> set[str]:
+    try:
+        data = json.loads(_HINDI_ROMAN_CONFIG.read_text(encoding="utf-8"))
+        return {str(w).strip().lower() for w in data.get("words", []) if str(w).strip()}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("llm_hindi_roman_words_file_load_failed", error=str(exc))
+        return set()
+
+
+_HINDI_ROMAN_WORDS: set[str] = _load_hindi_roman_words_from_file()
+
+
+def set_hindi_roman_words(words: list[str]) -> None:
+    """Hot-reload Hindi Romanized word list used by LLM language detection."""
+    global _HINDI_ROMAN_WORDS  # noqa: PLW0603
+    _HINDI_ROMAN_WORDS = {str(w).strip().lower() for w in words if str(w).strip()}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PER-DEITY PERSONALITY BLOCKS
@@ -528,15 +550,18 @@ class LLMService:
         """
         # Step 1: always run script detection on what the user actually wrote
         has_devanagari  = bool(re.search(r'[\u0900-\u097F]', query))
+        query_words = {w for w in re.findall(r"[a-zA-Z']+", query.lower()) if w}
+        has_wordlist_hindi = bool(query_words & _HINDI_ROMAN_WORDS)
 
         # Comprehensive Hinglish word list \u2014 aligned with app/config_data/hindi_roman_words.json.
         # NOTE: "the" is intentionally ABSENT \u2014 it matches the English article and causes
         # false positives.  Hindi past-tense "the" (e.g. "woh the") is covered by detecting
         # "woh", "hain", "tha", "thi" etc. from the surrounding words.
-        has_latin_hindi = bool(re.search(
+        has_latin_hindi_regex = bool(re.search(
             r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
             r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
             r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+            r'kaunsa|kaunsi|konsa|konsi|mantra|jaap|jap|karein|karen|karu|karun|'
             r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|mera|'
             r'tumhara|tumhe|tumhein|apna|hoon|hain|tha|thi|ho|karna|chahiye|milega|rehta|'
             r'lagta|sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
@@ -551,6 +576,7 @@ class LLMService:
             r'aawaz|awaaz|sunai|sunaai|awaazein|aankhein|mann|aankh)\b',
             query.lower()
         ))
+        has_latin_hindi = has_latin_hindi_regex or has_wordlist_hindi
 
         # Message is ambiguous if very short (e.g. "hi", "okay", single emoji)
         is_ambiguous = len(query.split()) <= 2
