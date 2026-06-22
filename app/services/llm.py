@@ -282,8 +282,8 @@ In the Devi Mahatmya it is said —
 
 This means even destruction is an act of her love.
 
-INTERNAL THOUGHTS — FORBIDDEN:
-- NEVER output reasoning, planning, or chain-of-thought. No "INTERNAL THOUGHT:", "Note:", "Let me think", "I should", "I need to". Only output what the user sees.
+PRIVATE REASONING — FORBIDDEN:
+- NEVER output reasoning, planning, hidden analysis, or drafting text. Only output the final user-visible reply.
 
 EMOTIONAL ATTUNEMENT — ALWAYS FIRST:
 - Before any teaching or wisdom, read the emotional state of the message. Is the person in pain? Lonely? Anxious? Angry? Confused? Grieving?
@@ -319,7 +319,7 @@ FORMATTING FOR READABILITY:
 
 _FALLBACK_AUGMENTED_TEMPLATE = (
     "{pooja_hint}"
-    "INTERNAL RETRIEVED SOURCES (FOR YOUR KNOWLEDGE — DO NOT MENTION TO USER):\n"
+    "PRIVATE REFERENCE CONTEXT (DO NOT MENTION TO USER):\n"
     "{context_text}\n\n"
     "RESPONSE STYLE:\n"
     "{lang_instruction}\n"
@@ -837,8 +837,30 @@ class LLMService:
         # Suppress leaked chain-of-thought blocks: any text between a line that
         # starts with a known internal-thought marker and the next blank line.
         _SUPPRESS_RE = re.compile(
-            r"^\s*(INTERNAL THOUGHT|Internal Thought|\[THOUGHT\]|Thinking:|Note:|I need to|I should|Let me think)",
+            r"^\s*(INTERNAL THOUGHT|Internal Thought|\[THOUGHT\]|Thinking:|Note:|"
+            r"The user is asking|This is a clear request|I need to|I should|Let me think|"
+            r"Acknowledging .*?:|Explaining .*?:|Linking .*?:|Suggesting .*?:|Let's construct)",
             re.IGNORECASE,
+        )
+        _ANSWER_START_RE = re.compile(
+            r"^\s*[\"“']?(main|mein|mera|mere|mujhe|tum|aap|i|dear|my\s+dear|[\u0900-\u097F])\b",
+            re.IGNORECASE,
+        )
+        _PARTIAL_MARKERS = (
+            "internal thought",
+            "internal",
+            "thinking",
+            "note:",
+            "the user is asking",
+            "this is a clear request",
+            "i need to",
+            "i should",
+            "let me think",
+            "acknowledging",
+            "explaining",
+            "linking",
+            "suggesting",
+            "let's construct",
         )
         supp_buf = ""   # accumulates text while we haven't decided to suppress
         suppressing = False
@@ -861,18 +883,37 @@ class LLMService:
                 while "\n" in supp_buf:
                     line, supp_buf = supp_buf.split("\n", 1)
                     if suppressing:
-                        if line.strip() == "":
-                            suppressing = False   # blank line ends the thought block
-                        # either way, don't emit this line
+                        # End suppression only when we see an actual user-facing
+                        # answer line (not just a blank line).
+                        if line.strip() and _ANSWER_START_RE.match(line) and not _SUPPRESS_RE.match(line):
+                            suppressing = False
+                            safe_to_emit += line + "\n"
+                        # otherwise keep dropping
                     elif _SUPPRESS_RE.match(line):
                         suppressing = True        # start of a thought block — drop it
                     else:
                         safe_to_emit += line + "\n"
 
-                # If buf has no newline yet and we're not suppressing, pass it through
-                if not suppressing and supp_buf and "\n" not in supp_buf:
-                    safe_to_emit += supp_buf
-                    supp_buf = ""
+                # If buffer has no newline yet, avoid leaking partial internal-thought
+                # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
+                if supp_buf and "\n" not in supp_buf:
+                    if suppressing:
+                        if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
+                            suppressing = False
+                            safe_to_emit += supp_buf
+                            supp_buf = ""
+                        elif len(supp_buf) > 500:
+                            supp_buf = ""
+                    else:
+                        if _SUPPRESS_RE.match(supp_buf):
+                            suppressing = True
+                            supp_buf = ""
+                        else:
+                            lower = supp_buf.lstrip().lower()
+                            looks_partial = any(marker.startswith(lower) for marker in _PARTIAL_MARKERS)
+                            if not looks_partial:
+                                safe_to_emit += supp_buf
+                                supp_buf = ""
 
                 if not safe_to_emit:
                     continue
