@@ -289,7 +289,7 @@ class TestPoojaHintIntegration:
         """Fallback template has all required sections."""
         template = llm._FALLBACK_AUGMENTED_TEMPLATE
         assert "{pooja_hint}" in template
-        assert "INTERNAL RETRIEVED SOURCES" in template
+        assert "PRIVATE REFERENCE CONTEXT" in template
         assert "{context_text}" in template
         assert "RESPONSE STYLE" in template
         assert "{lang_instruction}" in template
