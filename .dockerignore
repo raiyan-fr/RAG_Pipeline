@@ -13,3 +13,4 @@ cloudbuild.yaml
 cloudrun.yaml
 firestore.indexes.json
 .github/
+Translation Pipeline/

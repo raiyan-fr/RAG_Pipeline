@@ -19,3 +19,7 @@ __pycache__/
 *.pyd
 Translation Pipeline/.Ambe_Ma_Devi_Bhagavata_cache/
 Translation Pipeline/.*_cache/
+Translation Pipeline/.claude/
+Translation Pipeline/uploads/
+Translation Pipeline/translated_corpus/
+Translation Pipeline/pipeline.log

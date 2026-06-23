@@ -57,8 +57,12 @@ class TextExtractor:
     def __init__(self, config, logger):
         self.config = config
         self.log = logger
+        # Catches both opening (अथ...) and closing (इति...) colophons that use
+        # Sanskrit word-ordinals instead of digits, e.g. "इति ... षष्ठोऽध्यायः"
+        ordinal_colophon = r"(?:" + "|".join(self.SANSKRIT_ORDINALS) + r")\S{0,3}ध्यायः"
+        patterns = self.CHAPTER_PATTERNS + [ordinal_colophon]
         self._chapter_regex = re.compile(
-            "|".join(self.CHAPTER_PATTERNS), re.MULTILINE | re.IGNORECASE
+            "|".join(patterns), re.MULTILINE | re.IGNORECASE
         )
 
     def extract(self, file_path: Path) -> str:
@@ -263,8 +267,35 @@ class TextExtractor:
         text = pytesseract.image_to_string(img, lang="hin+san+eng")
         return self._post_process_ocr(text)
 
+    # Sparse pages (TOC/index entries, dotted leaders, mostly-blank pages) make
+    # Tesseract's OSD guess near-randomly — observed confidence ~0.5-1.9 on wrong
+    # guesses vs. 5+ on real rotated pages. Below this, treat the page as upright.
+    MIN_ORIENTATION_CONFIDENCE = 3.0
+
+    def _correct_orientation(self, img: Image.Image) -> Image.Image:
+        """Detect and fix sideways/upside-down scans via Tesseract OSD."""
+        try:
+            osd = pytesseract.image_to_osd(img)
+            rotate_match = re.search(r"Rotate:\s*(\d+)", osd)
+            conf_match = re.search(r"Orientation confidence:\s*([\d.]+)", osd)
+            confidence = float(conf_match.group(1)) if conf_match else 0.0
+            if rotate_match:
+                rotate_deg = int(rotate_match.group(1))
+                if rotate_deg != 0 and confidence >= self.MIN_ORIENTATION_CONFIDENCE:
+                    self.log.info(f"  Correcting page rotation: {rotate_deg}° (confidence {confidence:.2f})")
+                    img = img.rotate(-rotate_deg, expand=True)
+                elif rotate_deg != 0:
+                    self.log.info(
+                        f"  Ignoring low-confidence rotation guess: {rotate_deg}° "
+                        f"(confidence {confidence:.2f} < {self.MIN_ORIENTATION_CONFIDENCE})"
+                    )
+        except Exception as e:
+            self.log.warning(f"  Orientation detection skipped: {e}")
+        return img
+
     def _preprocess_image(self, img: Image.Image) -> Image.Image:
         """Enhance image quality before OCR."""
+        img = self._correct_orientation(img)
         img = img.convert("L")
         w, h = img.size
         if w < 1500 or h < 1500:
@@ -328,7 +359,7 @@ class TextExtractor:
 
         chapters = []
         for i, match in enumerate(splits):
-            start = match.start()
+            start = 0 if i == 0 else match.start()
             end = splits[i + 1].start() if i + 1 < len(splits) else len(text)
             raw_title = match.group().strip()
             content = text[start:end].strip()
