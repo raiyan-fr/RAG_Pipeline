@@ -172,6 +172,38 @@ CLOUDRUN_URL="$(gcloud run services describe rag-engine \
 echo "  Hitting ${CLOUDRUN_URL}/health …"
 curl -sf "${CLOUDRUN_URL}/health" && echo "" || { echo -e "${red}❌ Health check failed${reset}"; exit 1; }
 
+# ─── 7.5 · Verify traffic actually reached the new revision ──────────────────
+# `gcloud run services replace` normally migrates 100% of traffic to the new
+# revision too, but the same rollback trap applies: if a prior
+# `gcloud run services update-traffic --to-revisions=...` pinned traffic to a
+# named revision, this deploy can build, push, pass health checks, and still
+# never serve a single real request — Cloud Run keeps the old pinned revision
+# active underneath. (This bit puja-booking for a full day on 2026-06-18.)
+echo ""
+echo -e "${bold}=== Step 7.5 · Verify traffic reached the new revision ===${reset}"
+TRAFFIC_CHECK="$(gcloud run services describe rag-engine \
+  --region "${REGION}" --format=json | python3 -c '
+import json, sys
+d = json.load(sys.stdin)["status"]
+latest = d.get("latestCreatedRevisionName", "")
+pct = sum(t.get("percent", 0) for t in (d.get("traffic") or []) if t.get("revisionName") == latest)
+print(f"{latest}\t{pct}")
+')"
+LATEST_REV="${TRAFFIC_CHECK%%$'\t'*}"
+PCT_ON_LATEST="${TRAFFIC_CHECK##*$'\t'}"
+
+if [ "$PCT_ON_LATEST" != "100" ]; then
+  echo -e "${red}❌ TRAFFIC IS NOT ON THE NEW REVISION.${reset}"
+  echo -e "${red}   ${LATEST_REV} built and deployed fine, but only ${PCT_ON_LATEST}% of traffic is${reset}"
+  echo -e "${red}   routed to it. Traffic is likely still pinned to an older revision from a${reset}"
+  echo -e "${red}   previous manual rollback. Real users are hitting OLD code right now.${reset}"
+  echo ""
+  echo -e "${yellow}   Fix it:${reset}"
+  echo -e "${yellow}   gcloud run services update-traffic rag-engine --region=${REGION} --to-latest${reset}"
+  exit 1
+fi
+echo -e "${green}✅ 100% traffic confirmed on ${LATEST_REV}${reset}"
+
 echo ""
 echo -e "${green}✅ rag-engine:${TAG} is live.${reset}"
 echo "   URL: ${CLOUDRUN_URL}"
