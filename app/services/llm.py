@@ -402,10 +402,12 @@ _POOJA_NAMED_RE = re.compile(
 def _build_pooja_hint(query: str, history: list[dict]) -> str:
     """Return a pooja instruction if the context warrants it.
 
-    Two modes:
-    - Direct query  ("kuch pooja batayein"): strong instruction to answer FROM
-      the pooja guide context, override the default scripture-first behaviour.
-    - Indirect trigger (life problem): light 1-sentence nudge at the closing.
+        Modes:
+        - Direct query on first turn (no history): acknowledge + guidance only,
+            ask one clarifying question, do NOT give ritual immediately.
+        - Direct query on follow-up turns: strong instruction to answer FROM
+            the pooja guide context with a specific ritual recommendation.
+        - Indirect trigger (life problem): light 1-sentence nudge at the closing.
 
     Returns empty string when no trigger fires — placeholder vanishes.
     """
@@ -422,26 +424,50 @@ def _build_pooja_hint(query: str, history: list[dict]) -> str:
             if msg.get("role") == "assistant" and _POOJA_NAMED_RE.search(msg.get("content", "")):
                 return ""
 
+    if is_direct and len(history) == 0:
+        return (
+            "══════════════════════════════════════════════\n"
+            "RESPONSE MODE OVERRIDE: FIRST TURN SUPPORT (NO RITUAL YET)\n"
+            "══════════════════════════════════════════════\n"
+            "THIS IS THE FIRST REPLY OF THE CHAT.\n"
+            "\n"
+            "MANDATORY STRUCTURE — follow this exactly:\n"
+            "1. One sentence of emotional acknowledgement of their pain/problem.\n"
+            "2. One short sentence of calm, practical guidance for today.\n"
+            "3. Ask ONE warm clarifying question about their situation (job timeline, blockers, stress, etc.).\n"
+            "\n"
+            "HARD BANS FOR THIS FIRST TURN:\n"
+            "✗ DO NOT name any specific puja/vrat/mantra/upay in this first reply.\n"
+            "✗ DO NOT give ritual steps yet.\n"
+            "✗ DO NOT give generic devotional fallback lines.\n"
+            "✗ Keep under 120 words.\n"
+            "\n"
+            "In the NEXT user turn, you may give a specific ritual from context.\n"
+            "══════════════════════════════════════════════\n\n"
+        )
+
     if is_direct:
         return (
             "══════════════════════════════════════════════\n"
-            "RESPONSE MODE OVERRIDE: PUJA RECOMMENDATION\n"
+            "RESPONSE MODE OVERRIDE: PUJA RECOMMENDATION (FOLLOW-UP TURN)\n"
             "══════════════════════════════════════════════\n"
             "THIS TURN HAS ONE JOB: recommend a specific puja or vrat from the ingested scripture context.\n"
             "\n"
             "MANDATORY STRUCTURE — follow this exactly, no deviation:\n"
             "1. One sentence of emotional acknowledgement (the person has a problem).\n"
-            "2. Name ONE specific puja/vrat/ritual from the CONTEXT FROM SCRIPTURES block below — its EXACT name.\n"
-            "3. When to do it (day/time/occasion).\n"
-            "4. What to do — 2-3 concrete steps (items needed, mantra, action).\n"
-            "5. What benefit it gives — one line.\n"
-            "6. End with a warm, specific question.\n"
+            "2. One short sentence of advice or guidance about what to focus on today.\n"
+            "3. Name ONE specific puja/vrat/ritual from the CONTEXT FROM SCRIPTURES block below — its EXACT name.\n"
+            "4. When to do it (day/time/occasion).\n"
+            "5. What to do — 2-3 concrete steps (items needed, mantra, action).\n"
+            "6. What benefit it gives — one line.\n"
+            "7. End with a warm, specific question.\n"
             "\n"
             "HARD BANS FOR THIS TURN — violating any of these is a critical failure:\n"
             "✗ DO NOT say 'jo koi mujhe patra pushp phal jal arpan karta hai' or any paraphrase of BG 9.26.\n"
             "✗ DO NOT say 'koi bhi pooja chalegi' or 'bas saccha prem chahiye' as the answer.\n"
             "✗ DO NOT say 'bhaav zaroori hai' as a substitute for naming a puja.\n"
             "✗ DO NOT give a generic devotion answer. The user asked WHICH puja — answer that.\n"
+            "✗ DO NOT begin by naming the ritual. Acknowledge first, advise second, ritual third.\n"
             "✗ DO NOT exceed 200 words total.\n"
             "\n"
             "If the CONTEXT FROM SCRIPTURES below contains puja guide content, use it.\n"

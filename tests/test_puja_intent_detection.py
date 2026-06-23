@@ -215,32 +215,35 @@ class TestBuildPoojaHint:
     """Test _build_pooja_hint() function."""
 
     def test_direct_query_returns_override_block(self):
-        """Direct puja queries return a bounded override block."""
+        """Direct puja first-turn queries return guidance-only override block."""
         hint = llm._build_pooja_hint("kaunsi pooja karun?", [])
         assert hint  # Not empty
         assert "RESPONSE MODE OVERRIDE" in hint
-        assert "PUJA RECOMMENDATION" in hint
+        assert "FIRST TURN SUPPORT" in hint
         assert "══" in hint  # Bordered with box-drawing characters
         assert "MANDATORY STRUCTURE" in hint
         assert "HARD BANS" in hint
-        assert "DO NOT" in hint and "patra pushp phal" in hint  # Specific ban on BG 9.26
+        assert "DO NOT name any specific puja" in hint
 
     def test_direct_query_includes_mandatory_steps(self):
-        """Direct override block includes 6-step mandatory structure."""
+        """First-turn direct override has acknowledgement + advice + clarifying question."""
         hint = llm._build_pooja_hint("what pooja should i do?", [])
         assert "1. One sentence of emotional acknowledgement" in hint
-        assert "2. Name ONE specific puja" in hint
-        assert "3. When to do it" in hint
-        assert "4. What to do — 2-3 concrete steps" in hint
-        assert "5. What benefit" in hint
-        assert "6. End with a warm, specific question" in hint
+        assert "2. One short sentence of calm, practical guidance" in hint
+        assert "3. Ask ONE warm clarifying question" in hint
 
     def test_direct_query_includes_hard_bans(self):
-        """Direct override block lists all hard bans."""
+        """First-turn direct override blocks immediate ritual recommendation."""
         hint = llm._build_pooja_hint("kya karun?", [])
-        assert "jo koi mujhe patra pushp phal jal" in hint  # BG 9.26 ban
-        assert "koi bhi pooja chalegi" in hint
-        assert "bhaav zaroori hai" in hint
+        assert "DO NOT name any specific puja/vrat/mantra/upay" in hint
+        assert "DO NOT give ritual steps yet" in hint
+
+    def test_direct_query_follow_up_turn_recommendation_mode(self):
+        """After first turn, direct puja query switches to concrete recommendation mode."""
+        history = [{"role": "assistant", "content": "Tell me more about your current job situation."}]
+        hint = llm._build_pooja_hint("what pooja should i do?", history)
+        assert "PUJA RECOMMENDATION (FOLLOW-UP TURN)" in hint
+        assert "3. Name ONE specific puja" in hint
 
     def test_indirect_trigger_returns_nudge(self):
         """Life problem (indirect trigger) returns a nudge, not override."""

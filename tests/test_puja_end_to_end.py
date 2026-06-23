@@ -21,7 +21,7 @@ class TestEndToEndPujaFlow:
     """Integration tests for complete puja recommendation pipeline."""
 
     def test_direct_puja_query_flow_with_multiple_books(self):
-        """Direct puja query with multiple configured books fetches all and surfaces result."""
+        """First-turn direct puja query should return guidance-first mode."""
         # Scenario: User asks "Kaun si pooja karun?" with puja books configured
         query = "Kaun si pooja karun?"
 
@@ -31,23 +31,26 @@ class TestEndToEndPujaFlow:
         # Build puja hint
         hint = llm._build_pooja_hint(query, [])
         assert "RESPONSE MODE OVERRIDE" in hint
+        assert "FIRST TURN SUPPORT" in hint
         assert "MANDATORY STRUCTURE" in hint
 
         # Hint should be at start of template
         assert llm._FALLBACK_AUGMENTED_TEMPLATE.startswith("{pooja_hint}")
 
     def test_indirect_trigger_followed_by_direct_query_shows_both(self):
-        """Indirect trigger gets nudge; then explicit puja query gets override."""
+        """Indirect trigger gets nudge; follow-up direct query gets ritual mode."""
         # First message: job problem (indirect)
         query1 = "Meri naukri nahi lag rahi"
         hint1 = llm._build_pooja_hint(query1, [])
         assert "POOJA NUDGE" in hint1  # Indirect nudge
         assert "RESPONSE MODE OVERRIDE" not in hint1
 
-        # Second message: explicit puja ask (direct)
+        # Second message: explicit puja ask (direct) on a follow-up turn
         query2 = "Kaun si pooja karun?"
-        hint2 = llm._build_pooja_hint(query2, [])
+        history = [{"role": "assistant", "content": "Tell me more so I can guide you better."}]
+        hint2 = llm._build_pooja_hint(query2, history)
         assert "RESPONSE MODE OVERRIDE" in hint2  # Full override
+        assert "PUJA RECOMMENDATION (FOLLOW-UP TURN)" in hint2
         assert "MANDATORY STRUCTURE" in hint2
 
     def test_indirect_trigger_suppressed_when_ritual_already_named(self):
@@ -74,27 +77,23 @@ class TestEndToEndPujaFlow:
         assert "{pooja_hint}" in llm._FALLBACK_AUGMENTED_TEMPLATE
 
     def test_puja_hint_bans_specific_phrases(self):
-        """Direct puja override explicitly bans generic responses."""
+        """First-turn direct mode explicitly bans immediate ritual recommendation."""
         query = "Kya karun is problem ke liye?"
         hint = llm._build_pooja_hint(query, [])
 
         # Hard bans
-        assert "jo koi mujhe patra pushp phal jal" in hint
-        assert "koi bhi pooja chalegi" in hint
-        assert "bhaav zaroori hai" in hint
+        assert "DO NOT name any specific puja/vrat/mantra/upay" in hint
+        assert "DO NOT give ritual steps yet" in hint
 
     def test_puja_hint_includes_6_step_structure(self):
-        """Direct override enforces 6-step mandatory structure."""
+        """First-turn override enforces acknowledgement + advice + clarifier."""
         query = "pooja batao"
         hint = llm._build_pooja_hint(query, [])
 
-        # All 6 steps must be present
+        # First-turn structure must be present
         assert "1. One sentence of emotional acknowledgement" in hint
-        assert "2. Name ONE specific puja" in hint
-        assert "3. When to do it" in hint
-        assert "4. What to do — 2-3 concrete steps" in hint
-        assert "5. What benefit" in hint
-        assert "6. End with a warm, specific question" in hint
+        assert "2. One short sentence of calm, practical guidance" in hint
+        assert "3. Ask ONE warm clarifying question" in hint
 
     def test_puja_hint_prepended_before_context(self):
         """Puja hint appears at beginning of template (before context)."""
