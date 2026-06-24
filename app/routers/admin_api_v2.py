@@ -57,7 +57,7 @@ from app.services import (
     archive_service,
     config_profile_service,
 )
-from app.services.llm import _POOJA_DIRECT_QUERY_RE, _POOJA_TRIGGER_RE, set_hindi_roman_words
+from app.services.llm import set_hindi_roman_words
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -1455,22 +1455,33 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     from collections import Counter  # noqa: PLC0415
                     effective_language = Counter(recent_langs).most_common(1)[0][0]
 
+        god = (req.god or "").strip().lower() or None
+
         try:
-            chunks = await retrieval_svc.retrieve(req.query, god=req.god)
+            chunks = await retrieval_svc.retrieve(req.query, god=god)
         except Exception as exc:
-            logger.warning("prompt_test_retrieval_failed", error=str(exc), god=req.god)
+            logger.warning("prompt_test_retrieval_failed", error=str(exc), god=god)
             chunks = []
 
         # Keep admin Live Preview behaviour aligned with production chat:
-        # if the query is pooja-related, run a secondary pooja-focused retrieval
+        # if the query is puja-related, run a secondary puja-focused retrieval
         # pass and merge those chunks into the prompt context.
-        is_direct_pooja = bool(_POOJA_DIRECT_QUERY_RE.search(req.query))
-        if is_direct_pooja or _POOJA_TRIGGER_RE.search(req.query):
+        is_direct_pooja = bool(re.search(
+            r"pooja|puja|vidhi|vrat|upay|anushthan|mantra|jaap"
+            r"|\u0905\u0928\u0941\u0937\u094d\u0920\u093e\u0928|\u092a\u0942\u091c\u093e|\u0935\u093f\u0927\u093f|\u0935\u094d\u0930\u0924|\u0909\u092a\u093e\u092f",
+            req.query, re.IGNORECASE,
+        ))
+        has_puja_context = bool(re.search(
+            r"naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness"
+            r"|health|pregnant|bachcha|child|pariksha|exam|kya\s+kar[au]n?",
+            req.query, re.IGNORECASE,
+        ))
+        if is_direct_pooja or has_puja_context:
             try:
                 pooja_guide_book: str | None = None
-                if req.god:
+                if god:
                     try:
-                        dm_doc = await retrieval_svc._db.collection("deity_mappings").document(req.god.lower()).get()
+                        dm_doc = await retrieval_svc._db.collection("deity_mappings").document(god).get()
                         if dm_doc.exists:
                             pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
                     except Exception:
@@ -1485,7 +1496,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 pooja_top_k = 4 if is_direct_pooja else 2
                 pooja_chunks = await retrieval_svc.retrieve(
                     pooja_query,
-                    god=req.god,
+                    god=god,
                     top_k=pooja_top_k,
                     book=pooja_guide_book or None,
                 )
@@ -1504,10 +1515,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     direct=is_direct_pooja,
                     book=pooja_guide_book,
                     added=added,
-                    deity=req.god,
+                    deity=god,
                 )
             except Exception as exc:
-                logger.warning("prompt_test_pooja_retrieval_failed", error=str(exc), god=req.god)
+                logger.warning("prompt_test_pooja_retrieval_failed", error=str(exc), god=god)
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
@@ -1519,6 +1530,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 context_chunks=chunks,
                 history=history,
                 language=effective_language,
+                god=god,
                 system_prompt_override=effective_system_override,
                 augmented_query_template_override=req.augmented_query_template_override,
                 greeting_template_override=req.greeting_template_override,
@@ -1544,7 +1556,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             if _sanitized != answer:
                 logger.warning(
                     "citation_sanitizer_applied_admin",
-                    deity=req.god,
+                    deity=god,
                     original_len=len(answer),
                     sanitized_len=len(_sanitized),
                 )

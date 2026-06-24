@@ -52,11 +52,7 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services.llm import (
-    _sanitize_response_citations,
-    _POOJA_TRIGGER_RE,
-    _POOJA_DIRECT_QUERY_RE,
-)
+from app.services.llm import _sanitize_response_citations
 from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
@@ -133,7 +129,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 session_id = data.get("session_id", "").strip()
                 language = data.get("language", "en").strip()
                 uid = data.get("uid", "").strip()
-                god = (data.get("god") or "").strip() or None
+                god = (data.get("god") or "").strip().lower() or None
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -184,11 +180,20 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                     chunks = []
 
-                # Secondary pooja retrieval: when the query is pooja-related,
-                # re-query targeting the deity's dedicated pooja guide book so
-                # those chunks surface ahead of general scripture content.
-                is_direct_pooja = bool(_POOJA_DIRECT_QUERY_RE.search(query))
-                if is_direct_pooja or _POOJA_TRIGGER_RE.search(query):
+                # Secondary puja-guide retrieval: when the query is puja-related,
+                # re-query the deity's dedicated pooja guide book so those
+                # chunks surface ahead of general scripture content.
+                is_direct_pooja = bool(re.search(
+                    r"pooja|puja|vidhi|vrat|upay|anushthan|mantra|jaap"
+                    r"|\u0905\u0928\u0941\u0937\u094d\u0920\u093e\u0928|\u092a\u0942\u091c\u093e|\u0935\u093f\u0927\u093f|\u0935\u094d\u0930\u0924|\u0909\u092a\u093e\u092f",
+                    query, re.IGNORECASE,
+                ))
+                has_puja_context = bool(re.search(
+                    r"naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness"
+                    r"|health|pregnant|bachcha|child|pariksha|exam|kya\s+kar[au]n?",
+                    query, re.IGNORECASE,
+                ))
+                if is_direct_pooja or has_puja_context:
                     try:
                         # Look up the pooja guide book name for this deity from deity_mappings
                         pooja_guide_book: str | None = None
