@@ -237,6 +237,7 @@ class TestBuildPoojaHint:
         hint = llm._build_pooja_hint("kya karun?", [])
         assert "DO NOT name any specific puja/vrat/mantra/upay" in hint
         assert "DO NOT give ritual steps yet" in hint
+        assert "DO NOT suggest Yoga or Yog" in hint
 
     def test_direct_query_follow_up_turn_recommendation_mode(self):
         """After first turn, direct puja query switches to concrete recommendation mode."""
@@ -252,6 +253,7 @@ class TestBuildPoojaHint:
         assert "RESPONSE MODE OVERRIDE" not in hint  # Not a full override
         assert "POOJA NUDGE" in hint
         assert "MANDATORY CLOSING LINE" in hint
+        assert "do NOT suggest Yoga or Yog" in hint
 
     def test_indirect_trigger_suppressed_if_ritual_already_named(self):
         """If a specific ritual was already recommended, suppress further nudges."""
@@ -298,6 +300,22 @@ class TestPoojaHintIntegration:
         assert "{lang_instruction}" in template
         assert "SCRIPTURE IS MANDATORY" in template
         assert "{query}" in template
+
+
+class TestPoojaTermSanitizer:
+    """Ensure banned Yoga/Yog terms are sanitized in pooja-related turns."""
+
+    def test_sanitizes_yoga_for_pooja_turn(self):
+        text = "You should do Yoga daily and Yog practice."
+        cleaned = llm._sanitize_pooja_banned_terms(text, True)
+        assert "Yoga" not in cleaned
+        assert "Yog" not in cleaned
+        assert cleaned.count("puja") >= 2
+
+    def test_does_not_sanitize_non_pooja_turn(self):
+        text = "Yoga can improve focus."
+        cleaned = llm._sanitize_pooja_banned_terms(text, False)
+        assert cleaned == text
 
 
 class TestLanguageInstructionDetection:
