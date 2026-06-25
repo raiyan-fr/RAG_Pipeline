@@ -58,6 +58,29 @@ _INDIC_SCRIPT_TAGS: list[tuple[str, str]] = [
     ("ml", r"[ഀ-ൿ]"),  # Malayalam
 ]
 
+# Romanized-Hindi (Hinglish) marker words. Used only as a CONFIDENCE signal: a
+# message needs >=2 distinct hits before we force Hinglish, so one stray token
+# can't flip an English sentence. Weakly-signalled Roman text is left to the
+# model to classify (handles abbreviated/phonetic Hinglish no wordlist catches).
+# NOTE: never add words that collide with common English ("the", "me", "is", ...).
+_LATIN_HINDI_RE = re.compile(
+    r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
+    r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
+    r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+    r'kaunsa|kaunsi|konsa|konsi|mantra|jaap|jap|karein|karen|karu|karun|'
+    r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|'
+    r'tumhara|tumhe|tumhein|apna|hoon|hain|tha|thi|karna|chahiye|milega|rehta|'
+    r'sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
+    r'khushi|gham|takleef|mushkil|pareshaan|thaka|akela|akelapan|'
+    r'agar|woh|yeh|toh|phir|abhi|lekin|magar|koi|sirf|bas|mein|'
+    r'andar|bahar|pehle|baad|yahan|wahan|tab|jab|hum|tum|aap|'
+    r'theek|sahi|thoda|zyada|matlab|pata|kaafi|zaroor|shayad|bilkul|'
+    r'suno|dekho|bolo|batao|bata|samay|duniya|insaan|'
+    r'dono|saath|saccha|sacche|bachcha|bachche|waqt|raat|aaj|'
+    r'aawaz|awaaz|sunai|sunaai|awaazein|aankhein|aankh)\b',
+    re.IGNORECASE,
+)
+
 _HINDI_ROMAN_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "hindi_roman_words.json"
 
 
@@ -503,40 +526,17 @@ class LLMService:
         This ensures "I feel very lonely" -> English even when language="hi-en",
         and "Agar aawaz na sunai de?" -> Hinglish even when language="en".
         """
-        # Step 1: always run script detection on what the user actually wrote
-        has_devanagari  = bool(re.search(r'[\u0900-\u097F]', query))
+        # Detect from what the user actually wrote. The `language` param is only a
+        # weak hint and is no longer used to force a language.
+        has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
         query_words = {w for w in re.findall(r"[a-zA-Z']+", query.lower()) if w}
-        has_wordlist_hindi = bool(query_words & _HINDI_ROMAN_WORDS)
 
-        # Comprehensive Hinglish word list \u2014 aligned with app/config_data/hindi_roman_words.json.
-        # NOTE: "the" is intentionally ABSENT \u2014 it matches the English article and causes
-        # false positives.  Hindi past-tense "the" (e.g. "woh the") is covered by detecting
-        # "woh", "hain", "tha", "thi" etc. from the surrounding words.
-        has_latin_hindi_regex = bool(re.search(
-            r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
-            r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
-            r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
-            r'kaunsa|kaunsi|konsa|konsi|mantra|jaap|jap|karein|karen|karu|karun|'
-            r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|mera|'
-            r'tumhara|tumhe|tumhein|apna|hoon|hain|tha|thi|ho|karna|chahiye|milega|rehta|'
-            r'lagta|sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
-            r'khushi|gham|takleef|mushkil|pareshaan|thaka|akela|akelapan|'
-            # Words present in hindi_roman_words.json but previously missing from this regex:
-            r'agar|woh|wo|yeh|toh|phir|abhi|lekin|magar|koi|sirf|bas|mein|'
-            r'andar|bahar|pehle|baad|yahan|wahan|tab|jab|hum|tum|aap|'
-            r'theek|sahi|thoda|zyada|matlab|pata|kaafi|zaroor|shayad|bilkul|'
-            r'suno|dekho|bolo|batao|bata|bol|sun|dekh|samay|duniya|insaan|'
-            r'dono|saath|saccha|sacche|bachcha|bachche|waqt|raat|aaj|'
-            # Conversational audio/perception words often used in Hinglish:
-            r'aawaz|awaaz|sunai|sunaai|awaazein|aankhein|mann|aankh)\b',
-            query.lower()
-        ))
-        has_latin_hindi = has_latin_hindi_regex or has_wordlist_hindi
+        # Romanized-Hindi signal strength. Require >=2 hits before forcing Hinglish
+        # so a single stray token can't flip an English sentence; weaker signals are
+        # left to the model to classify (handles abbreviated/phonetic Hinglish).
+        hindi_signal = len(query_words & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(query.lower()))
 
-        # Message is ambiguous if very short (e.g. "hi", "okay", single emoji)
-        is_ambiguous = len(query.split()) <= 2
-
-        # Step 2: confident detection from actual text
+        # Devanagari \u2192 pure Hindi (unambiguous, hard-set).
         if has_devanagari:
             return (
                 "- LANGUAGE (MANDATORY): The user wrote in Hindi Devanagari. "
@@ -544,39 +544,27 @@ class LLMService:
                 "[RESPOND IN HINDI DEVANAGARI SCRIPT]\n",
             )
 
-        if has_latin_hindi:
+        # Clear romanized-Hindi signal \u2192 Hinglish (hard-set, fast path).
+        if hindi_signal >= 2:
             return (
-                "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with English). "
-                "Respond in Hinglish using Roman script ONLY -- no Devanagari at all. "
-                "Mix Hindi and English words naturally the way urban Indians text. "
-                "Example: 'Mere pyare, karma ka matlab hai apne actions ka natural result. "
-                "Jab hum sahi intention se kaam karte hain, toh results khud aa jaate hain.'",
+                "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with "
+                "English). Respond in Hinglish using Roman script ONLY -- no Devanagari. Mix Hindi "
+                "and English the way urban Indians text.",
                 "[RESPOND IN HINGLISH -- Roman script only, absolutely NO Devanagari]\n",
             )
 
-        if not is_ambiguous:
-            # No Hindi markers found in a 3+ word query written in Roman script.
-            # Default to English \u2014 any real Hinglish message will contain at least one
-            # word from the Hindi list above. Only single/two-word queries are ambiguous
-            # enough to need the language-parameter fallback.
-            return (
-                "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only. "
-                "Do NOT switch to Hindi or Hinglish.",
-                "[RESPOND IN ENGLISH]\n",
-            )
-
-        # Step 3: ambiguous short query (1-2 words) \u2014 fall back to language parameter
-        if language in ("hi", "hi-en"):
-            return (
-                "- LANGUAGE (MANDATORY): Respond in Hinglish -- Roman script only, mixing Hindi and "
-                "English naturally, the way urban Indians text and speak.",
-                "[RESPOND IN HINGLISH -- Roman script only, no Devanagari]\n",
-            )
-
-        # Default: English
+        # Roman script with weak/no signal: could be plain English OR abbreviated/
+        # phonetic Hinglish that no wordlist catches. Let the model read the WHOLE
+        # message and mirror the user's language \u2014 this fixes both "100% English got
+        # Hinglish" and "typed Hinglish got English".
         return (
-            "- LANGUAGE (MANDATORY): The user wrote in English. Respond in English only.",
-            "[RESPOND IN ENGLISH]\n",
+            "- LANGUAGE (MANDATORY): The user wrote in Roman script. Read the WHOLE message and decide "
+            "whether it is English or romanized Hindi (Hinglish), then reply in that SAME language and "
+            "script. Romanized, abbreviated or phonetic Hindi counts as Hinglish -- e.g. 'm bhut presan "
+            "hu' or 'kaise ho' is Hinglish; 'tell me the answer' or 'how are you doing' is English. "
+            "If the message is English, reply ONLY in English and never default to Hindi/Hinglish. "
+            "If it is Hinglish, reply in Hinglish using Roman script only (no Devanagari).",
+            "[RESPOND IN THE USER'S OWN LANGUAGE -- match their message: English or Hinglish, Roman script only, no Devanagari]\n",
         )
 
 
@@ -589,38 +577,15 @@ class LLMService:
         """Return 2 short follow-up question suggestions in the same language."""
         import asyncio  # noqa: PLC0415
 
-        lang_name = self._lang_config.get_language_name(language)
-
-        # Always detect from the actual query text — same logic as the main LLM call.
-        # Use lang_prepend (the bracket tag) for matching — it is unambiguous.
-        # The instruction string contains "Hinglish" even for English queries (e.g.
-        # "Do NOT switch to Hindi or Hinglish"), so substring-matching on it is wrong.
-        _, lang_prepend = self._detect_lang_instruction(query, language, lang_name)
-
-        # Map the bracket tag to a brief phrase for the suggestions prompt.
-        if "DEVANAGARI" in lang_prepend:
-            lang_instruction = "in pure Hindi using Devanagari script only (no Roman/Latin letters)"
-        elif "HINGLISH" in lang_prepend:
-            lang_instruction = (
-                "in Hinglish using Roman script only — natural mix of Hindi and English words "
-                "the way urban Indians text (e.g. 'Aur kya seekhein?', 'Yeh kaise karte hain?'). "
-                "Do NOT use Devanagari script."
-            )
-        elif language == "mr":
-            lang_instruction = "in Marathi using Devanagari script"
-        elif language == "te":
-            lang_instruction = "in Telugu script"
-        elif language == "ta":
-            lang_instruction = "in Tamil script"
-        elif language == "bn":
-            lang_instruction = "in Bengali script"
-        else:
-            lang_instruction = "in English"
+        # Suggestions follow the ANSWER's language/script (the answer already mirrors
+        # the user), so we don't re-run the brittle query detector here.
         prompt = (
             f"A user asked: {query!r}\n"
             f"The assistant answered: {answer[:400]!r}\n\n"
-            f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) "
-            f"the user might naturally ask next, {lang_instruction}. "
+            f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) the user "
+            f"might naturally ask next. Write them in the EXACT same language and script as the "
+            f"assistant's answer above — Hinglish answer -> Hinglish in Roman script; Hindi Devanagari "
+            f"-> Devanagari; English -> English; a regional-script answer -> that same script. "
             f"Keep them punchy — like chip labels, not full sentences. "
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
