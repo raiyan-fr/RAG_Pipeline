@@ -41,11 +41,11 @@ class TestFallbackPromptContent:
         assert "come back" in sp.lower() or "wapas aana" in sp.lower() or "kal" in sp.lower()
 
     def test_system_prompt_pooja_recommendation_rules(self):
-        """Pooja recommendation guidelines must be present."""
+        """Pooja/chant recommendation guidelines must be present (V4: Turn-3-only model)."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "POOJA RECOMMENDATION" in sp
+        assert "PUJA RECOMMENDATION" in sp
         assert "once per session" in sp.lower() or "ONCE per session" in sp
-        assert "transaction" in sp.lower()
+        assert "product" in sp.lower() and "purchase" in sp.lower()
 
     def test_system_prompt_language_rule(self):
         """Language rule must require detecting language from conversation."""

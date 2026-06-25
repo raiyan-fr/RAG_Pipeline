@@ -37,8 +37,15 @@ export default function PromptEditorPage() {
       try {
         const list = await api.listProfiles();
         setProfiles(list.profiles || []);
-        // Default to the "default" profile, else first available
-        const toLoad = list.profiles?.find(p => p.id === "default") || list.profiles?.[0];
+        // Default to whichever profile is actually ACTIVE right now — the same
+        // resolver real chat traffic uses (festival > subscription > base) —
+        // so the editor always opens on what's actually live, never a guess.
+        let toLoad = null;
+        try {
+          const active = await api.activeProfile();
+          if (active?.id) toLoad = list.profiles?.find(p => p.id === active.id);
+        } catch { /* nothing active resolved — fall through to defaults below */ }
+        toLoad = toLoad || list.profiles?.find(p => p.id === "default") || list.profiles?.[0];
         if (toLoad) {
           setProfileId(toLoad.id);
           loadProfileIntoEditor(toLoad);
