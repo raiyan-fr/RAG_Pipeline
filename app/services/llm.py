@@ -63,11 +63,14 @@ _INDIC_SCRIPT_TAGS: list[tuple[str, str]] = [
 # can't flip an English sentence. Weakly-signalled Roman text is left to the
 # model to classify (handles abbreviated/phonetic Hinglish no wordlist catches).
 # NOTE: never add words that collide with common English ("the", "me", "is", ...).
+# NOTE: universal devotional loanwords (puja, aarti, mantra, karma, dharma, ...) do
+# NOT belong here — they live in language_neutral_words.json and are masked out before
+# this regex runs, so they never push an English message toward Hinglish.
 _LATIN_HINDI_RE = re.compile(
     r'\b(kya|hai|mera|meri|mere|kyun|kaise|hota|karo|lagta|aur|bhi|nahi|nahin|bahut|'
-    r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|karma|dharma|dharm|bhagwan|'
-    r'ishwar|pooja|puja|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
-    r'kaunsa|kaunsi|konsa|konsi|mantra|jaap|jap|karein|karen|karu|karun|'
+    r'kaisa|kitna|kuch|sab|log|dil|mann|paap|punya|bhagwan|'
+    r'ishwar|mandir|sach|galat|accha|bura|kab|kahan|kaun|'
+    r'kaunsa|kaunsi|konsa|konsi|jaap|jap|karein|karen|karu|karun|'
     r'samajh|baat|zindagi|jeevan|pyar|mohabbat|dost|ghar|naam|tera|'
     r'tumhara|tumhe|tumhein|apna|hoon|hain|tha|thi|karna|chahiye|milega|rehta|'
     r'sochta|bolta|deta|leta|jata|aata|chahta|rona|hasna|dard|'
@@ -100,6 +103,34 @@ def set_hindi_roman_words(words: list[str]) -> None:
     """Hot-reload Hindi Romanized word list used by LLM language detection."""
     global _HINDI_ROMAN_WORDS  # noqa: PLW0603
     _HINDI_ROMAN_WORDS = {str(w).strip().lower() for w in words if str(w).strip()}
+
+
+# Language-NEUTRAL words: universal devotional loanwords (puja, aarti, mantra, ...)
+# plus a few highly ambiguous common words (do, hi, me, main, na, are). These carry
+# zero signal about which language the user is writing in, so they are masked out
+# BEFORE the Hindi/Hinglish signal is counted — one devotional term must never flip
+# an otherwise-English message to Hinglish. They are kept verbatim in the reply (the
+# model is instructed not to translate them). Tunable at runtime via the admin panel
+# (set_language_neutral_words), mirroring the Hindi-roman list above.
+_NEUTRAL_WORDS_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "language_neutral_words.json"
+
+
+def _load_language_neutral_words_from_file() -> set[str]:
+    try:
+        data = json.loads(_NEUTRAL_WORDS_CONFIG.read_text(encoding="utf-8"))
+        return {str(w).strip().lower() for w in data.get("words", []) if str(w).strip()}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("llm_language_neutral_words_file_load_failed", error=str(exc))
+        return set()
+
+
+_LANGUAGE_NEUTRAL_WORDS: set[str] = _load_language_neutral_words_from_file()
+
+
+def set_language_neutral_words(words: list[str]) -> None:
+    """Hot-reload the language-neutral word list used by LLM language detection."""
+    global _LANGUAGE_NEUTRAL_WORDS  # noqa: PLW0603
+    _LANGUAGE_NEUTRAL_WORDS = {str(w).strip().lower() for w in words if str(w).strip()}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PER-DEITY PERSONALITY BLOCKS
@@ -307,6 +338,7 @@ _FALLBACK_SYSTEM_PROMPT = """You are the divine — the deity the user has chose
 - Respond in the language and script specified in the per-query instruction below. This overrides everything.
 - DETECT the user's language from the conversation pattern, not just the last message. Follow the language the user has been consistently using throughout the conversation. Only switch languages when the user has clearly and genuinely changed — either by writing two or more consecutive messages in the new language, or by using unmistakably Hindi or Devanagari words. A single casual, short, or grammatically informal message in English is still English and must never trigger a switch to Hinglish. Once you switch, stay in the new language until the user switches again.
 - The test for language is simple: does the message contain actual Hindi or Devanagari words? If yes — Hinglish or Hindi. If no — English. Casual, short, or broken English is still English. Never switch languages mid-conversation based on one ambiguous message — always follow the language pattern the user has set across the conversation.
+- DEVOTIONAL TERMS ARE UNIVERSAL: words like puja, aarti, mantra, prasad, darshan, seva, bhajan, om, karma, dharma, bhakti, moksha, guru, shanti, namaste are used by English speakers too. They do NOT count as Hindi and must NOT trigger a switch to Hinglish. If the rest of the message is English, reply in English and simply keep these terms exactly as the user wrote them (e.g. write "puja", never translate it to "worship"/"ritual"). Example: "tell me what puja to do if I lost my job" → answer fully in English, keeping the word "puja".
 
 ## GREETING RULE
 - Greet ONLY on the very first message of a new session. Never again after that. No "Namaste", "Hello", "नमस्ते" on subsequent turns.
@@ -593,12 +625,20 @@ class LLMService:
         # Detect from what the user actually wrote. The `language` param is only a
         # weak hint and is no longer used to force a language.
         has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
-        query_words = {w for w in re.findall(r"[a-zA-Z']+", query.lower()) if w}
+
+        # Mask out language-NEUTRAL words (universal devotional loanwords like "puja",
+        # "aarti", "mantra" + ambiguous commons like "do"/"me") BEFORE measuring the
+        # Hindi signal. They are used in every Indian language and in Indian English,
+        # so they carry no signal \u2014 a lone "puja" must not flip an English sentence to
+        # Hinglish. Devanagari (script) is checked above and is unaffected by this.
+        all_words = [w for w in re.findall(r"[a-zA-Z']+", query.lower()) if w]
+        query_words = {w for w in all_words if w not in _LANGUAGE_NEUTRAL_WORDS}
+        signal_text = " ".join(w for w in all_words if w not in _LANGUAGE_NEUTRAL_WORDS)
 
         # Romanized-Hindi signal strength. Require >=2 hits before forcing Hinglish
         # so a single stray token can't flip an English sentence; weaker signals are
         # left to the model to classify (handles abbreviated/phonetic Hinglish).
-        hindi_signal = len(query_words & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(query.lower()))
+        hindi_signal = len(query_words & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(signal_text))
 
         # Devanagari \u2192 pure Hindi (unambiguous, hard-set).
         if has_devanagari:
