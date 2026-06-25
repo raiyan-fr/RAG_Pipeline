@@ -149,6 +149,7 @@ jobs:
           FIRESTORE_AI_DATABASE: ${{ secrets.FIRESTORE_AI_DATABASE }}
           VERTEX_EMBEDDING_MODEL: ${{ secrets.VERTEX_EMBEDDING_MODEL }}
           VERTEX_LLM_MODEL: ${{ secrets.VERTEX_LLM_MODEL }}
+          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
         run: |
           envsubst < cloudrun.yaml > cloudrun-resolved.yaml
           echo "✅ Resolved cloudrun.yaml"

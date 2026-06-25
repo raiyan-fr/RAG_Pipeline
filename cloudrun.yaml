@@ -61,6 +61,10 @@ spec:
               value: "${APP_VERSION}"
             - name: GCS_DEITY_MEDIA_BUCKET
               value: "harehare-d441a-deity-media"
+            # GLM 5.2 (z.ai) via OpenRouter. Empty = stays on Gemini (kill switch).
+            # Set the GLM_API_KEY GitHub secret to activate GLM for hi/hinglish/en.
+            - name: GLM_API_KEY
+              value: "${GLM_API_KEY}"
           ports:
             - containerPort: 8080
           startupProbe:
