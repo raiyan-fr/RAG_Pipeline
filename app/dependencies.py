@@ -27,6 +27,7 @@ from app.services.chat_history import ChatHistoryService
 from app.services.embedding import EmbeddingService
 from app.services.language_config import LanguageConfigService
 from app.services.llm import LLMService
+from app.services.providers import ChatProvider, GeminiProvider, GLMProvider
 from app.services.retrieval import RetrievalService
 
 _firestore_client: AsyncClient | None = None
@@ -86,9 +87,33 @@ def get_retrieval_service() -> RetrievalService:
 
 @lru_cache
 def get_llm_service() -> LLMService:
+    settings = get_settings()
+
+    # Gemini is always available. GLM is registered only when a key is present,
+    # so until the OpenRouter key lands the router stays on Gemini even if a
+    # language is configured for "glm".
+    providers: dict[str, ChatProvider] = {
+        "gemini": GeminiProvider(settings.vertex_llm_model),
+    }
+    if settings.glm_api_key:
+        providers["glm"] = GLMProvider(
+            api_key=settings.glm_api_key,
+            base_url=settings.glm_base_url,
+            model=settings.glm_model,
+            referer=settings.glm_http_referer,
+            title=settings.glm_app_title,
+        )
+
+    glm_languages = tuple(
+        tag.strip() for tag in settings.glm_languages.split(",") if tag.strip()
+    )
     return LLMService(
-        model_name=get_settings().vertex_llm_model,
-        language_config=get_language_config_service(),   # ← INJECTED
+        providers=providers,
+        language_config=get_language_config_service(),
+        suggestions_model_name=settings.vertex_llm_model,
+        default_provider=settings.default_chat_provider,
+        reasoning_effort=settings.llm_reasoning_effort,
+        glm_languages=glm_languages,
     )
 
 

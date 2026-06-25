@@ -39,9 +39,24 @@ from typing import AsyncGenerator
 
 from app.models.document import DocumentChunk
 from app.services.language_config import LanguageConfigService
+from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+# Non-Devanagari Indic scripts → used to route regional languages (which the
+# Hindi/Hinglish/English detector below does not cover) to their provider.
+# Devanagari is intentionally excluded — it is handled as Hindi/Hinglish.
+_INDIC_SCRIPT_TAGS: list[tuple[str, str]] = [
+    ("bn", r"[ঀ-৿]"),  # Bengali / Assamese
+    ("gu", r"[઀-૿]"),  # Gujarati
+    ("pa", r"[਀-੿]"),  # Gurmukhi (Punjabi)
+    ("or", r"[଀-୿]"),  # Odia
+    ("ta", r"[஀-௿]"),  # Tamil
+    ("te", r"[ఀ-౿]"),  # Telugu
+    ("kn", r"[ಀ-೿]"),  # Kannada
+    ("ml", r"[ഀ-ൿ]"),  # Malayalam
+]
 
 _HINDI_ROMAN_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "hindi_roman_words.json"
 
@@ -424,23 +439,29 @@ class LLMService:
 
     def __init__(
         self,
-        model_name: str,
+        providers: dict[str, ChatProvider],
         language_config: LanguageConfigService,
+        suggestions_model_name: str,
+        default_provider: str = "gemini",
+        reasoning_effort: str = "low",
+        glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
     ) -> None:
-        from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
-
-        self._model = GenerativeModel(
-            model_name=model_name,
-            system_instruction=_FALLBACK_SYSTEM_PROMPT,
-        )
-        # Separate model with no system instruction for suggestions — the deity
-        # system_instruction in self._model overrides language directives in the
-        # suggestions prompt and causes the LLM to default to English.
-        self._suggestions_model = GenerativeModel(model_name=model_name)
-        self._model_name = model_name
+        self._providers = providers
         self._lang_config = language_config
-        self._cached_system_prompt = _FALLBACK_SYSTEM_PROMPT
-        logger.info("llm_service_initialized", model=model_name)
+        self._default_provider = default_provider
+        self._reasoning_effort = reasoning_effort
+        self._glm_languages = set(glm_languages)
+        # Suggestions always use Gemini with NO system instruction (the deity
+        # system prompt would otherwise override the language directive). Built
+        # lazily so constructing the service never touches Vertex.
+        self._suggestions_model_name = suggestions_model_name
+        self._suggestions_model = None
+        logger.info(
+            "llm_service_initialized",
+            providers=sorted(providers.keys()),
+            default=default_provider,
+            glm_languages=sorted(self._glm_languages),
+        )
 
     # ── helpers ────────────────────────────────────────────────────────────
 
@@ -461,11 +482,16 @@ class LLMService:
         return "\n".join(parts)
 
     def _build_history(self, history: list[dict]) -> list[dict]:
-        contents = []
+        """Provider-neutral turns: [{"role": "user"|"assistant", "content": str}].
+
+        Providers convert this to their own wire format (Gemini parts / OpenAI
+        messages).
+        """
+        messages = []
         for msg in history:
-            role = "user" if msg.get("role") == "user" else "model"
-            contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-        return contents
+            role = "user" if msg.get("role") == "user" else "assistant"
+            messages.append({"role": role, "content": msg["content"]})
+        return messages
 
     def _detect_lang_instruction(self, query: str, language: str, lang_name: str) -> tuple[str, str]:
         """
@@ -601,7 +627,7 @@ class LLMService:
         try:
             response = await asyncio.get_event_loop().run_in_executor(
                 None,
-                lambda: self._suggestions_model.generate_content(prompt),
+                lambda: self._get_suggestions_model().generate_content(prompt),
             )
             raw = response.text.strip()
             # Strip markdown code fences if present
@@ -624,16 +650,80 @@ class LLMService:
             "haribol", "जयश्रीराम", "जयश्रीकृष्ण", "pranam", "प्रणाम",
         }
 
-    def _get_model_with_prompt(self, system_prompt: str):
-        if system_prompt != self._cached_system_prompt:
-            from vertexai.generative_models import GenerativeModel
-            self._model = GenerativeModel(
-                model_name=self._model_name,
-                system_instruction=system_prompt,
+    def _get_suggestions_model(self):
+        """Lazily build the Gemini model used for follow-up suggestion chips."""
+        if self._suggestions_model is None:
+            from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
+            self._suggestions_model = GenerativeModel(model_name=self._suggestions_model_name)
+        return self._suggestions_model
+
+    # ── per-language provider routing ────────────────────────────────────────
+
+    def _detect_lang_tag(self, query: str, language: str) -> str:
+        """Normalized language tag for routing, from the user's ACTUAL message.
+
+        Non-Devanagari Indic scripts are recognised directly (Telugu, Tamil,
+        Bengali, ...); Devanagari/Latin fall back to the tuned Hindi / Hinglish /
+        English detector. Pure regex — no latency, no API call.
+        """
+        for tag, pattern in _INDIC_SCRIPT_TAGS:
+            if re.search(pattern, query):
+                return tag
+        _, prepend = self._detect_lang_instruction(query, language, "")
+        if "DEVANAGARI" in prepend:
+            return "hi"
+        if "HINGLISH" in prepend:
+            return "hinglish"
+        return "en"
+
+    def _select_provider(self, query: str, language: str) -> tuple[ChatProvider, str]:
+        """Pick the chat provider for this turn from the detected language tag."""
+        tag = self._detect_lang_tag(query, language)
+        name = "glm" if tag in self._glm_languages else self._default_provider
+        provider = self._providers.get(name) or self._providers.get(self._default_provider)
+        if provider is None:
+            raise RuntimeError(
+                f"No chat provider available (wanted={name}, default={self._default_provider})"
             )
-            self._cached_system_prompt = system_prompt
-            logger.info("llm_model_recreated_with_new_prompt")
-        return self._model
+        return provider, tag
+
+    async def _provider_stream_with_fallback(
+        self,
+        primary: ChatProvider,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+    ) -> AsyncGenerator[str, None]:
+        """Stream from the chosen provider; on early failure (e.g. GLM throttle/
+        error) fall back to the default provider — but only if nothing was emitted
+        yet, so the user never sees a half-answer switch models mid-stream.
+        """
+        emitted = False
+        try:
+            async for delta in primary.stream(
+                system_prompt=system_prompt,
+                messages=messages,
+                reasoning_effort=self._reasoning_effort,
+            ):
+                emitted = True
+                yield delta
+        except Exception as exc:
+            fallback = self._providers.get(self._default_provider)
+            if not emitted and fallback is not None and fallback.name != primary.name:
+                logger.warning(
+                    "llm_provider_fallback",
+                    primary=primary.name, fallback=fallback.name, error=str(exc),
+                )
+                async for delta in fallback.stream(
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    reasoning_effort=self._reasoning_effort,
+                ):
+                    yield delta
+            else:
+                logger.error(
+                    "llm_stream_error", provider=primary.name, error=str(exc), emitted=emitted,
+                )
+                raise
 
     # ── streaming ──────────────────────────────────────────────────────────
 
@@ -649,8 +739,6 @@ class LLMService:
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
     ) -> AsyncGenerator[str, None]:
-        import asyncio
-
         max_words = 300
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
@@ -703,7 +791,8 @@ class LLMService:
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
         system_prompt = deity_block + "\n\n" + system_prompt + lang_override_block
 
-        model = self._get_model_with_prompt(system_prompt)
+        # Route to a provider based on the language detected from the message.
+        provider, lang_tag = self._select_provider(query, language)
 
         greeting_rule = (
             "- This is the FIRST assistant response: one brief greeting is allowed."
@@ -728,8 +817,8 @@ class LLMService:
         if lang_prepend:
             augmented_query = lang_prepend + augmented_query
 
-        history_contents = self._build_history(history)
-        history_contents.append({"role": "user", "parts": [{"text": augmented_query}]})
+        messages = self._build_history(history)
+        messages.append({"role": "user", "content": augmented_query})
 
         start = time.monotonic()
         token_count = 0
@@ -766,19 +855,17 @@ class LLMService:
         suppressing = False
 
         try:
-            response = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: model.generate_content(history_contents, stream=True),
-            )
             draining = False
             drain_buf = ""
-            for chunk in response:
-                if not chunk.text:
+            async for delta in self._provider_stream_with_fallback(
+                provider, system_prompt, messages
+            ):
+                if not delta:
                     continue
 
                 # ── Suppression filter for leaked chain-of-thought ──────────
                 # Buffer text and emit only complete lines that pass the check.
-                supp_buf += chunk.text
+                supp_buf += delta
                 safe_to_emit = ""
                 while "\n" in supp_buf:
                     line, supp_buf = supp_buf.split("\n", 1)
@@ -853,7 +940,8 @@ class LLMService:
                 "llm_stream_complete",
                 tokens_yielded=token_count,
                 latency_ms=round(latency_ms, 2),
-                model=self._model_name,
+                provider=provider.name,
                 language=language,
+                lang_tag=lang_tag,
                 active_profile=active_profile_id,
             )
