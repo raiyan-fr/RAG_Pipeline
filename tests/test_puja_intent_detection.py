@@ -311,25 +311,31 @@ class TestLanguageInstructionDetection:
         assert "Hinglish" in instruction
         assert "HINGLISH" in prepend
 
-    def test_english_detection_for_clear_english_query(self):
-        """Pure English query should still be classified as English."""
+    def test_english_query_not_forced_to_hinglish(self):
+        """A clear English query must NOT be force-classified as Hinglish/Hindi.
+
+        With the model-mirror approach, a Roman-script message with no strong Hindi
+        signal returns the neutral 'mirror' tag and the model decides the language
+        from the message itself — it must never be the Hinglish or Devanagari tag.
+        """
         instruction, prepend = llm.LLMService._detect_lang_instruction(
             None,
             "Please explain focus meditation in simple terms",
             "hi-en",
             "Hinglish",
         )
-        assert "English" in instruction
-        assert "ENGLISH" in prepend
+        assert "HINGLISH" not in prepend
+        assert "DEVANAGARI" not in prepend
+        assert "USER'S OWN LANGUAGE" in prepend
 
     def test_dynamic_wordlist_update_affects_detection(self):
-        """Hot-updated Hindi Roman words should be honored by LLM detector."""
+        """Hot-updated Hindi Roman words are honored (>=2 hits force Hinglish)."""
         original_words = set(llm._HINDI_ROMAN_WORDS)
         try:
-            llm.set_hindi_roman_words(["xyzcustomhindiword"])
+            llm.set_hindi_roman_words(["xyzcustomhindiword", "abccustomword"])
             instruction, prepend = llm.LLMService._detect_lang_instruction(
                 None,
-                "xyzcustomhindiword bol raha hun",
+                "xyzcustomhindiword abccustomword",
                 "en",
                 "English",
             )
