@@ -142,4 +142,48 @@ class TestLanguageInstructionDetection:
         finally:
             llm._HINDI_ROMAN_WORDS = original_words
 
+    def test_devotional_loanword_does_not_flip_english_to_hinglish(self):
+        """A lone devotional loanword in an English sentence must stay English.
+
+        Regression: 'puja' was counted in BOTH the regex and the Hindi-roman
+        wordlist, so one word tripped the >=2 threshold and flipped the whole
+        reply to Hinglish. It is now language-neutral and masked out.
+        """
+        instruction, prepend = llm.LLMService._detect_lang_instruction(
+            None,
+            "tell me what puja to do if i lost my job",
+            "hi-en",
+            "Hinglish",
+        )
+        assert "HINGLISH" not in prepend
+        assert "DEVANAGARI" not in prepend
+        assert "USER'S OWN LANGUAGE" in prepend
+
+    def test_genuine_hinglish_with_loanword_still_hinglish(self):
+        """Stripping the loanword must NOT suppress real Hindi grammar around it."""
+        instruction, prepend = llm.LLMService._detect_lang_instruction(
+            None,
+            "puja kaise karu",
+            "en",
+            "English",
+        )
+        assert "Hinglish" in instruction
+        assert "HINGLISH" in prepend
+
+    def test_neutral_wordlist_hot_reload(self):
+        """Hot-added neutral words are masked out of the Hindi signal."""
+        original = set(llm._LANGUAGE_NEUTRAL_WORDS)
+        original_hrw = set(llm._HINDI_ROMAN_WORDS)
+        try:
+            llm.set_hindi_roman_words(["customword"])
+            # Without neutralization, two hits would force Hinglish.
+            llm.set_language_neutral_words(["customword"])
+            _, prepend = llm.LLMService._detect_lang_instruction(
+                None, "customword customword", "en", "English"
+            )
+            assert "HINGLISH" not in prepend
+        finally:
+            llm.set_language_neutral_words(list(original))
+            llm._HINDI_ROMAN_WORDS = original_hrw
+
 

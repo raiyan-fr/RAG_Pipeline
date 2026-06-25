@@ -57,7 +57,7 @@ from app.services import (
     archive_service,
     config_profile_service,
 )
-from app.services.llm import set_hindi_roman_words
+from app.services.llm import set_hindi_roman_words, set_language_neutral_words
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -142,6 +142,85 @@ async def update_hindi_roman_words(payload: dict, request: Request):
     _HINDI_ROMAN_WORDS_TTS = set(cleaned)
     set_hindi_roman_words(cleaned)
     logger.info("hindi_roman_words_updated", count=len(cleaned), by=identity.get("email"))
+
+    return {"words": cleaned, "count": len(cleaned), "source": "firestore"}
+
+
+# ── Language-neutral word list — universal devotional loanwords (puja, aarti, ...) +
+#    ambiguous commons (do, me, ...) that are masked out of language detection so they
+#    never flip an English message to Hinglish. Same Firestore + file-fallback +
+#    hot-reload pattern as the Romanized-Hindi list above.
+_NEUTRAL_WORDS_CONFIG = pathlib.Path(__file__).parent.parent / "config_data" / "language_neutral_words.json"
+_NEUTRAL_WORDS_FIRESTORE_DOC = "language_neutral_words"
+
+
+def _load_language_neutral_words_from_file() -> set[str]:
+    try:
+        data = _json.loads(_NEUTRAL_WORDS_CONFIG.read_text(encoding="utf-8"))
+        return set(data.get("words", []))
+    except Exception as exc:
+        logger.warning("language_neutral_words_file_load_failed", error=str(exc))
+        return set()
+
+
+_LANGUAGE_NEUTRAL_WORDS_CACHE: set[str] = _load_language_neutral_words_from_file()
+
+
+@router.get("/language-neutral-words")
+async def get_language_neutral_words():
+    """Return the current language-neutral word list (masked out of language detection).
+    Reads from Firestore (admin_config/language_neutral_words) first;
+    falls back to the bundled JSON file if not yet persisted.
+    """
+    try:
+        db = get_firestore_client()
+        doc = await db.collection(_HINDI_ROMAN_FIRESTORE_COLLECTION).document(_NEUTRAL_WORDS_FIRESTORE_DOC).get()
+        if doc.exists:
+            data = doc.to_dict() or {}
+            words = data.get("words", [])
+            if words:
+                return {"words": sorted(set(words)), "source": "firestore"}
+    except Exception as exc:
+        logger.warning("language_neutral_words_firestore_read_failed", error=str(exc))
+    return {"words": sorted(_LANGUAGE_NEUTRAL_WORDS_CACHE), "source": "file"}
+
+
+@router.put("/language-neutral-words")
+async def update_language_neutral_words(payload: dict, request: Request):
+    """Persist an updated language-neutral word list to Firestore and hot-reload the
+    in-process detection set so changes take effect immediately without a restart.
+
+    Body: {"words": ["puja", "aarti", ...]}
+    """
+    global _LANGUAGE_NEUTRAL_WORDS_CACHE  # noqa: PLW0603
+
+    identity = await _resolve_identity(request)
+    if identity.get("role") not in ("super_admin", "client_admin"):
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+    words = payload.get("words")
+    if not isinstance(words, list):
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=422, detail="'words' must be a list of strings")
+
+    cleaned = sorted({str(w).strip().lower() for w in words if str(w).strip()})
+
+    try:
+        db = get_firestore_client()
+        await db.collection(_HINDI_ROMAN_FIRESTORE_COLLECTION).document(_NEUTRAL_WORDS_FIRESTORE_DOC).set(
+            {"words": cleaned, "updated_by": identity.get("email", "unknown")},
+            merge=True,
+        )
+    except Exception as exc:
+        logger.error("language_neutral_words_firestore_write_failed", error=str(exc))
+        from fastapi import HTTPException  # noqa: PLC0415
+        raise HTTPException(status_code=500, detail="Failed to persist word list") from exc
+
+    # Hot-reload in-process set
+    _LANGUAGE_NEUTRAL_WORDS_CACHE = set(cleaned)
+    set_language_neutral_words(cleaned)
+    logger.info("language_neutral_words_updated", count=len(cleaned), by=identity.get("email"))
 
     return {"words": cleaned, "count": len(cleaned), "source": "firestore"}
 
