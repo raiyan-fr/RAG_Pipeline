@@ -44,6 +44,9 @@ _CORPUS_GOD_ALIASES: dict[str, str] = {
     "ganesha":         "ganesh",
     "parvati":         "devi",
     "durga":           "devi",
+    "kali_maa":        "kali",
+    "maa_kali":        "kali",
+    "kaali":           "kali",
 }
 
 

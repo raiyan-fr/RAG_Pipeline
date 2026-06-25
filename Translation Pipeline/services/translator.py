@@ -375,6 +375,13 @@ class TranslationEngine:
             "(continued)", "please provide", "let me know",
             "shall i continue", "do you want me to", "should i continue",
             "same style and format", "per instructions",
+            # Hindi/Sanskrit refusal phrasing — model declining because the
+            # OCR'd source was garbled rather than actually translating it.
+            "स्रोत पाठ", "अनुवाद संभव नहीं", "क्षमा करें, प्रस्तुत",
+            "अर्थपूर्ण अनुवाद संभव नहीं", "स्पष्ट और असंगत",
+            # Per-entry punting instead of fabricating or refusing outright —
+            # seen on TOC-style chunks where the model gives up item-by-item.
+            "स्रोत में नहीं दिया", "अनुवाद स्रोत में नहीं",
         ]
 
         text_lower = text.lower()

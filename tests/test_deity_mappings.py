@@ -528,7 +528,12 @@ def _extract_system_prompt(svc, god: str) -> str:
     """Call _build_system_prompt on a minimally configured svc instance."""
     from app.services.llm import LLMService, _DEITY_PERSONALITY, _DEFAULT_DEITY_PERSONALITY  # noqa: PLC0415
     # Replicate the alias logic from LLMService (it lives inside generate_stream)
-    _GOD_ALIASES = {"ganesha": "ganesh", "durga": "devi", "parvati": "devi", "khatushyam": "khatoo_shyam", "khatushaam": "khatoo_shyam"}
+    _GOD_ALIASES = {
+        "ganesha": "ganesh", "durga": "devi", "parvati": "devi",
+        "khatushyam": "khatoo_shyam", "khatushaam": "khatoo_shyam",
+        "khatu_shyam": "khatoo_shyam", "khatoo_shyam_ji": "khatoo_shyam",
+        "kali_maa": "kali", "maa_kali": "kali", "kaali": "kali",
+    }
     deity_key = (god or "").strip().lower()
     deity_key = _GOD_ALIASES.get(deity_key, deity_key)
     return _DEITY_PERSONALITY.get(deity_key, _DEFAULT_DEITY_PERSONALITY)
@@ -567,6 +572,36 @@ def test_unknown_god_alias_falls_through_to_default():
     from app.services.llm import _DEFAULT_DEITY_PERSONALITY  # noqa: PLC0415
     prompt = _extract_system_prompt(_make_llm_svc(), "unknown_deity_xyz")
     assert prompt == _DEFAULT_DEITY_PERSONALITY
+
+
+def test_kali_alias_resolves_to_kali_personality():
+    from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
+    prompt = _extract_system_prompt(_make_llm_svc(), "kali")
+    assert prompt == _DEITY_PERSONALITY.get("kali")
+    assert "Kali" in prompt or "Dark Mother" in prompt
+
+
+def test_kali_maa_alias_resolves_to_kali_personality():
+    from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
+    prompt = _extract_system_prompt(_make_llm_svc(), "kali_maa")
+    assert prompt == _DEITY_PERSONALITY.get("kali")
+
+
+def test_maa_kali_alias_resolves_to_kali_personality():
+    from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
+    prompt = _extract_system_prompt(_make_llm_svc(), "maa_kali")
+    assert prompt == _DEITY_PERSONALITY.get("kali")
+
+
+def test_kaali_alias_resolves_to_kali_personality():
+    from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
+    prompt = _extract_system_prompt(_make_llm_svc(), "kaali")
+    assert prompt == _DEITY_PERSONALITY.get("kali")
+
+
+def test_kali_personality_is_distinct_from_devi():
+    from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
+    assert _DEITY_PERSONALITY.get("kali") != _DEITY_PERSONALITY.get("devi")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Puja Guide Books — Multi-select Mapping
