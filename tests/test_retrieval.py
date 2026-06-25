@@ -39,6 +39,8 @@ def _make_chunk_doc(i: int) -> MagicMock:
 
 
 def test_retrieve_returns_top_k(retrieval_svc, mock_firestore):
+    # KNN order is trusted directly (no rerank for single queries).
+    # Firestore returns docs in cosine-similarity order; we take the first top_k.
     fake_docs = [_make_chunk_doc(i) for i in range(20)]
     mock_vq = AsyncMock()
     mock_vq.get = AsyncMock(return_value=fake_docs)
@@ -48,7 +50,8 @@ def test_retrieve_returns_top_k(retrieval_svc, mock_firestore):
     results = asyncio.run(retrieval_svc.retrieve("test query", top_k=5))
     assert len(results) == 5
     assert all(isinstance(r, DocumentChunk) for r in results)
-    assert results[0].chunk_id == "chunk-19"
+    # KNN order preserved: first doc returned by Firestore is first result
+    assert results[0].chunk_id == "chunk-0"
 
 
 def test_retrieve_empty_returns_empty(retrieval_svc, mock_firestore):
