@@ -1446,6 +1446,10 @@ class ProfileTestRequest(BaseModel):
     show_verse_numbers: bool = False   # TEST-ONLY: keep chapter.verse numbers on citations in
                                        # the preview (production always strips them — they are
                                        # unreliable until the verse-index rebuild, issue #14).
+    verse_from_knowledge: bool = False # TEST-ONLY: ask the model to supply the canonical verse
+                                       # number from its own training instead of the chunk's.
+    web_search: bool = False           # TEST-ONLY: enable OpenRouter web search (":online") so the
+                                       # model can verify the verse number; needs an OpenRouter model.
 
 
 @router.post("/profiles/test")
@@ -1487,6 +1491,27 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             if req.system_prompt_override
             else _VOICE_PREFIX
         )
+
+    # TEST-ONLY verse-identification modes (issue #14). The chunk's own verse
+    # number is unreliable, so let the model supply the canonical chapter.verse
+    # instead — from its own training and/or by web search. Appended to the edited
+    # system prompt (the preview always sends one); production never sees this.
+    _verse_instr = ""
+    if req.verse_from_knowledge:
+        _verse_instr += (
+            "\n\nVERSE IDENTIFICATION (TEST MODE): For any scripture verse you quote, identify its "
+            "correct canonical chapter and verse number from your OWN knowledge of the scripture "
+            "(e.g. 'Bhagavad Gita 2.47'), even if the provided context omits the number or gives a "
+            "wrong one. If you are not confident of the exact number, say so rather than inventing one.\n"
+        )
+    if req.web_search:
+        _verse_instr += (
+            "\n\nWEB VERSE LOOKUP (TEST MODE): You have web search available. Use it to verify the correct "
+            "canonical chapter and verse number for any scripture you quote, then state that number. "
+            "Prefer authoritative sources.\n"
+        )
+    if _verse_instr and effective_system_override:
+        effective_system_override = effective_system_override + _verse_instr
 
     async def _stream() -> AsyncGenerator[str, None]:
         # Load history for multi-turn context
@@ -1625,6 +1650,12 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 # Not in the registry — treat the value as a raw OpenRouter slug.
                 test_model_override = {"id": mid, "slug": mid, "supports_cache": False, "reasoning": "low"}
 
+        # Web verse lookup: OpenRouter does web search via the ":online" slug suffix.
+        # Only applies when an OpenRouter test model is selected (not Vertex "auto").
+        if req.web_search and test_model_override and not test_model_override["slug"].endswith(":online"):
+            test_model_override["slug"] += ":online"
+            logger.info("prompt_test_web_search_enabled", slug=test_model_override["slug"])
+
         full_response: list[str] = []
         detected_lang: str = effective_language  # updated below after response
         try:
@@ -1660,10 +1691,11 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
             # Drop unreliable verse numbers (our translation is misaligned to the
             # Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
-            # TEST-ONLY ESCAPE HATCH: when the admin enables "Show verse #" in the
-            # preview, keep the numbers so different models can be compared on how
-            # well they pin a verse (see docs/issues/14). Production always strips.
-            if chunks and not req.show_verse_numbers:
+            # TEST-ONLY ESCAPE HATCH: keep verse numbers when any verse-test mode is
+            # on (show #, LLM-from-knowledge, or web lookup) so different models can be
+            # compared on how well they pin a verse (issue #14). Production always strips.
+            _keep_numbers = req.show_verse_numbers or req.verse_from_knowledge or req.web_search
+            if chunks and not _keep_numbers:
                 _sanitized = _strip_citation_verse_numbers(_sanitized)
             if _sanitized != answer:
                 logger.warning(

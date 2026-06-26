@@ -34,6 +34,11 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   // them (unreliable until the verse-index rebuild, issue #14). Lets us compare
   // how well different models pin a verse.
   const [showVerseNums, setShowVerseNums] = useState(true);
+  // TEST-ONLY verse-identification modes (issue #14):
+  //  - verseFromKnowledge: model supplies the canonical verse # from its training.
+  //  - webVerse: OpenRouter web search (":online") verifies the # (needs an OpenRouter model).
+  const [verseFromKnowledge, setVerseFromKnowledge] = useState(false);
+  const [webVerse, setWebVerse] = useState(false);
   const [deityBg, setDeityBg] = useState(null); // URL for current god's bg image
   const [sourceCount, setSourceCount] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
@@ -172,6 +177,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         session_id: sessionId.current,
         model: testModel,             // panel-only test model — never affects production
         show_verse_numbers: showVerseNums,  // TEST-ONLY: keep verse numbers in preview
+        verse_from_knowledge: verseFromKnowledge,  // TEST-ONLY: model supplies the verse #
+        web_search: webVerse && testModel !== "auto",  // TEST-ONLY: needs an OpenRouter model
       };
 
       for await (const evt of api.testPrompt(q, detectLangFromText(q, hindiWordsRef.current), overrides)) {
@@ -256,6 +263,16 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
                  style={{ display: "flex", alignItems: "center", gap: 3, fontSize: "0.62rem", color: showVerseNums ? t.accent2 : t.textFaint, cursor: "pointer", userSelect: "none" }}>
             <input type="checkbox" checked={showVerseNums} onChange={e => setShowVerseNums(e.target.checked)} style={{ cursor: "pointer", margin: 0 }}/>
             verse#
+          </label>
+          <label title="Let the model supply the canonical verse number from its own training (test only)"
+                 style={{ display: "flex", alignItems: "center", gap: 3, fontSize: "0.62rem", color: verseFromKnowledge ? t.accent2 : t.textFaint, cursor: "pointer", userSelect: "none" }}>
+            <input type="checkbox" checked={verseFromKnowledge} onChange={e => setVerseFromKnowledge(e.target.checked)} style={{ cursor: "pointer", margin: 0 }}/>
+            LLM#
+          </label>
+          <label title={testModel === "auto" ? "Select an OpenRouter test model to enable web search" : "Verify the verse number via OpenRouter web search (slower, costs — test only)"}
+                 style={{ display: "flex", alignItems: "center", gap: 3, fontSize: "0.62rem", color: testModel === "auto" ? t.textFaint : (webVerse ? t.accent2 : t.textFaint), cursor: testModel === "auto" ? "not-allowed" : "pointer", opacity: testModel === "auto" ? 0.45 : 1, userSelect: "none" }}>
+            <input type="checkbox" checked={webVerse && testModel !== "auto"} disabled={testModel === "auto"} onChange={e => setWebVerse(e.target.checked)} style={{ cursor: testModel === "auto" ? "not-allowed" : "pointer", margin: 0 }}/>
+            web#
           </label>
           <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
             {gods.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
