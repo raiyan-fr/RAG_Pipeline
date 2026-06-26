@@ -26,6 +26,14 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const [loading, setLoading] = useState(false);
   const [god, setGod] = useState("");
   const [gods, setGods] = useState(DEFAULT_GODS);
+  // Panel-only TEST model. "auto" = normal per-language routing. Picking a model
+  // forces it for THIS preview chat only — production / real users are unaffected.
+  const [testModel, setTestModel] = useState("auto");
+  const [chatModels, setChatModels] = useState([]);
+  // TEST-ONLY: show chapter.verse numbers on citations. Production always strips
+  // them (unreliable until the verse-index rebuild, issue #14). Lets us compare
+  // how well different models pin a verse.
+  const [showVerseNums, setShowVerseNums] = useState(true);
   const [deityBg, setDeityBg] = useState(null); // URL for current god's bg image
   const [sourceCount, setSourceCount] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
@@ -70,6 +78,14 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
     api.getHindiRomanWords().then(words => {
       if (words?.length) hindiWordsRef.current = new Set(words);
     }).catch(() => {});
+  }, []);
+
+  // Load the model registry (managed in Settings) so the preview can be tested
+  // against any configured LLM. Only enabled models are offered.
+  useEffect(() => {
+    api.listChatModels()
+      .then(r => setChatModels((r.models || []).filter(m => m.enabled)))
+      .catch(() => { /* keep auto-only on error */ });
   }, []);
 
   function clearChat() {
@@ -154,6 +170,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         greeting_template_override: grtTxt || undefined,
         god: god || undefined,
         session_id: sessionId.current,
+        model: testModel,             // panel-only test model — never affects production
+        show_verse_numbers: showVerseNums,  // TEST-ONLY: keep verse numbers in preview
       };
 
       for await (const evt of api.testPrompt(q, detectLangFromText(q, hindiWordsRef.current), overrides)) {
@@ -220,6 +238,25 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
           )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <select
+            value={testModel}
+            onChange={e => { setTestModel(e.target.value); clearChat(); }}
+            title="Test model — applies to this preview only, never to real users"
+            style={{
+              background: testModel === "auto" ? t.surface2 : `${t.accent2}1a`,
+              border: `1px solid ${testModel === "auto" ? t.border : t.accent2}`,
+              borderRadius: 5, color: testModel === "auto" ? t.textSoft : t.accent2,
+              padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit", maxWidth: 150,
+            }}
+          >
+            <option value="auto">Auto (default)</option>
+            {chatModels.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+          <label title="Show chapter.verse numbers (test only — production strips them)"
+                 style={{ display: "flex", alignItems: "center", gap: 3, fontSize: "0.62rem", color: showVerseNums ? t.accent2 : t.textFaint, cursor: "pointer", userSelect: "none" }}>
+            <input type="checkbox" checked={showVerseNums} onChange={e => setShowVerseNums(e.target.checked)} style={{ cursor: "pointer", margin: 0 }}/>
+            verse#
+          </label>
           <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
             {gods.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>

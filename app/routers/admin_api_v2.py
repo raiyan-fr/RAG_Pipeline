@@ -55,6 +55,7 @@ from app.services import (
     analytics_service,
     api_key_service,
     archive_service,
+    chat_model_service,
     config_profile_service,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
@@ -1439,6 +1440,12 @@ class ProfileTestRequest(BaseModel):
     voice_mode: bool = False           # when True, prepend a spoken-word instruction so
                                        # Gemini replies in 2-3 short conversational sentences
                                        # with no markdown — suitable for TTS read-back
+    model: Optional[str] = None        # panel-only TEST model: registry id, raw OpenRouter
+                                       # slug, or "auto". Forces this model for THIS preview
+                                       # call only — never affects production / real users.
+    show_verse_numbers: bool = False   # TEST-ONLY: keep chapter.verse numbers on citations in
+                                       # the preview (production always strips them — they are
+                                       # unreliable until the verse-index rebuild, issue #14).
 
 
 @router.post("/profiles/test")
@@ -1601,6 +1608,23 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
+        # Resolve the panel-only TEST model (registry id → slug, or raw slug).
+        # Passed as a per-call override with production routing disabled, so the
+        # preview is fully isolated: it neither reads nor changes the live model.
+        test_model_override = None
+        if req.model and req.model.strip() and req.model.strip() != "auto":
+            mid = req.model.strip()
+            entry = await chat_model_service.get_model(get_firestore_client(), mid)
+            if entry and entry.get("enabled", True):
+                test_model_override = {
+                    "id": entry["id"], "slug": entry["openrouter_slug"],
+                    "supports_cache": bool(entry.get("supports_cache", False)),
+                    "reasoning": entry.get("reasoning", "low"),
+                }
+            else:
+                # Not in the registry — treat the value as a raw OpenRouter slug.
+                test_model_override = {"id": mid, "slug": mid, "supports_cache": False, "reasoning": "low"}
+
         full_response: list[str] = []
         detected_lang: str = effective_language  # updated below after response
         try:
@@ -1613,6 +1637,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 system_prompt_override=effective_system_override,
                 augmented_query_template_override=req.augmented_query_template_override,
                 greeting_template_override=req.greeting_template_override,
+                chat_model_override=test_model_override,
+                apply_production_model=False,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -1634,7 +1660,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
             # Drop unreliable verse numbers (our translation is misaligned to the
             # Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
-            if chunks:
+            # TEST-ONLY ESCAPE HATCH: when the admin enables "Show verse #" in the
+            # preview, keep the numbers so different models can be compared on how
+            # well they pin a verse (see docs/issues/14). Production always strips.
+            if chunks and not req.show_verse_numbers:
                 _sanitized = _strip_citation_verse_numbers(_sanitized)
             if _sanitized != answer:
                 logger.warning(
@@ -1732,6 +1761,75 @@ async def toggle_profile(profile_id: str, req: ProfileToggleRequest, request: Re
     db = get_firestore_client()
     try:
         return await config_profile_service.toggle_active(db, profile_id, req.active, by=_actor_label(identity))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# CHAT MODEL — OpenRouter model registry + live switch (A/B testing toggle)
+#
+# Pick which LLM generates replies, live, from the admin panel:
+#   GET    /chat-models           — list registry entries
+#   POST   /chat-models/{id}      — add/update a model (OpenRouter slug + flags)
+#   DELETE /chat-models/{id}      — remove a model
+#   GET    /chat-model            — current live selection
+#   PUT    /chat-model            — set selection ("auto" = per-language routing)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class ChatModelUpsert(BaseModel):
+    label: str = ""
+    openrouter_slug: str
+    supports_cache: bool = False
+    reasoning: str = "low"
+    enabled: bool = True
+
+
+class ChatModelSelect(BaseModel):
+    # `model_id` lives in Pydantic's protected "model_" namespace; opt out of the
+    # warning since it is just our registry id, not a Pydantic model field.
+    model_config = {"protected_namespaces": ()}
+    model_id: str  # registry id, or "auto" for per-language routing
+
+
+@router.get("/chat-models")
+async def list_chat_models() -> dict[str, Any]:
+    db = get_firestore_client()
+    return {"models": await chat_model_service.list_models(db)}
+
+
+@router.post("/chat-models/{model_id}")
+async def upsert_chat_model(model_id: str, req: ChatModelUpsert, request: Request) -> dict[str, Any]:
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await chat_model_service.upsert_model(
+            db, model_id, req.model_dump(), updated_by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/chat-models/{model_id}")
+async def delete_chat_model(model_id: str) -> dict[str, Any]:
+    db = get_firestore_client()
+    return await chat_model_service.delete_model(db, model_id)
+
+
+@router.get("/chat-model")
+async def get_chat_model() -> dict[str, Any]:
+    """Current live selection (raw) plus the resolved model it points at."""
+    db = get_firestore_client()
+    selection = await chat_model_service.get_active_selection(db)
+    resolved = await chat_model_service.resolve_active_model(db)
+    return {"selection": selection, "resolved": resolved}
+
+
+@router.put("/chat-model")
+async def set_chat_model(req: ChatModelSelect, request: Request) -> dict[str, Any]:
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await chat_model_service.set_active(db, req.model_id, by=_actor_label(identity))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

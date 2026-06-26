@@ -24,6 +24,9 @@ export default function SettingsPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [invitedTemp, setInvitedTemp] = useState(null);
+  const [chatModels, setChatModels] = useState([]);
+  const [chatSel, setChatSel] = useState({ selection: { model_id: "auto" }, resolved: null });
+  const [newModel, setNewModel] = useState({ id: "", label: "", openrouter_slug: "", supports_cache: false, reasoning: "low", enabled: true });
 
   async function loadAll() {
     try {
@@ -33,6 +36,8 @@ export default function SettingsPage() {
     try { const r = await api.rcRead(); setRc(r); } catch {}
     try { const a = await api.listArchives(); setArchives(a.archives || []); } catch {}
     try { const k = await api.listKeys(); setKeys(k.keys || []); } catch {}
+    try { const m = await api.listChatModels(); setChatModels(m.models || []); } catch {}
+    try { const c = await api.getChatModel(); setChatSel(c); } catch {}
     if (user.role !== ROLES.DEVELOPER) {
       try { const u = await api.listUsers(); setTeamUsers(u.users || []); } catch {}
     }
@@ -78,6 +83,53 @@ export default function SettingsPage() {
       await api.reactivateKey(preview);
       const k = await api.listKeys(); setKeys(k.keys || []);
       setToast({ message: "Reactivated", type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function selectChatModel(modelId) {
+    try {
+      await api.setChatModel(modelId);
+      const c = await api.getChatModel(); setChatSel(c);
+      setToast({ message: modelId === "auto" ? "Switched to Auto (per-language)" : `Active model: ${modelId}`, type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function saveChatModel() {
+    const m = newModel;
+    if (!m.id.trim() || !m.openrouter_slug.trim()) {
+      setToast({ message: "Model id and OpenRouter slug are required", type: "error" }); return;
+    }
+    try {
+      await api.upsertChatModel(m.id.trim(), {
+        label: m.label.trim() || m.id.trim(),
+        openrouter_slug: m.openrouter_slug.trim(),
+        supports_cache: m.supports_cache,
+        reasoning: m.reasoning,
+        enabled: m.enabled,
+      });
+      setNewModel({ id: "", label: "", openrouter_slug: "", supports_cache: false, reasoning: "low", enabled: true });
+      const list = await api.listChatModels(); setChatModels(list.models || []);
+      setToast({ message: "Model saved", type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function removeChatModel(id) {
+    if (!window.confirm(`Delete model "${id}" from the registry?`)) return;
+    try {
+      await api.deleteChatModel(id);
+      const list = await api.listChatModels(); setChatModels(list.models || []);
+      const c = await api.getChatModel(); setChatSel(c);  // selection may have reset to auto
+      setToast({ message: "Deleted", type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function toggleModelEnabled(m) {
+    try {
+      await api.upsertChatModel(m.id, {
+        label: m.label, openrouter_slug: m.openrouter_slug,
+        supports_cache: m.supports_cache, reasoning: m.reasoning, enabled: !m.enabled,
+      });
+      const list = await api.listChatModels(); setChatModels(list.models || []);
     } catch (err) { setToast({ message: err.message, type: "error" }); }
   }
 
@@ -219,6 +271,78 @@ export default function SettingsPage() {
                 )}
               </div>
             ))}
+          </Section>
+        )}
+
+        {/* PRODUCTION CHAT MODEL — super_admin only. Affects LIVE users. The test
+            toggle for trying models lives in the prompt page preview chat. */}
+        {user.role === ROLES.SUPER_ADMIN && (
+          <Section title="Production Chat Model — affects live users" action={
+            <Badge color={chatSel.selection?.model_id === "auto" ? "muted" : "error"}>
+              {chatSel.selection?.model_id === "auto" ? "auto" : "live override"}
+            </Badge>
+          }>
+            <div style={{ padding: "8px 16px", fontSize: "0.64rem", color: t.textFaint, borderBottom: `1px solid ${t.border}`, background: "rgba(220,80,80,0.06)" }}>
+              ⚠️ This changes the model real app users get. To just try a model without affecting users, use the <strong>Test model</strong> dropdown in the prompt page preview chat.
+            </div>
+            <Row label="Active model"
+                 desc="Forces one model for ALL live chats. 'Auto' keeps per-language routing (Gemini + GLM)."
+                 value={
+                   <select value={chatSel.selection?.model_id || "auto"}
+                           onChange={e => selectChatModel(e.target.value)}
+                           style={{ ...inp, padding: "6px 10px", fontSize: "0.78rem", minWidth: 240 }}>
+                     <option value="auto">Auto (per-language)</option>
+                     {chatModels.filter(m => m.enabled).map(m => (
+                       <option key={m.id} value={m.id}>{m.label} — {m.openrouter_slug}</option>
+                     ))}
+                   </select>
+                 }/>
+            {chatSel.resolved && (
+              <Row label="Resolving to"
+                   desc="The OpenRouter slug currently serving every reply"
+                   value={<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                     <code style={{ color: t.accent, fontSize: "0.74rem" }}>{chatSel.resolved.slug}</code>
+                     {chatSel.resolved.supports_cache && <Badge color="success">cache</Badge>}
+                   </div>}/>
+            )}
+
+            {/* Registry */}
+            {chatModels.length === 0 ? (
+              <div style={{ padding: "12px 16px", fontSize: "0.74rem", color: t.textMuted }}>
+                No models in the registry yet. Add one below (e.g. <code>openai/gpt-4o</code>, <code>anthropic/claude-sonnet-4</code>).
+              </div>
+            ) : chatModels.map(m => (
+              <div key={m.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.6fr 70px 60px 70px 40px", padding: "10px 16px", borderBottom: `1px solid ${t.border}`, alignItems: "center", fontSize: "0.76rem", gap: 6 }}>
+                <span style={{ color: t.text }}>{m.label}</span>
+                <span style={{ color: t.textSoft, fontFamily: "'DM Mono',monospace", fontSize: "0.7rem", wordBreak: "break-all" }}>{m.openrouter_slug}</span>
+                <Badge color="muted">{m.reasoning}</Badge>
+                <Badge color={m.supports_cache ? "success" : "muted"}>{m.supports_cache ? "cache" : "—"}</Badge>
+                <Toggle on={m.enabled} onChange={() => toggleModelEnabled(m)}/>
+                <Btn size="xs" variant="danger" onClick={() => removeChatModel(m.id)}><I.Trash size={10}/></Btn>
+              </div>
+            ))}
+
+            {/* Add model */}
+            <div style={{ padding: "12px 16px", background: t.bg, borderTop: `1px solid ${t.border}` }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <input placeholder="id (e.g. gpt4o)" value={newModel.id} onChange={e => setNewModel({ ...newModel, id: e.target.value })} style={{ ...inp, width: 120 }}/>
+                <input placeholder="Label (e.g. GPT-4o)" value={newModel.label} onChange={e => setNewModel({ ...newModel, label: e.target.value })} style={{ ...inp, width: 140 }}/>
+                <input placeholder="openrouter slug (e.g. openai/gpt-4o)" value={newModel.openrouter_slug} onChange={e => setNewModel({ ...newModel, openrouter_slug: e.target.value })} style={{ ...inp, flex: 1, minWidth: 200 }}/>
+                <select value={newModel.reasoning} onChange={e => setNewModel({ ...newModel, reasoning: e.target.value })} style={{ ...inp, padding: "8px 10px" }}>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                </select>
+                <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.74rem", color: t.textMuted }}>
+                  <input type="checkbox" checked={newModel.supports_cache} onChange={e => setNewModel({ ...newModel, supports_cache: e.target.checked })}/>
+                  cache
+                </label>
+                <Btn variant="primary" onClick={saveChatModel}><I.Plus size={11}/> Add</Btn>
+              </div>
+              <p style={{ fontSize: "0.64rem", color: t.textFaint, marginTop: 6 }}>
+                Enable <strong>cache</strong> only for Anthropic / Qwen models (they need an explicit breakpoint). OpenAI, Gemini, DeepSeek, Grok, Groq &amp; Moonshot cache automatically.
+              </p>
+            </div>
           </Section>
         )}
 

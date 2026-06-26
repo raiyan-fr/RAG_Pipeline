@@ -17,9 +17,15 @@ class FakeProvider(ChatProvider):
         self._words = words
         self._fail = fail
         self.calls = 0
+        self.last_model = None
+        self.last_cache = None
 
-    async def stream(self, *, system_prompt, messages, reasoning_effort="low"):
+    async def stream(
+        self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False,
+    ):
         self.calls += 1
+        self.last_model = model
+        self.last_cache = cache
         if self._fail:
             raise RuntimeError("boom")
         for i in range(self._words):
@@ -102,3 +108,89 @@ async def test_word_cap_truncates_long_output():
     svc = _service([big])
     out = await _run(svc, "నాకు సహాయం కావాలి", language="te")  # → gemini
     assert len(out.split()) <= 300
+
+
+# ── admin model override ──────────────────────────────────────────────────────
+
+def _service_with_override(providers, override):
+    async def resolver():
+        return override
+    return LLMService(
+        providers={p.name: p for p in providers},
+        language_config=FakeLangConfig(),
+        suggestions_model_name="gemini-2.5-flash",
+        default_provider="gemini",
+        glm_languages=("hi", "hinglish", "en"),
+        model_override_resolver=resolver,
+    )
+
+
+@pytest.mark.asyncio
+async def test_override_forces_openrouter_for_all_languages():
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    override = {"id": "gpt", "slug": "openai/gpt-4o", "supports_cache": True, "reasoning": "low"}
+    svc = _service_with_override([gemini, glm, openrouter], override)
+    # Telugu would normally route to gemini; override sends it to openrouter.
+    await _run(svc, "నాకు మనశ్శాంతి కావాలి", language="te")
+    assert openrouter.calls == 1 and gemini.calls == 0 and glm.calls == 0
+    assert openrouter.last_model == "openai/gpt-4o"
+    assert openrouter.last_cache is True
+
+
+@pytest.mark.asyncio
+async def test_override_none_keeps_per_language_routing():
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    svc = _service_with_override([gemini, glm, openrouter], None)
+    await _run(svc, "నాకు మనశ్శాంతి కావాలి", language="te")  # → gemini, no override
+    assert gemini.calls == 1 and openrouter.calls == 0
+    assert gemini.last_model is None
+
+
+async def _run_kw(svc, query, language="en", **kw):
+    out = []
+    async for delta in svc.generate_stream(
+        query, [], [], language,
+        system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}",
+        **kw,
+    ):
+        out.append(delta)
+    return "".join(out)
+
+
+@pytest.mark.asyncio
+async def test_test_override_takes_precedence_over_production():
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    prod = {"id": "prod", "slug": "prod/model", "supports_cache": False, "reasoning": "low"}
+    svc = _service_with_override([gemini, glm, openrouter], prod)  # production = prod/model
+    test = {"id": "test", "slug": "test/model", "supports_cache": True, "reasoning": "low"}
+    await _run_kw(svc, "I feel lost", chat_model_override=test, apply_production_model=False)
+    # The per-call test model wins; production model is never consulted.
+    assert openrouter.calls == 1 and openrouter.last_model == "test/model"
+    assert openrouter.last_cache is True
+    assert gemini.calls == 0 and glm.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_test_path_ignores_production_when_no_test_model():
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    prod = {"id": "prod", "slug": "prod/model", "supports_cache": False, "reasoning": "low"}
+    svc = _service_with_override([gemini, glm, openrouter], prod)
+    # apply_production_model=False with no test model → plain per-language routing.
+    await _run_kw(svc, "నాకు మనశ్శాంతి కావాలి", language="te", apply_production_model=False)
+    assert gemini.calls == 1 and openrouter.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_override_ignored_when_openrouter_absent():
+    # Override set but no openrouter provider registered → fail safe to language routing.
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    override = {"id": "gpt", "slug": "openai/gpt-4o", "supports_cache": True, "reasoning": "low"}
+    svc = _service_with_override([gemini, glm], override)
+    await _run(svc, "నాకు మనశ్శాంతి కావాలి", language="te")  # → gemini fallback
+    assert gemini.calls == 1
