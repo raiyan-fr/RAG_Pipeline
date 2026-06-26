@@ -387,8 +387,8 @@ V4_AUGMENTED_TEMPLATE = (
     "- Do not mention retrieval, context blocks, or sources provided.\n"
     "{greeting_rule}\n"
     "- Close with a gentle question, encouragement, or reflection.\n"
-    "- WORD LIMIT (STRICT): Everything under 150 words. Verse blockquote lines are exempt.\n"
-    "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n\n"
+    "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n"
+    "- WORD LIMIT (STRICT): Under 100 words for understanding/question turns. Under 150 words for wisdom/guidance turns. Verse blockquote lines are exempt. Count and cut ruthlessly.\n\n"
     "QUESTION: {query}"
 )
 
