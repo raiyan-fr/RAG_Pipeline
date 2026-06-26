@@ -68,14 +68,33 @@ class Settings(BaseSettings):
     # reasoning model; Gemini ignores this).
     llm_reasoning_effort: str = "low"
 
-    # GLM 5.2 via OpenRouter (OpenAI-compatible). Leave glm_api_key empty to
-    # keep everything on Gemini — GLM is only registered when the key is set,
-    # so the router falls back automatically until the key lands.
-    glm_api_key: str = ""
-    glm_base_url: str = "https://openrouter.ai/api/v1"
-    glm_model: str = "z-ai/glm-5.2"
-    glm_http_referer: str = "https://harehare.app"
-    glm_app_title: str = "HareHare"
+    # OpenRouter (OpenAI-compatible) — single gateway for every chat model. The
+    # same key powers both the per-language GLM route and the admin model-toggle
+    # override. `OPENROUTER_*` is the canonical env name; the legacy `GLM_*`
+    # names are accepted as aliases so existing deploys keep working.
+    # Leave the key empty to keep everything on Gemini — OpenRouter is only
+    # registered when the key is set, so routing falls back automatically.
+    openrouter_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("OPENROUTER_API_KEY", "GLM_API_KEY"),
+    )
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1",
+        validation_alias=AliasChoices("OPENROUTER_BASE_URL", "GLM_BASE_URL"),
+    )
+    # Default model for the per-language "glm" route (used when no override is set).
+    glm_model: str = Field(
+        default="z-ai/glm-5.2",
+        validation_alias=AliasChoices("GLM_MODEL", "OPENROUTER_DEFAULT_MODEL"),
+    )
+    openrouter_http_referer: str = Field(
+        default="https://harehare.app",
+        validation_alias=AliasChoices("OPENROUTER_HTTP_REFERER", "GLM_HTTP_REFERER"),
+    )
+    openrouter_app_title: str = Field(
+        default="HareHare",
+        validation_alias=AliasChoices("OPENROUTER_APP_TITLE", "GLM_APP_TITLE"),
+    )
 
     @field_validator("app_version", mode="before")
     @classmethod

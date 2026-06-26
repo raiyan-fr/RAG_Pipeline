@@ -24,6 +24,8 @@ class ChatProvider(ABC):
         system_prompt: str,
         messages: list[dict[str, str]],
         reasoning_effort: str = "low",
+        model: str | None = None,
+        cache: bool = False,
     ) -> AsyncGenerator[str, None]:
         """Stream response text deltas for the given conversation.
 
@@ -33,5 +35,10 @@ class ChatProvider(ABC):
                 "content": str}, ...]`` ending with the current user turn.
             reasoning_effort: hint for reasoning models ("low" keeps chat
                 snappy); providers without a reasoning knob ignore it.
+            model: catalogue model id to use for this turn. Providers that serve
+                a single fixed model (e.g. Gemini/Vertex) ignore it; the
+                OpenRouter provider uses it to pick the live model.
+            cache: when True, request prompt caching of the stable prefix (system
+                prompt). Providers without caching ignore it.
         """
         raise NotImplementedError

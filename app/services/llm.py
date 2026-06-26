@@ -35,7 +35,7 @@ import json
 import pathlib
 import re
 import time
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
 from app.services.language_config import LanguageConfigService
@@ -623,12 +623,22 @@ class LLMService:
         default_provider: str = "gemini",
         reasoning_effort: str = "low",
         glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
+        openrouter_provider: str = "openrouter",
+        model_override_resolver: Optional[Callable[[], Awaitable[Optional[dict]]]] = None,
     ) -> None:
         self._providers = providers
         self._lang_config = language_config
         self._default_provider = default_provider
         self._reasoning_effort = reasoning_effort
         self._glm_languages = set(glm_languages)
+        # Name of the generic OpenRouter provider used when the admin panel forces
+        # a specific model (the global test override). When None/absent, routing
+        # stays per-language.
+        self._openrouter_provider = openrouter_provider
+        # Async callable returning the active model override (or None for
+        # automatic per-language routing). Injected by dependencies.py so the
+        # service itself stays decoupled from Firestore; left None in unit tests.
+        self._model_override_resolver = model_override_resolver
         # Suggestions always use Gemini with NO system instruction (the deity
         # system prompt would otherwise override the language directive). Built
         # lazily so constructing the service never touches Vertex.
@@ -804,8 +814,40 @@ class LLMService:
             return "hinglish"
         return "en"
 
-    def _select_provider(self, query: str, language: str) -> tuple[ChatProvider, str]:
-        """Pick the chat provider for this turn from the detected language tag."""
+    def _select_provider(
+        self, query: str, language: str, override: Optional[dict] = None,
+    ) -> tuple[ChatProvider, str, Optional[str], bool, str]:
+        """Pick the chat provider for this turn.
+
+        Returns (provider, tag, model, cache, reasoning_effort).
+
+        If `override` is set (admin panel forced a specific model), ALL languages
+        go to the OpenRouter provider with that model — bypassing per-language
+        routing. Otherwise routing keys on the detected language tag exactly as
+        before (GLM for hi/hinglish/en, default/Gemini for everything else).
+        """
+        if override:
+            provider = (
+                self._providers.get(self._openrouter_provider)
+                or self._providers.get(self._default_provider)
+            )
+            if provider is None:
+                raise RuntimeError(
+                    f"No provider available for model override "
+                    f"(wanted={self._openrouter_provider}, default={self._default_provider})"
+                )
+            # Only honour the override on a provider that can actually take a model
+            # id; if it fell through to the default (e.g. Gemini), drop the override.
+            if provider.name == self._openrouter_provider:
+                return (
+                    provider,
+                    f"override:{override['slug']}",
+                    override["slug"],
+                    bool(override.get("supports_cache", False)),
+                    override.get("reasoning", self._reasoning_effort),
+                )
+            logger.warning("model_override_ignored_no_openrouter", slug=override.get("slug"))
+
         tag = self._detect_lang_tag(query, language)
         name = "glm" if tag in self._glm_languages else self._default_provider
         provider = self._providers.get(name) or self._providers.get(self._default_provider)
@@ -813,24 +855,44 @@ class LLMService:
             raise RuntimeError(
                 f"No chat provider available (wanted={name}, default={self._default_provider})"
             )
-        return provider, tag
+        return provider, tag, None, False, self._reasoning_effort
+
+    async def _resolve_model_override(self) -> Optional[dict]:
+        """Read the admin-panel model override, failing safe to None (auto)."""
+        if self._model_override_resolver is None:
+            return None
+        try:
+            return await self._model_override_resolver()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("model_override_resolve_failed", error=str(exc))
+            return None
 
     async def _provider_stream_with_fallback(
         self,
         primary: ChatProvider,
         system_prompt: str,
         messages: list[dict[str, str]],
+        *,
+        model: Optional[str] = None,
+        cache: bool = False,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """Stream from the chosen provider; on early failure (e.g. GLM throttle/
         error) fall back to the default provider — but only if nothing was emitted
         yet, so the user never sees a half-answer switch models mid-stream.
+
+        The fallback always uses the default provider's own model with caching off
+        (it serves one fixed model and need not honour the override).
         """
+        effort = reasoning_effort or self._reasoning_effort
         emitted = False
         try:
             async for delta in primary.stream(
                 system_prompt=system_prompt,
                 messages=messages,
-                reasoning_effort=self._reasoning_effort,
+                reasoning_effort=effort,
+                model=model,
+                cache=cache,
             ):
                 emitted = True
                 yield delta
@@ -919,8 +981,12 @@ class LLMService:
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
         system_prompt = deity_block + "\n\n" + system_prompt + lang_override_block
 
-        # Route to a provider based on the language detected from the message.
-        provider, lang_tag = self._select_provider(query, language)
+        # Route to a provider. If the admin panel forced a specific model, that
+        # model handles every language; otherwise route by detected language.
+        model_override = await self._resolve_model_override()
+        provider, lang_tag, model_id, use_cache, reasoning = self._select_provider(
+            query, language, model_override
+        )
 
         greeting_rule = (
             "- This is the FIRST assistant response: one brief greeting is allowed."
@@ -986,7 +1052,8 @@ class LLMService:
             draining = False
             drain_buf = ""
             async for delta in self._provider_stream_with_fallback(
-                provider, system_prompt, messages
+                provider, system_prompt, messages,
+                model=model_id, cache=use_cache, reasoning_effort=reasoning,
             ):
                 if not delta:
                     continue
@@ -1069,6 +1136,8 @@ class LLMService:
                 tokens_yielded=token_count,
                 latency_ms=round(latency_ms, 2),
                 provider=provider.name,
+                model=model_id,
+                cache=use_cache,
                 language=language,
                 lang_tag=lang_tag,
                 active_profile=active_profile_id,

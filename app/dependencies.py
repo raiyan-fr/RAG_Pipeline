@@ -26,8 +26,9 @@ from app.config import get_settings
 from app.services.chat_history import ChatHistoryService
 from app.services.embedding import EmbeddingService
 from app.services.language_config import LanguageConfigService
+from app.services import chat_model_service
 from app.services.llm import LLMService
-from app.services.providers import ChatProvider, GeminiProvider, GLMProvider
+from app.services.providers import ChatProvider, GeminiProvider, OpenRouterProvider
 from app.services.retrieval import RetrievalService
 
 _firestore_client: AsyncClient | None = None
@@ -89,24 +90,44 @@ def get_retrieval_service() -> RetrievalService:
 def get_llm_service() -> LLMService:
     settings = get_settings()
 
-    # Gemini is always available. GLM is registered only when a key is present,
-    # so until the OpenRouter key lands the router stays on Gemini even if a
-    # language is configured for "glm".
+    # Gemini is always available. OpenRouter is registered only when a key is
+    # present, so until the key lands routing stays on Gemini even if a language
+    # is configured for "glm" or a model override is selected in the panel.
     providers: dict[str, ChatProvider] = {
         "gemini": GeminiProvider(settings.vertex_llm_model),
     }
-    if settings.glm_api_key:
-        providers["glm"] = GLMProvider(
-            api_key=settings.glm_api_key,
-            base_url=settings.glm_base_url,
+    if settings.openrouter_api_key:
+        # One OpenRouter client serves any model. Registered twice:
+        #   "openrouter" — the generic instance the admin override drives (model
+        #                  supplied per request from the registry selection).
+        #   "glm"        — the same client pinned to the GLM slug for the
+        #                  per-language route (used when no override is active).
+        openrouter = OpenRouterProvider(
+            api_key=settings.openrouter_api_key,
+            base_url=settings.openrouter_base_url,
             model=settings.glm_model,
-            referer=settings.glm_http_referer,
-            title=settings.glm_app_title,
+            referer=settings.openrouter_http_referer,
+            title=settings.openrouter_app_title,
         )
+        glm = OpenRouterProvider(
+            api_key=settings.openrouter_api_key,
+            base_url=settings.openrouter_base_url,
+            model=settings.glm_model,
+            referer=settings.openrouter_http_referer,
+            title=settings.openrouter_app_title,
+        )
+        glm.name = "glm"
+        providers["openrouter"] = openrouter
+        providers["glm"] = glm
 
     glm_languages = tuple(
         tag.strip() for tag in settings.glm_languages.split(",") if tag.strip()
     )
+
+    async def _resolve_model_override() -> dict | None:
+        """Read the live admin-panel model selection (None ⇒ per-language auto)."""
+        return await chat_model_service.resolve_active_model(get_firestore_client())
+
     return LLMService(
         providers=providers,
         language_config=get_language_config_service(),
@@ -114,6 +135,7 @@ def get_llm_service() -> LLMService:
         default_provider=settings.default_chat_provider,
         reasoning_effort=settings.llm_reasoning_effort,
         glm_languages=glm_languages,
+        model_override_resolver=_resolve_model_override,
     )
 
 

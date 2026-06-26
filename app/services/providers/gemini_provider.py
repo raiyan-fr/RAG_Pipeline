@@ -55,7 +55,11 @@ class GeminiProvider(ChatProvider):
         system_prompt: str,
         messages: list[dict[str, str]],
         reasoning_effort: str = "low",
+        model: str | None = None,
+        cache: bool = False,
     ) -> AsyncGenerator[str, None]:
+        # `model`/`cache` are part of the provider-neutral interface; Vertex serves
+        # one fixed model and caches implicitly, so both are ignored here.
         model = self._get_model(system_prompt)
         contents = self._to_contents(messages)
 

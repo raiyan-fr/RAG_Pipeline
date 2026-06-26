@@ -55,6 +55,7 @@ from app.services import (
     analytics_service,
     api_key_service,
     archive_service,
+    chat_model_service,
     config_profile_service,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
@@ -1732,6 +1733,75 @@ async def toggle_profile(profile_id: str, req: ProfileToggleRequest, request: Re
     db = get_firestore_client()
     try:
         return await config_profile_service.toggle_active(db, profile_id, req.active, by=_actor_label(identity))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# CHAT MODEL — OpenRouter model registry + live switch (A/B testing toggle)
+#
+# Pick which LLM generates replies, live, from the admin panel:
+#   GET    /chat-models           — list registry entries
+#   POST   /chat-models/{id}      — add/update a model (OpenRouter slug + flags)
+#   DELETE /chat-models/{id}      — remove a model
+#   GET    /chat-model            — current live selection
+#   PUT    /chat-model            — set selection ("auto" = per-language routing)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class ChatModelUpsert(BaseModel):
+    label: str = ""
+    openrouter_slug: str
+    supports_cache: bool = False
+    reasoning: str = "low"
+    enabled: bool = True
+
+
+class ChatModelSelect(BaseModel):
+    # `model_id` lives in Pydantic's protected "model_" namespace; opt out of the
+    # warning since it is just our registry id, not a Pydantic model field.
+    model_config = {"protected_namespaces": ()}
+    model_id: str  # registry id, or "auto" for per-language routing
+
+
+@router.get("/chat-models")
+async def list_chat_models() -> dict[str, Any]:
+    db = get_firestore_client()
+    return {"models": await chat_model_service.list_models(db)}
+
+
+@router.post("/chat-models/{model_id}")
+async def upsert_chat_model(model_id: str, req: ChatModelUpsert, request: Request) -> dict[str, Any]:
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await chat_model_service.upsert_model(
+            db, model_id, req.model_dump(), updated_by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/chat-models/{model_id}")
+async def delete_chat_model(model_id: str) -> dict[str, Any]:
+    db = get_firestore_client()
+    return await chat_model_service.delete_model(db, model_id)
+
+
+@router.get("/chat-model")
+async def get_chat_model() -> dict[str, Any]:
+    """Current live selection (raw) plus the resolved model it points at."""
+    db = get_firestore_client()
+    selection = await chat_model_service.get_active_selection(db)
+    resolved = await chat_model_service.resolve_active_model(db)
+    return {"selection": selection, "resolved": resolved}
+
+
+@router.put("/chat-model")
+async def set_chat_model(req: ChatModelSelect, request: Request) -> dict[str, Any]:
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await chat_model_service.set_active(db, req.model_id, by=_actor_label(identity))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
