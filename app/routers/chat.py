@@ -52,7 +52,11 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services.llm import _sanitize_response_citations
+from app.services.llm import (
+    _sanitize_response_citations,
+    _strip_citation_verse_numbers,
+    build_allowed_citation_titles,
+)
 from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
@@ -276,12 +280,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # does NOT match one of these titles is a hallucinated cross-
                 # deity citation and is silently removed.  Works for every deity
                 # automatically — no per-deity configuration required.
-                allowed_titles: set[str] = {
-                    c.metadata.get("title", "").strip().lower()
-                    for c in chunks
-                    if c.metadata.get("title", "").strip()
-                }
+                allowed_titles = build_allowed_citation_titles(chunks)
                 sanitized = _sanitize_response_citations(answer, allowed_titles)
+                # Drop unreliable verse numbers (our translation is misaligned to
+                # the Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
+                if chunks:
+                    sanitized = _strip_citation_verse_numbers(sanitized)
                 if sanitized != answer:
                     logger.warning(
                         "citation_sanitizer_applied",

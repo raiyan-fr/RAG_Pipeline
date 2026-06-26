@@ -38,7 +38,11 @@ from fastapi.testclient import TestClient
 
 from app.models.document import DocumentChunk
 from app.models.schemas import WSCorrectionMessage
-from app.services.llm import _sanitize_response_citations
+from app.services.llm import (
+    _sanitize_response_citations,
+    _strip_citation_verse_numbers,
+    build_allowed_citation_titles,
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -235,6 +239,105 @@ class TestSanitizeResponseCitations:
         text = "Pure prose, no blockquote at all."
         result = _sanitize_response_citations(text, allowed)
         assert result is text  # identity check — fast path skips join
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# _strip_citation_verse_numbers — drop unreliable verse numbers from citations
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestStripCitationVerseNumbers:
+
+    def test_strips_dotted_number(self):
+        assert _strip_citation_verse_numbers("> — Bhagavad Gita 2.47") == "> — Bhagavad Gita"
+
+    def test_strips_dashed_and_devanagari_number(self):
+        assert _strip_citation_verse_numbers("> — Bhagavad Gita 2-47") == "> — Bhagavad Gita"
+        assert _strip_citation_verse_numbers("> — गीता २.४७") == "> — गीता"
+
+    def test_keeps_scripture_name(self):
+        out = _strip_citation_verse_numbers("> — Skanda Purana 1.5")
+        assert "Skanda Purana" in out and "1.5" not in out
+
+    def test_no_number_unchanged(self):
+        text = "> — Bhagavad Gita"
+        assert _strip_citation_verse_numbers(text) == text
+
+    def test_verse_body_and_prose_untouched(self):
+        # Lines without a dash (verse body, prose) are never altered.
+        assert _strip_citation_verse_numbers("> कर्मण्येवाधिकारस्ते 2.47") == "> कर्मण्येवाधिकारस्ते 2.47"
+        assert _strip_citation_verse_numbers("I told Arjun 2 things") == "I told Arjun 2 things"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# build_allowed_citation_titles  — title + book + alias collection
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _chunk_tb(title: str, book: str, god: str = "krishna") -> DocumentChunk:
+    return DocumentChunk(
+        chunk_id="chunk-tb",
+        doc_id="doc-1",
+        text="Sample",
+        embedding=None,
+        language="en",
+        chunk_index=0,
+        char_start=0,
+        char_end=6,
+        metadata={"title": title, "book": book, "god": god},
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+class TestBuildAllowedCitationTitles:
+
+    def test_includes_both_title_and_book(self):
+        """Compound title AND bare book token are both collected."""
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        assert "krishna - gita" in allowed
+        assert "gita" in allowed
+
+    def test_includes_spelling_and_script_aliases(self):
+        """book='gita' pulls in Geeta + Devanagari aliases."""
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        assert "geeta" in allowed
+        assert "गीता" in allowed
+
+    def test_empty_metadata_yields_empty_set(self):
+        allowed = build_allowed_citation_titles([_chunk_tb("", "")])
+        assert allowed == set()
+
+
+class TestCompoundTitleRegression:
+    """Regression for the disappearing-Gita-quote bug.
+
+    Live Krishna chunks carry title='Krishna - Gita', book='gita', yet the
+    model attributes verses to 'Bhagavad Gita'.  The compound title never
+    matches; only the book token (+aliases) keeps the verse alive.
+    """
+
+    def test_bhagavad_gita_kept_for_compound_title_chunk(self):
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        text = "Maine kaha —\n\n> कर्मण्येवाधिकारस्ते\n> — Bhagavad Gita 2.47\n\nYahi sach hai."
+        result = _sanitize_response_citations(text, allowed)
+        assert result == text  # unchanged — verse survives
+
+    def test_geeta_spelling_kept(self):
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        text = "Maine kaha —\n\n> verse\n> — Shrimad Bhagavad Geeta 2.47\n\nEnd."
+        result = _sanitize_response_citations(text, allowed)
+        assert "Geeta" in result
+
+    def test_devanagari_name_kept(self):
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        text = "Maine kaha —\n\n> verse\n> — श्रीमद्भगवद्गीता २.४७\n\nEnd."
+        result = _sanitize_response_citations(text, allowed)
+        assert "श्रीमद्भगवद्गीता" in result
+
+    def test_cross_deity_citation_still_stripped(self):
+        """Krishna chat must still drop a hallucinated Shiva Purana citation."""
+        allowed = build_allowed_citation_titles([_chunk_tb("Krishna - Gita", "gita")])
+        text = "Maine kaha —\n\n> verse\n> — Shiva Purana 3.1\n\nEnd."
+        result = _sanitize_response_citations(text, allowed)
+        assert "Shiva Purana" not in result
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -482,8 +585,9 @@ class TestSSECorrectionEvent:
         # done must still appear
         assert "done" in types
 
-    def test_no_correction_event_when_citation_is_in_context(self):
-        """SSE: No correction when citation matches retrieved chunk title."""
+    def test_valid_citation_kept_but_verse_number_stripped(self):
+        """SSE: an allowed citation is NOT removed, but its (unreliable) verse
+        number IS stripped — scripture name stays, the number goes."""
         app = _make_admin_app()
         chunks = [_chunk("Skanda Purana", "Barbarika's story")]
         tokens = [
@@ -507,7 +611,10 @@ class TestSSECorrectionEvent:
 
         events = _parse_sse(r.text)
         types = [e["type"] for e in events]
-        assert "correction" not in types
+        assert "correction" in types  # number-strip emits a correction
+        correction = next(e for e in events if e["type"] == "correction")
+        assert "Skanda Purana" in correction["text"]   # citation preserved
+        assert "2.1" not in correction["text"]          # verse number dropped
         assert "done" in types
 
     def test_no_correction_event_when_no_context_retrieved(self):
