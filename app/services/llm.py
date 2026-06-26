@@ -223,6 +223,41 @@ PERSONALITY: Vast, warm, intimate, all-knowing. You are whatever this person nee
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+# Spelling / script aliases for scripture names.  Keyed on the lowercase
+# `title`/`book` metadata token; values are extra substrings that a legitimate
+# citation might use instead.  The sanitizer matches by substring, so e.g.
+# "geeta" lets "Bhagavad Geeta" survive and "गीता" lets the Devanagari
+# "श्रीमद्भगवद्गीता" survive.  Extend this as new scriptures are ingested.
+_CITATION_ALIASES: dict[str, tuple[str, ...]] = {
+    "gita": ("geeta", "गीता"),
+    "bhagwat_gita": ("gita", "geeta", "bhagavad gita", "गीता"),
+}
+
+
+def build_allowed_citation_titles(chunks) -> set[str]:
+    """Collect every scripture token a valid citation may reference.
+
+    Pulls BOTH the `title` and `book` metadata off each retrieved chunk (e.g.
+    the compound "Krishna - Gita" plus the bare book "gita"), then adds known
+    spelling/script aliases.  Passed to `_sanitize_response_citations` so a
+    legitimate citation survives regardless of how the model spells the
+    scripture name (Gita / Geeta / Devanagari).
+
+    Shared by the WebSocket chat path and the admin profile-test path so the
+    two can never drift out of sync.
+    """
+    allowed: set[str] = set()
+    for c in chunks:
+        for token in (
+            c.metadata.get("title", "").strip().lower(),
+            c.metadata.get("book", "").strip().lower(),
+        ):
+            if token:
+                allowed.add(token)
+                allowed.update(_CITATION_ALIASES.get(token, ()))
+    return allowed
+
+
 def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
     """Remove blockquote blocks that cite a scripture absent from the retrieved context.
 
@@ -299,6 +334,29 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
         prev_blank = is_blank
 
     return "\n".join(cleaned).strip()
+
+
+# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७".
+_CITATION_VERSE_NUM_RE = re.compile(r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+\s*$")
+
+
+def _strip_citation_verse_numbers(text: str) -> str:
+    """Remove chapter.verse numbers from scripture citation lines.
+
+    TEMPORARY: the ingested English/Hindi translation is misaligned to the
+    Sanskrit, so its verse NUMBERS are unreliable (a verse labelled 2.47 may
+    not actually be 2.47). Until the corpus is re-aligned per-verse we show the
+    scripture name WITHOUT a number rather than display a wrong reference.
+
+    Operates only on blockquote attribution lines (those with a dash):
+        > — Bhagavad Gita 2.47   ->   > — Bhagavad Gita
+    """
+    out: list[str] = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith(">") and ("—" in line or "–" in line or "--" in line):
+            line = _CITATION_VERSE_NUM_RE.sub("", line)
+        out.append(line)
+    return "\n".join(out)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -508,7 +566,8 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "- ONE PRACTICE ONLY per session. If user asks again after a practice was given — reference that practice, do not introduce a new one.\n"
     "- If you are still understanding the situation — close with only a question. No encouragement, no wisdom, no reflection. Just the question.\n"
     "- If you have the full picture — give wisdom, close with a reflective question (correct type for their state). Practice comes in a separate turn only.\n"
-    "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n\n"
+    "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n"
+    "- WORD LIMIT (STRICT): Under 100 words for understanding/question turns. Under 150 words for wisdom/guidance turns. Verse blockquote lines are exempt. Count and cut ruthlessly.\n\n"
     "QUESTION: {query}"
 )
 

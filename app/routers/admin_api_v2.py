@@ -1625,13 +1625,17 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             # Any blockquote citing a scripture not in the retrieved context is
             # hallucinated — strip it so cross-deity citations never persist.
             # Works for all deities without any per-deity configuration.
-            from app.services.llm import _sanitize_response_citations  # noqa: PLC0415
-            _allowed_titles: set[str] = {
-                c.metadata.get("title", "").strip().lower()
-                for c in chunks
-                if c.metadata.get("title", "").strip()
-            }
+            from app.services.llm import (  # noqa: PLC0415
+                _sanitize_response_citations,
+                _strip_citation_verse_numbers,
+                build_allowed_citation_titles,
+            )
+            _allowed_titles = build_allowed_citation_titles(chunks)
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
+            # Drop unreliable verse numbers (our translation is misaligned to the
+            # Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
+            if chunks:
+                _sanitized = _strip_citation_verse_numbers(_sanitized)
             if _sanitized != answer:
                 logger.warning(
                     "citation_sanitizer_applied_admin",
