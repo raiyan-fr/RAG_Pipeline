@@ -314,7 +314,9 @@ export const api = {
     const base = auth.base();
     if (!base) throw new Error("API base URL not configured");
 
-    const { god, session_id, voice_mode, ...promptOverrides } = overrides;
+    // `model` is the panel-only TEST model — it forces a specific LLM for this
+    // preview call ONLY and never affects production. It is NOT a prompt override.
+    const { god, session_id, voice_mode, model, ...promptOverrides } = overrides;
 
     const headers = new Headers({ "Content-Type": "application/json" });
     const apiKey = auth.apiKey();
@@ -332,6 +334,7 @@ export const api = {
         ...(session_id  ? { session_id }          : {}),
         ...(god         ? { god }                  : {}),
         ...(voice_mode  ? { voice_mode: true }     : {}),
+        ...(model && model !== "auto" ? { model }  : {}),
         ...promptOverrides,
       }),
     });

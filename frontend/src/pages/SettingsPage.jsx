@@ -274,15 +274,19 @@ export default function SettingsPage() {
           </Section>
         )}
 
-        {/* CHAT MODEL — super_admin only. Live A/B switch across OpenRouter models. */}
+        {/* PRODUCTION CHAT MODEL — super_admin only. Affects LIVE users. The test
+            toggle for trying models lives in the prompt page preview chat. */}
         {user.role === ROLES.SUPER_ADMIN && (
-          <Section title="Chat Model" action={
-            <Badge color={chatSel.selection?.model_id === "auto" ? "muted" : "accent"}>
-              {chatSel.selection?.model_id === "auto" ? "auto" : "override"}
+          <Section title="Production Chat Model — affects live users" action={
+            <Badge color={chatSel.selection?.model_id === "auto" ? "muted" : "error"}>
+              {chatSel.selection?.model_id === "auto" ? "auto" : "live override"}
             </Badge>
           }>
+            <div style={{ padding: "8px 16px", fontSize: "0.64rem", color: t.textFaint, borderBottom: `1px solid ${t.border}`, background: "rgba(220,80,80,0.06)" }}>
+              ⚠️ This changes the model real app users get. To just try a model without affecting users, use the <strong>Test model</strong> dropdown in the prompt page preview chat.
+            </div>
             <Row label="Active model"
-                 desc="Forces one model for ALL chats. 'Auto' keeps per-language routing (Gemini + GLM)."
+                 desc="Forces one model for ALL live chats. 'Auto' keeps per-language routing (Gemini + GLM)."
                  value={
                    <select value={chatSel.selection?.model_id || "auto"}
                            onChange={e => selectChatModel(e.target.value)}

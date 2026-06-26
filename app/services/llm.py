@@ -928,7 +928,14 @@ class LLMService:
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
+        chat_model_override: dict | None = None,
+        apply_production_model: bool = True,
     ) -> AsyncGenerator[str, None]:
+        # chat_model_override: force a specific model for THIS call only (the admin
+        #   panel's test/preview chat). Takes precedence over everything.
+        # apply_production_model: when False, the live production model selection is
+        #   NOT consulted — used by the test path so previews never read (or are
+        #   affected by) the production toggle, and vice versa.
         max_words = 300
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
@@ -981,9 +988,16 @@ class LLMService:
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
         system_prompt = deity_block + "\n\n" + system_prompt + lang_override_block
 
-        # Route to a provider. If the admin panel forced a specific model, that
-        # model handles every language; otherwise route by detected language.
-        model_override = await self._resolve_model_override()
+        # Route to a provider. Precedence:
+        #   1. per-call test override (panel preview)  → forced, never touches prod
+        #   2. live production selection               → unless this is a test call
+        #   3. per-language routing                    → default
+        if chat_model_override is not None:
+            model_override = chat_model_override
+        elif apply_production_model:
+            model_override = await self._resolve_model_override()
+        else:
+            model_override = None
         provider, lang_tag, model_id, use_cache, reasoning = self._select_provider(
             query, language, model_override
         )
