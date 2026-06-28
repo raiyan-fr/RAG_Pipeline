@@ -33,14 +33,12 @@ from __future__ import annotations
 import json
 import uuid
 import os
-import re
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.dependencies import (
     get_chat_history_service,
     get_llm_service,
-    get_retrieval_service,
 )
 from app.middleware.auth import validate_ws_api_key
 from app.models.schemas import (
@@ -116,7 +114,6 @@ async def websocket_chat(websocket: WebSocket) -> None:
         await websocket.close(code=1011)
         return
 
-    retrieval_svc = get_retrieval_service()
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service()
 
@@ -168,79 +165,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     language=language,
                 )
 
-                # Retrieve relevant chunks — optionally narrow by god
-                try:
-                    chunks = await retrieval_svc.retrieve(query, god=god)
-                except Exception as exc:
-                    # Most commonly: Firestore vector index missing / misconfigured.
-                    # We still want the chat to work, so we fall back to LLM-only.
-                    logger.error(
-                        "retrieval_failed_fallback",
-                        error=str(exc),
-                        session_id=session_id,
-                        uid=uid,
-                        language=language,
-                        god=god,
-                    )
-                    chunks = []
-
-                # Secondary puja-guide retrieval: when the query is puja-related,
-                # re-query the deity's dedicated pooja guide book so those
-                # chunks surface ahead of general scripture content.
-                is_direct_pooja = bool(re.search(
-                    r"pooja|puja|vidhi|vrat|upay|anushthan|mantra|jaap"
-                    r"|\u0905\u0928\u0941\u0937\u094d\u0920\u093e\u0928|\u092a\u0942\u091c\u093e|\u0935\u093f\u0927\u093f|\u0935\u094d\u0930\u0924|\u0909\u092a\u093e\u092f",
-                    query, re.IGNORECASE,
-                ))
-                has_puja_context = bool(re.search(
-                    r"naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness"
-                    r"|health|pregnant|bachcha|child|pariksha|exam|kya\s+kar[au]n?",
-                    query, re.IGNORECASE,
-                ))
-                if is_direct_pooja or has_puja_context:
-                    try:
-                        # Look up the pooja guide book name for this deity from deity_mappings
-                        pooja_guide_book: str | None = None
-                        if god:
-                            try:
-                                dm_doc = await retrieval_svc._db.collection("deity_mappings").document(god.lower()).get()
-                                if dm_doc.exists:
-                                    pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
-                            except Exception:
-                                pass
-
-                        has_pooja_terms = bool(re.search(
-                            r"pooja|puja|vidhi|vrat|upay|anushthan|अनुष्ठान|पूजा|विधि|व्रत|उपाय",
-                            query,
-                            re.IGNORECASE,
-                        ))
-                        pooja_query = query if (is_direct_pooja and has_pooja_terms) else f"pooja vidhi upay {query}"
-                        pooja_top_k = 4 if is_direct_pooja else 2
-                        pooja_chunks = await retrieval_svc.retrieve(
-                            pooja_query, god=god, top_k=pooja_top_k,
-                            book=pooja_guide_book or None,
-                        )
-                        existing_ids = {c.chunk_id for c in chunks}
-                        added = 0
-                        for pc in pooja_chunks:
-                            if pc.chunk_id not in existing_ids:
-                                # Direct queries: prepend so the guide ranks first in context.
-                                # Indirect nudges: append so they don't displace the scripture.
-                                if is_direct_pooja:
-                                    chunks.insert(0, pc)
-                                else:
-                                    chunks.append(pc)
-                                existing_ids.add(pc.chunk_id)
-                                added += 1
-                        logger.info(
-                            "pooja_chunks_supplemented",
-                            direct=is_direct_pooja,
-                            book=pooja_guide_book,
-                            added=added,
-                            session_id=session_id,
-                        )
-                    except Exception as exc:
-                        logger.warning("pooja_retrieval_failed", error=str(exc))
+                # LLM-DIRECT MODE: retrieval (RAG) is disabled. The model answers
+                # from its own knowledge — no scripture chunks are fetched and no
+                # context is injected. chunks stays empty so the downstream LLM
+                # call, the sources frame, and the citation sanitizer all become
+                # no-ops without any further code changes.
+                chunks: list = []
 
                 # Load conversation history
                 history = await history_svc.get_history(session_id)

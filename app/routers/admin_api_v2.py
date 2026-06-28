@@ -1467,9 +1467,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
       data: {"type": "done"}                          (once)
       data: {"type": "error",   "message": "..."}    (on failure)
     """
-    from app.dependencies import get_chat_history_service, get_llm_service, get_retrieval_service  # noqa: PLC0415
+    from app.dependencies import get_chat_history_service, get_llm_service  # noqa: PLC0415
 
-    retrieval_svc = get_retrieval_service()
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
 
@@ -1568,68 +1567,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
         god = (req.god or "").strip().lower() or None
 
-        try:
-            chunks = await retrieval_svc.retrieve(req.query, god=god)
-        except Exception as exc:
-            logger.warning("prompt_test_retrieval_failed", error=str(exc), god=god)
-            chunks = []
-
-        # Keep admin Live Preview behaviour aligned with production chat:
-        # if the query is puja-related, run a secondary puja-focused retrieval
-        # pass and merge those chunks into the prompt context.
-        is_direct_pooja = bool(re.search(
-            r"pooja|puja|vidhi|vrat|upay|anushthan|mantra|jaap"
-            r"|\u0905\u0928\u0941\u0937\u094d\u0920\u093e\u0928|\u092a\u0942\u091c\u093e|\u0935\u093f\u0927\u093f|\u0935\u094d\u0930\u0924|\u0909\u092a\u093e\u092f",
-            req.query, re.IGNORECASE,
-        ))
-        has_puja_context = bool(re.search(
-            r"naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness"
-            r"|health|pregnant|bachcha|child|pariksha|exam|kya\s+kar[au]n?",
-            req.query, re.IGNORECASE,
-        ))
-        if is_direct_pooja or has_puja_context:
-            try:
-                pooja_guide_book: str | None = None
-                if god:
-                    try:
-                        dm_doc = await retrieval_svc._db.collection("deity_mappings").document(god).get()
-                        if dm_doc.exists:
-                            pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
-                    except Exception:
-                        pass
-
-                has_pooja_terms = bool(re.search(
-                    r"pooja|puja|vidhi|vrat|upay|anushthan|अनुष्ठान|पूजा|विधि|व्रत|उपाय",
-                    req.query,
-                    re.IGNORECASE,
-                ))
-                pooja_query = req.query if (is_direct_pooja and has_pooja_terms) else f"pooja vidhi upay {req.query}"
-                pooja_top_k = 4 if is_direct_pooja else 2
-                pooja_chunks = await retrieval_svc.retrieve(
-                    pooja_query,
-                    god=god,
-                    top_k=pooja_top_k,
-                    book=pooja_guide_book or None,
-                )
-                existing_ids = {c.chunk_id for c in chunks}
-                added = 0
-                for pc in pooja_chunks:
-                    if pc.chunk_id not in existing_ids:
-                        if is_direct_pooja:
-                            chunks.insert(0, pc)
-                        else:
-                            chunks.append(pc)
-                        existing_ids.add(pc.chunk_id)
-                        added += 1
-                logger.info(
-                    "prompt_test_pooja_chunks_supplemented",
-                    direct=is_direct_pooja,
-                    book=pooja_guide_book,
-                    added=added,
-                    deity=god,
-                )
-            except Exception as exc:
-                logger.warning("prompt_test_pooja_retrieval_failed", error=str(exc), god=god)
+        # LLM-DIRECT MODE: retrieval (RAG) is disabled. Admin Live Preview now
+        # answers from the model's own knowledge, mirroring production. No chunks
+        # are fetched, so the sources frame reports 0 and the sanitizer is a no-op.
+        chunks: list = []
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 

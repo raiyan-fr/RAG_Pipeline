@@ -85,9 +85,6 @@ def test_ready_endpoint_degraded_on_firestore_error():
 def test_ws_chat_happy_path_streams_tokens_sources_done():
     app = _make_app()
 
-    retrieval_svc = MagicMock()
-    retrieval_svc.retrieve = AsyncMock(return_value=[_sample_chunk()])
-
     async def _gen(*_args, **_kwargs):
         yield "Hare"
         yield " Krishna"
@@ -99,8 +96,9 @@ def test_ws_chat_happy_path_streams_tokens_sources_done():
     history_svc.get_history = AsyncMock(return_value=[])
     history_svc.add_message = AsyncMock()
 
+    # LLM-DIRECT MODE: retrieval is disabled, so the chat path no longer calls
+    # get_retrieval_service. The sources frame is still sent but always empty.
     with patch("app.routers.chat.validate_ws_api_key", AsyncMock(return_value=True)), \
-         patch("app.routers.chat.get_retrieval_service", return_value=retrieval_svc), \
          patch("app.routers.chat.get_llm_service", return_value=llm_svc), \
          patch("app.routers.chat.get_chat_history_service", return_value=history_svc):
         with TestClient(app) as client:
@@ -119,7 +117,7 @@ def test_ws_chat_happy_path_streams_tokens_sources_done():
         "sources",
         "done",
     ]
-    assert msg3["sources"][0]["title"] == "Bhagavad Gita"
+    assert msg3["sources"] == []
     assert history_svc.add_message.await_count == 2
 
 

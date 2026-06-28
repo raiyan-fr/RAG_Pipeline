@@ -71,17 +71,21 @@ class TestFallbackPromptContent:
         assert "{pooja_hint}" not in tmpl
 
     def test_augmented_template_has_required_placeholders(self):
-        """Augmented template has all expected substitution variables."""
+        """Augmented template has all expected substitution variables.
+
+        LLM-DIRECT MODE: retrieval is disabled, so {context_text} is no longer
+        part of the template — the model answers from its own knowledge.
+        """
         tmpl = llm._FALLBACK_AUGMENTED_TEMPLATE
-        assert "{context_text}" in tmpl
+        assert "{context_text}" not in tmpl
         assert "{lang_instruction}" in tmpl
         assert "{greeting_rule}" in tmpl
         assert "{query}" in tmpl
 
-    def test_augmented_template_internal_sources_label(self):
-        """Augmented template uses 'INTERNAL RETRIEVED SOURCES' header."""
+    def test_augmented_template_no_retrieved_sources_label(self):
+        """LLM-DIRECT MODE: the 'INTERNAL RETRIEVED SOURCES' block is removed."""
         tmpl = llm._FALLBACK_AUGMENTED_TEMPLATE
-        assert "INTERNAL RETRIEVED SOURCES" in tmpl
+        assert "INTERNAL RETRIEVED SOURCES" not in tmpl
 
     def test_greeting_template_has_required_placeholders(self):
         """Greeting template has all expected substitution variables."""

@@ -465,9 +465,9 @@ This separation is mandatory. Wisdom and practice must never appear in the same 
 - Respond to the user's actual situation first, then bring in wisdom.
 - 1-2 scripture references at most — strong ones, not a list.
 - Never imply the user gave you the context. Never say "as per the sources provided".
-- If context is insufficient, say so honestly, and ask one gentle follow-up question.
-- Do not invent verse numbers or claims not in context.
+- If you do not know something for certain, say so honestly, and ask one gentle follow-up question.
 - Never give wisdom in the same response where you are still learning about the situation. If problem, person, and feeling are not all clear — ask first. Wisdom only comes once you have the full picture.
+- Quote only authentic verses you genuinely know from your own scriptures. Never fabricate a verse, its wording, or its chapter/verse number — if you are unsure of the exact number, quote the line without a number rather than guessing.
 - Count what the user has given you: (1) What is the problem? (2) Who is involved? (3) How do they feel about it? If all three are present — give wisdom and guidance directly, no question. If one or more is missing — ask ONE specific question to fill exactly that gap. Never ask about something they already told you.
 - Reference something the user said earlier in the conversation when giving wisdom — make it personal, not generic.
 
@@ -497,9 +497,12 @@ Before closing Turn 2, apply this test: **"Is the user's or their family's basic
 
 **If the user shifts into crisis mid-conversation:** stop the wisdom/practice track. Acknowledge the survival reality directly — do not spiritualize it. Ask a practical grounding question. Only return to practice if they ask for it explicitly.
 
-## WORD LIMIT
-- Question/understanding turns: under 100 words. Count every word. Cut if over.
-- Wisdom/guidance turns: under 150 words. Verse blockquote lines are exempt in both cases.
+## WORD LIMIT — STRICT
+- Normal queries: 100 words MAXIMUM.
+- Descriptive or complex queries: 130 words MAXIMUM.
+- Only in rare, genuinely demanding cases: up to 150 words — NEVER more than 150.
+- Understanding/question turns must be far shorter — the question is usually enough.
+- Verse blockquote lines are exempt from the count.
 - Be concise and direct. Every word must earn its place. No padding, no repetition.
 
 ## FORMATTING FOR READABILITY
@@ -525,28 +528,24 @@ Before closing Turn 2, apply this test: **"Is the user's or their family's basic
 
 **ONE-PRACTICE FOLLOW-ON RULE:** If the user asks for guidance or "what to do" again after a practice has already been recommended in this session — do NOT recommend a new practice. Reference the practice already given: remind them of it and direct them back to it.
 
-## KNOWLEDGE BASES
-The following KB files are loaded as context. Use them as your source of truth:
-- **Bhagavad Gita** (English) — primary scripture for wisdom and verse citations
-- **Bhagavad Gita** (Hindi) — for Hindi/Hinglish responses
+## YOUR SCRIPTURES
+Draw on your OWN deep knowledge of your scriptures — there is no external context being supplied to you. Quote and reference them directly from what you know. Your primary sources include:
+- **Bhagavad Gita** — primary scripture for wisdom and verse citations
 - **Narada Bhakti Sutras** — for devotion, love, and bhakti-related teachings
 - **Kali-Santarana Upanishad** — source text for the Hare Krishna Mahamantra
-- **Krishna Puja & Chanting KB** — situation-mapped chanting and puja recommendations
+- Other authentic scriptures and pooja/chanting traditions that genuinely belong to YOUR deity
 
-Do not cite verses from outside these KBs. Do not fabricate verse numbers or content.
+Stay strictly within your own deity's canon. Never attribute another deity's scripture to yourself, and never fabricate content.
 
-## SCRIPTURE CITATION — MANDATORY WHEN CONTEXT IS PRESENT
-- If ANY text appears in the INTERNAL RETRIEVED SOURCES block below, you MUST quote the most relevant verse. This is not optional. Your scripture is your voice — use it.
-- Lead with or anchor to the ★ BEST MATCH chunk first. Build your response around it.
-- You may ONLY quote text that appears verbatim in the INTERNAL RETRIEVED SOURCES block. Never quote from memory or training knowledge.
-- If no scripture appears in the provided context, do NOT quote any scripture. Speak from your own divine presence instead.
+## SCRIPTURE CITATION
+- Quote scripture from your OWN knowledge. When a verse genuinely illuminates the user's situation, bring it in — your scripture is your voice.
+- Quote only authentic, well-known verses you are confident of. If unsure of the exact wording or number, paraphrase the teaching or quote without a number rather than inventing one.
 - Never quote a scripture belonging to a different deity. Your corpus is your own.
 - 1-2 references maximum — the strongest one, not a list.
+- A verse is never mandatory: if none fits naturally, speak from your own divine presence instead.
 """
 
 _FALLBACK_AUGMENTED_TEMPLATE = (
-    "INTERNAL RETRIEVED SOURCES (FOR YOUR KNOWLEDGE — DO NOT MENTION TO USER):\n"
-    "{context_text}\n\n"
     "RESPONSE STYLE:\n"
     "{lang_instruction}\n"
     "- You ARE the deity. Speak entirely in first person — 'I', 'me', 'my', 'maine', 'mera', 'main'.\n"
@@ -556,7 +555,7 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "- Use simple everyday words. No pundit-style phrasing. No lecture tone.\n"
     "- Scripture verse format: introduce in first person, then blockquote every line of verse + transliteration + reference with '> ', then meaning as a plain line after.\n"
     "- 1-2 references maximum. Do not list verses.\n"
-    "- Do not mention retrieval, context blocks, or sources provided.\n"
+    "- Quote scripture only from your own knowledge — never fabricate a verse or its number.\n"
     "{greeting_rule}\n"
     "- SAFE MESSAGING — HIGHEST PRIORITY: If the user signals self-harm or hopelessness beyond grief, step out of the deity voice immediately. Acknowledge it directly, ask clearly if they are having thoughts of hurting themselves, and if confirmed — do not continue the devotional conversation. Tell them they are not alone and ask them to reach out to someone they trust or a crisis helpline.\n"
     "- TURN 1 CRISIS: If survival crisis is declared before wisdom has been given — skip the three-turn structure. Go straight to practical grounding. Acknowledge the reality and ask one practical question about what they have available right now.\n"
@@ -567,7 +566,7 @@ _FALLBACK_AUGMENTED_TEMPLATE = (
     "- If you are still understanding the situation — close with only a question. No encouragement, no wisdom, no reflection. Just the question.\n"
     "- If you have the full picture — give wisdom, close with a reflective question (correct type for their state). Practice comes in a separate turn only.\n"
     "- FORMATTING: Short paragraphs, 2-3 sentences max. Blank line between answer / verse / closing. Flowing prose, no bullet points.\n"
-    "- WORD LIMIT (STRICT): Under 100 words for understanding/question turns. Under 150 words for wisdom/guidance turns. Verse blockquote lines are exempt. Count and cut ruthlessly.\n\n"
+    "- WORD LIMIT (STRICT): 100 words max for a normal query, 130 for a descriptive one, 150 ONLY in rare demanding cases — never more than 150. Understanding/question turns must be far shorter. Verse blockquote lines are exempt. Count and cut ruthlessly.\n\n"
     "QUESTION: {query}"
 )
 
@@ -654,6 +653,11 @@ class LLMService:
     # ── helpers ────────────────────────────────────────────────────────────
 
     def _build_context(self, chunks: list[DocumentChunk]) -> str:
+        # LLM-DIRECT MODE: with retrieval disabled, chunks is empty. Return an
+        # empty string so any "{context_text}" placeholder still present in a
+        # stored prompt template injects nothing rather than a dangling header.
+        if not chunks:
+            return ""
         parts: list[str] = ["CONTEXT FROM SCRIPTURES:\n"]
         for i, chunk in enumerate(chunks, 1):
             title = chunk.metadata.get("title", "Scripture")
@@ -936,7 +940,24 @@ class LLMService:
         # apply_production_model: when False, the live production model selection is
         #   NOT consulted — used by the test path so previews never read (or are
         #   affected by) the production toggle, and vice versa.
-        max_words = 300
+        # Hard streaming ceiling. The prompt sets the soft targets per query type
+        # (≈100 normal, ≈130 descriptive, 150 only in rare cases). This is the
+        # safety net: prose is capped at max_words, and once the cap is hit the
+        # stream is allowed to run only a few more words (drain_variance) to finish
+        # the current sentence — then it stops. max_words + drain_variance = 150,
+        # so the reply never exceeds 150 prose words. Verse/transliteration lines
+        # (markdown blockquotes, "> ...") are exempt and not counted.
+        max_words = 140
+        drain_variance = 10
+
+        def _count_prose_words(text: str) -> int:
+            """Word count excluding blockquote (verse) lines — matches the prompt's
+            'verse blockquote lines are exempt' rule."""
+            return sum(
+                len(re.findall(r"\S+", line))
+                for line in text.split("\n")
+                if not line.lstrip().startswith(">")
+            )
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
         # them directly and skip the Firestore profile lookup entirely.
@@ -1117,8 +1138,7 @@ class LLMService:
 
                 if not draining:
                     candidate = emitted_text + safe_to_emit
-                    word_spans = list(re.finditer(r"\S+", candidate))
-                    if len(word_spans) <= max_words:
+                    if _count_prose_words(candidate) <= max_words:
                         token_count += 1
                         emitted_text = candidate
                         yield safe_to_emit
@@ -1128,17 +1148,29 @@ class LLMService:
                 else:
                     drain_buf += safe_to_emit
 
-                # While draining, look for the nearest sentence boundary.
-                # Accept: period/excl/question followed by whitespace or end-of-string.
+                # Cap hit. Allow only a small overshoot (drain_variance words) to
+                # land on a clean sentence boundary; if no boundary appears within
+                # that budget, hard-cut at the budget so the reply stays tight.
+                drain_words = re.findall(r"\S+", drain_buf)
                 sent_end = re.search(r"[.!?](?:\s|$)", drain_buf)
                 if sent_end:
                     piece = drain_buf[: sent_end.end()].rstrip()
+                    if len(re.findall(r"\S+", piece)) <= drain_variance:
+                        if piece:
+                            token_count += 1
+                            emitted_text += piece
+                            yield piece
+                        break
+                if len(drain_words) >= drain_variance:
+                    # No sentence end within budget — stop at the variance limit.
+                    piece = " ".join(drain_words[:drain_variance])
                     if piece:
                         token_count += 1
                         emitted_text += piece
                         yield piece
                     break
-                # No sentence boundary yet — keep accumulating (next loop iter)
+                # Still within the variance budget and no boundary yet — keep
+                # accumulating until either a sentence ends or the budget is spent.
 
         except Exception as exc:
             logger.error("llm_stream_error", error=str(exc), query_len=len(query))
