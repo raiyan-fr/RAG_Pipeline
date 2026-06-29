@@ -871,6 +871,34 @@ class LLMService:
         if lang_prepend:
             augmented_query = lang_prepend + augmented_query
 
+        # Deterministic post-guidance brevity guard. The "return to listening" rule
+        # in the (very long) base prompt is followed only probabilistically, so the
+        # model often keeps lecturing after it has already taught. Detect in code
+        # whether wisdom was already given earlier in THIS conversation — a prior
+        # deity turn that quoted a verse (">" blockquote) or ran long (>60 words) —
+        # and, if so, inject ONE high-salience instruction at the very end of the
+        # user turn to force a short listening reply. Far more reliable than relying
+        # on the buried prompt rule alone.
+        def _wisdom_already_given(hist: list[dict]) -> bool:
+            for m in hist:
+                if m.get("role") == "user":
+                    continue  # only the deity's own (assistant/model) turns count
+                content = m.get("content") or ""
+                if any(line.lstrip().startswith(">") for line in content.split("\n")):
+                    return True  # quoted a verse → a wisdom turn happened
+                if len(re.findall(r"\S+", content)) > 60:
+                    return True  # a long teaching response happened
+            return False
+
+        if not is_greeting_only and _wisdom_already_given(history):
+            augmented_query += (
+                "\n\n[HIGH PRIORITY — WISDOM ALREADY GIVEN EARLIER IN THIS CHAT: "
+                "Return to listening mode now. Keep this reply short (about 35 words): "
+                "a brief warm reflection on what they just said + ONE question that draws "
+                "them deeper. Do NOT add a new verse, teaching, or long explanation unless "
+                "the user explicitly asks for it. The user should be talking more than you.]"
+            )
+
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
 
