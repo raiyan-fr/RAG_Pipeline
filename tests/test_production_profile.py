@@ -102,11 +102,13 @@ def test_pointer_resolves_to_its_profile():
     assert prof["id"] == "v4"
 
 
-def test_missing_pointer_defaults_to_v4():
-    """No pointer doc at all → must resolve to v4, never to an arbitrary base."""
-    db = _db(profiles={"v4": _prof("v4"), "default": _prof("default")}, pointer=None)
+def test_missing_pointer_defaults_to_canonical():
+    """No pointer doc at all → must resolve to the canonical default, never to an
+    arbitrary base."""
+    dpid = cps.DEFAULT_PROFILE_ID
+    db = _db(profiles={dpid: _prof(dpid), "default": _prof("default")}, pointer=None)
     prof = _run(cps.resolve_production_profile(db))
-    assert prof["id"] == "v4"
+    assert prof["id"] == dpid
 
 
 def test_active_festival_does_not_override_pointer():
@@ -124,10 +126,11 @@ def test_active_festival_does_not_override_pointer():
     assert prof["id"] == "v4"
 
 
-def test_dangling_pointer_falls_back_to_v4():
-    db = _db(profiles={"v4": _prof("v4")}, pointer={"profile_id": "ghost"})
+def test_dangling_pointer_falls_back_to_canonical():
+    dpid = cps.DEFAULT_PROFILE_ID
+    db = _db(profiles={dpid: _prof(dpid)}, pointer={"profile_id": "ghost"})
     prof = _run(cps.resolve_production_profile(db))
-    assert prof["id"] == "v4"
+    assert prof["id"] == dpid
 
 
 def test_unresolvable_returns_none_when_even_v4_missing():
@@ -145,9 +148,10 @@ def test_pointer_honors_explicit_non_v4_choice():
 
 # ── selection get/set ─────────────────────────────────────────────────────────
 
-def test_get_selection_defaults_to_v4_when_unset():
-    db = _db(profiles={"v4": _prof("v4")}, pointer=None)
-    assert _run(cps.get_production_selection(db))["profile_id"] == "v4"
+def test_get_selection_defaults_to_canonical_when_unset():
+    dpid = cps.DEFAULT_PROFILE_ID
+    db = _db(profiles={dpid: _prof(dpid)}, pointer=None)
+    assert _run(cps.get_production_selection(db))["profile_id"] == dpid
 
 
 def test_set_production_profile_persists_pointer():
@@ -164,14 +168,15 @@ def test_set_production_profile_rejects_missing_profile():
         _run(cps.set_production_profile(db, "ghost"))
 
 
-# ── editor `active` toggle = single-select admin-panel test state ─────────────
+# ── editor `active` toggle = PER-TYPE single-select admin-panel test state ─────
 
 def _active(db, pid):
     return bool(_run(cps.get_profile(db, pid)).get("active"))
 
 
-def test_activating_a_profile_deactivates_all_others():
-    """The `active` flag is the editor's single test selection — exactly one on."""
+def test_activating_a_base_deactivates_other_bases_only():
+    """Per-type single-select: a new base turns off other bases but leaves an
+    active festival on, so base + festival can be tested together."""
     db = _db(profiles={
         "v4": _prof("v4", active=True),
         "v5": _prof("v5"),
@@ -179,8 +184,20 @@ def test_activating_a_profile_deactivates_all_others():
     })
     _run(cps.upsert_profile(db, "v5", {**_prof("v5"), "active": True}))
     assert _active(db, "v5") is True
-    assert _active(db, "v4") is False
-    assert _active(db, "diwali") is False      # even a festival is turned off
+    assert _active(db, "v4") is False          # other base off
+    assert _active(db, "diwali") is True       # festival STAYS on
+
+
+def test_activating_a_festival_keeps_the_base_but_drops_other_festivals():
+    db = _db(profiles={
+        "v4": _prof("v4", active=True),
+        "diwali": _prof("diwali", type="festival", active=True),
+        "holi": _prof("holi", type="festival"),
+    })
+    _run(cps.upsert_profile(db, "holi", {**_prof("holi", type="festival"), "active": True}))
+    assert _active(db, "holi") is True
+    assert _active(db, "diwali") is False      # other festival off
+    assert _active(db, "v4") is True           # base STAYS on → base + festival coexist
 
 
 def test_active_toggle_does_not_affect_live_prompt():
@@ -298,7 +315,16 @@ def test_live_prompt_keeps_base_template_when_festival_blank():
 
 # ── editor working selection ──────────────────────────────────────────────────
 
-def test_resolve_active_profile_returns_the_single_on_profile():
+def test_resolve_active_profile_prefers_active_base():
+    """With base + festival both on, the editor opens the base (the foundation)."""
+    db = _db(profiles={
+        "v4": _prof("v4", active=True),
+        "diwali": _prof("diwali", type="festival", active=True),
+    })
+    assert _run(cps.resolve_active_profile(db))["id"] == "v4"
+
+
+def test_resolve_active_profile_falls_back_to_any_active():
     db = _db(profiles={
         "v4": _prof("v4"),
         "diwali": _prof("diwali", type="festival", active=True),

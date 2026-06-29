@@ -12,53 +12,57 @@ from app.services import llm
 
 
 class TestFallbackPromptContent:
-    """Verify the v2 system prompt contains the required rule sections."""
+    """Verify the V6 BRIEF fallback system prompt (V6_FALLBACK_SYSTEM_PROMPT, used
+    only when Firestore is unreachable) still carries the required rule sections.
+
+    The brief uses condensed section names vs the full V6 prompt, so these assert
+    the brief's actual wording — not the longer seeded-profile phrasing."""
 
     def test_system_prompt_identity_section_present(self):
         """System prompt must define first-person identity rules."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "IDENTITY" in sp
         assert "first person" in sp.lower()
-        assert "FORBIDDEN" in sp
+        assert "NEVER" in sp          # forbidden third-person markers
 
-    def test_system_prompt_emotional_attunement_section(self):
-        """Emotional attunement rule must be present."""
+    def test_system_prompt_understanding_before_wisdom(self):
+        """Turn 1 must require understanding the full picture before any wisdom."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "EMOTIONAL ATTUNEMENT" in sp
-        assert "pain" in sp.lower()
+        assert "full picture" in sp
+        assert "NO practice yet" in sp   # wisdom turn withholds the practice
 
     def test_system_prompt_scripture_quote_format(self):
         """Scripture blockquote format must be described."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "SCRIPTURE QUOTE FORMAT" in sp
+        assert "SCRIPTURE FORMAT" in sp
         assert ">" in sp
         assert "blockquote" in sp.lower()
 
     def test_system_prompt_practice_followon_rule(self):
-        """V4 governs repeat practice requests via the ONE-PRACTICE FOLLOW-ON RULE."""
+        """Repeat 'what to do' requests must reuse the same practice, not a new one."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "ONE-PRACTICE FOLLOW-ON RULE" in sp
-        assert "once per session" in sp.lower()
+        assert "ONE practice per session" in sp
+        assert "same practice" in sp
 
     def test_system_prompt_pooja_recommendation_rules(self):
-        """Pooja/chant recommendation guidelines must be present (V4: Turn-3-only model)."""
+        """Chant/puja guidance present, incl. the no-sales-words brand guardrail."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "PUJA RECOMMENDATION" in sp
-        assert "once per session" in sp.lower() or "ONCE per session" in sp
+        assert "CHANTING & PUJA" in sp
+        assert "ONE practice per session" in sp
         assert "product" in sp.lower() and "purchase" in sp.lower()
 
     def test_system_prompt_language_rule(self):
-        """Language rule must require detecting language from conversation."""
+        """Language rule must key off Devanagari / Hindi grammatical words."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "LANGUAGE RULE" in sp
+        assert "LANGUAGE" in sp
         assert "Devanagari" in sp
-        assert "Hinglish" in sp
+        assert "Hindi" in sp
 
     def test_system_prompt_word_limit(self):
-        """Word limit rules must distinguish understanding vs wisdom turns."""
+        """Word limit rules must cap normal (100) and hard-cap (150) turns."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "100 words" in sp
-        assert "150 words" in sp
+        assert "150" in sp
 
     def test_system_prompt_no_pooja_hint_placeholder(self):
         """System prompt must NOT contain {pooja_hint} — removed in v2."""

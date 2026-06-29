@@ -1,9 +1,10 @@
 // src/pages/ConfigsPage.jsx
 // RAG profile (config) manager. Lists all saved prompt profiles and lets admins
-// create new ones, select one for testing, or delete. The `active` toggle here is
-// the EDITOR'S TEST SELECTION only — the profile the LLM Prompts editor opens for
-// previewing. It does NOT affect real users; the live base + festival overlay are
-// set deliberately in Settings → Production Prompt.
+// create new ones, select them for testing, or delete. The `active` toggle here is
+// the EDITOR'S TEST SELECTION only (per-type single-select: one base + one festival
+// can be on together, so the LLM Prompts editor can preview the combined base+festival
+// output). It does NOT affect real users; the live base + festival overlay are set
+// deliberately in Settings → Production Prompt.
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
@@ -35,7 +36,7 @@ export default function ConfigsPage() {
   async function toggleActive(p, active) {
     try {
       await api.toggleProfile(p.id, active);
-      setToast({ message: `${p.name}: ${active ? "now open for testing in the LLM Prompts editor" : "deselected"} (does not affect live users)`, type: "success" });
+      setToast({ message: `${p.name}: ${active ? "on for testing — preview base+festival in the LLM Prompts editor" : "deselected"} (does not affect live users)`, type: "success" });
       refresh();
     } catch (err) {
       setToast({ message: err.message, type: "error" });
@@ -140,7 +141,7 @@ export default function ConfigsPage() {
               <Btn onClick={() => setShowNew(false)}>Cancel</Btn>
             </div>
             <p style={{ fontSize: "0.68rem", color: t.textFaint, marginTop: 10 }}>
-              New profiles are inactive by default. Toggling one ON here just opens it in the LLM Prompts editor for <strong>testing</strong> (single-select). It does <strong>not</strong> reach real users — to go live, set the base and (optionally) the festival overlay in Settings → Production Prompt.
+              New profiles are inactive by default. Toggling is for <strong>testing</strong> only and is per-type single-select: one <strong>base</strong> + one <strong>festival</strong> can be on together, and the LLM Prompts editor previews them <strong>combined</strong> (two bases / two festivals can't). Nothing here reaches real users — to go live, set the base and (optionally) the festival overlay in Settings → Production Prompt.
             </p>
           </div>
         )}
@@ -187,12 +188,12 @@ export default function ConfigsPage() {
         )}
 
         <div style={{ marginTop: 16, padding: 12, background: t.surface2, border: `1px dashed ${t.border}`, borderRadius: 10, fontSize: "0.72rem", color: t.textMuted, lineHeight: 1.6 }}>
-          <strong style={{ color: t.textSoft }}>This page is for testing, not going live.</strong> The toggle picks which profile the LLM Prompts editor opens so you can preview it in the panel chat. Real users are unaffected.
+          <strong style={{ color: t.textSoft }}>This page is for testing, not going live.</strong> Toggles pick what the LLM Prompts editor previews. Real users are unaffected.
           <ol style={{ margin: "6px 0 0 20px", padding: 0 }}>
-            <li><strong>Test here</strong> — toggle a profile on, open it in LLM Prompts, try it in the preview chat.</li>
-            <li><strong>Go live in Settings</strong> — when happy, set it as the live <strong>base</strong>, or (for a festival) as the live <strong>festival overlay</strong>, in Settings → Production Prompt. The overlay's system prompt is appended on top of the base — write only the festival-specific additions.</li>
+            <li><strong>Test combined</strong> — toggle one base + one festival on (per-type single-select). The LLM Prompts editor previews them <strong>combined</strong>, exactly as production composes base + festival, so you can finalize the pairing.</li>
+            <li><strong>Go live in Settings</strong> — when happy, set the live <strong>base</strong> and (optionally) the live <strong>festival overlay</strong> in Settings → Production Prompt. The overlay's system prompt is appended on top of the base — write only the festival-specific additions.</li>
           </ol>
-          This split exists so a festival can be fully tested before it ever reaches users.
+          This split exists so a base+festival combo can be fully tested before it ever reaches users.
         </div>
       </div>
     </div>

@@ -14,11 +14,14 @@
 #   if even the base is unresolvable (llm.py then uses hardcoded fallbacks).
 #
 # resolve_active_profile(db) — the editor's working selection only (what the LLM
-#   Prompt editor opens on, for ADMIN-PANEL TESTING). Single-select. NOT what
-#   users get — that is the two Settings pointers above.
+#   Prompt editor opens on, for ADMIN-PANEL TESTING). NOT what users get — that is
+#   the two Settings pointers above. The editor previews the active base + active
+#   festival COMBINED, mirroring production, so combos can be finalized first.
 #
-# upsert_profile(): single-select `active` — activating one profile deactivates
-#   the others. This flag is purely the editor/test selection in the admin panel.
+# upsert_profile(): PER-TYPE single-select `active` — activating a profile
+#   deactivates only others of the SAME type, so an active base + active festival
+#   coexist (for combined testing). This flag is purely the admin-panel test
+#   selection; it never decides what real users get.
 #
 # delete_profile(): "default" profile cannot be deleted (safety guard).
 
@@ -160,16 +163,20 @@ async def upsert_profile(
         "updated_by": updated_by,
     }
 
-    # SINGLE-SELECT: activating any profile deactivates all others, so exactly one
-    # profile is ever toggled on. `active` is purely the editor/test selection in
-    # the admin panel — the profile the LLM Prompt editor opens on for testing. It
-    # does NOT decide what users get; that is the two Settings pointers (live base
-    # + live festival overlay). Read-modify in Python (not a `.where()` query) so
-    # the rule stays simple and unit-testable.
+    # PER-TYPE SINGLE-SELECT: activating a profile deactivates only OTHER profiles
+    # of the SAME type. So a base can be on at the same time as a festival (two
+    # bases / two festivals cannot). This mirrors production — base + festival
+    # compose — so the LLM Prompt editor can test the COMBINED base+festival output
+    # before it is promoted to the live Settings pointers. `active` is purely the
+    # admin-panel TEST selection; it never decides what real users get.
+    # Read-modify in Python (not a `.where()` query) so the rule stays unit-testable.
     if record["active"]:
         siblings = await db.collection(COLLECTION).get()
         for s in siblings:
-            if s.id != profile_id and (s.to_dict() or {}).get("active"):
+            if s.id == profile_id:
+                continue
+            sdata = s.to_dict() or {}
+            if sdata.get("type", "base") == record["type"] and sdata.get("active"):
                 await s.reference.update({"active": False, "updated_at": now})
 
     await db.collection(COLLECTION).document(profile_id).set(record, merge=True)
@@ -197,18 +204,20 @@ async def resolve_active_profile(
     db: AsyncClient, user_tier: str = "all",
 ) -> Optional[dict[str, Any]]:
     """The editor's working selection — what the LLM Prompt editor opens on for
-    ADMIN-PANEL TESTING. Single-select, so deterministic. Returns None if nothing
-    is toggled on.
+    ADMIN-PANEL TESTING. Per-type single-select means a base and a festival can
+    both be on; this prefers the active base (the foundation), falling back to any
+    active profile. Returns None if nothing is toggled on.
 
-    NOTE: this is NOT what users get. The live user prompt is the two Settings
-    pointers — see resolve_live_prompt(). user_tier is accepted for backwards-
-    compatible call sites and ignored.
+    NOTE: this is NOT what users get, and the editor previews the active base AND
+    active festival COMBINED. The live user prompt is the two Settings pointers —
+    see resolve_live_prompt(). user_tier is accepted for backwards-compatible call
+    sites and ignored.
     """
     docs = await db.collection(COLLECTION).get()
-    for d in docs:
-        if (d.to_dict() or {}).get("active"):
-            return {"id": d.id, **(d.to_dict() or {})}
-    return None
+    actives = [{"id": d.id, **(d.to_dict() or {})} for d in docs if (d.to_dict() or {}).get("active")]
+    if not actives:
+        return None
+    return next((p for p in actives if p.get("type", "base") == "base"), actives[0])
 
 
 async def get_production_selection(db: AsyncClient) -> dict[str, Any]:

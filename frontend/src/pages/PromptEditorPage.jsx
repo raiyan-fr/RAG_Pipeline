@@ -53,9 +53,13 @@ export default function PromptEditorPage() {
           const fest = await api.festivalProfile();
           setFestId(fest?.profile_id || null);
         } catch { /* no festival overlay live */ }
-        // Default-open = the toggled-on test profile; fall back to v4/default/first.
-        const toLoad = list.profiles?.find(p => p.active)
-          || list.profiles?.find(p => p.id === "v4")
+        // Default-open = the toggled-on test profile (prefer the active base, the
+        // foundation); fall back to any active, then v6/default/first. The preview
+        // composes the active base + active festival regardless of which is open.
+        const actives = (list.profiles || []).filter(p => p.active);
+        const toLoad = actives.find(p => (p.type || "base") === "base")
+          || actives[0]
+          || list.profiles?.find(p => p.id === "v6")
           || list.profiles?.find(p => p.id === "default")
           || list.profiles?.[0];
         if (toLoad) {
@@ -108,6 +112,47 @@ export default function PromptEditorPage() {
   // Settings festival pointer, NOT the editor's `active` toggle. Shown so the
   // editor makes the live stack clear.
   const liveFestival = festId ? profiles.find(p => p.id === festId) : null;
+
+  // ── Combined test preview = active BASE + active FESTIVAL (the config toggles) ─
+  // Mirrors production composition (resolve_live_prompt): the festival's
+  // system_prompt is appended after the base; non-empty festival query/greeting
+  // templates override the base's. Whichever of the two is currently OPEN in the
+  // editor contributes its live (unsaved) buffer; the other contributes its saved
+  // content. This lets us test the real base+festival output before promoting it.
+  const activeBase = profiles.find(p => (p.type || "base") === "base" && p.active);
+  const activeFestival = profiles.find(p => p.type === "festival" && p.active);
+
+  function partFor(prof, field) {
+    if (!prof) return "";
+    if (prof.id === profileId) {
+      return field === "system" ? sectionsToText(sys)
+        : field === "augmented" ? sectionsToText(aug) : sectionsToText(grt);
+    }
+    return field === "system" ? (prof.system_prompt || "")
+      : field === "augmented" ? (prof.augmented_query_template || "") : (prof.greeting_template || "");
+  }
+
+  // Compose only when the open profile is part of the active base/festival test
+  // pair; otherwise preview the open profile alone (e.g. editing an inactive one).
+  const openInTestPair = (activeBase && profileId === activeBase.id) || (activeFestival && profileId === activeFestival.id);
+  let previewSys, previewAug, previewGrt, previewName;
+  if (openInTestPair && (activeBase || activeFestival)) {
+    const baseSys = partFor(activeBase, "system");
+    const festSys = partFor(activeFestival, "system");
+    previewSys = festSys.trim()
+      ? (baseSys.trim() ? baseSys.replace(/\s+$/, "") + "\n\n" + festSys.trim() : festSys.trim())
+      : baseSys;
+    const festAug = partFor(activeFestival, "augmented");
+    const festGrt = partFor(activeFestival, "greeting");
+    previewAug = festAug.trim() ? festAug : partFor(activeBase, "augmented");
+    previewGrt = festGrt.trim() ? festGrt : partFor(activeBase, "greeting");
+    previewName = [activeBase?.name, activeFestival?.name].filter(Boolean).join(" + ");
+  } else {
+    previewSys = sectionsToText(sys);
+    previewAug = sectionsToText(aug);
+    previewGrt = sectionsToText(grt);
+    previewName = activeProfile?.name;
+  }
 
   async function handleSave() {
     if (!activeProfile) return;
@@ -163,7 +208,10 @@ export default function PromptEditorPage() {
         <div>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: t.text, margin: 0, fontFamily: "'Instrument Serif',Georgia,serif" }}>LLM Prompt Editor</h2>
           <p style={{ fontSize: "0.66rem", color: t.textMuted, margin: "2px 0 0" }}>
-            Edit → Save to Firestore. This is for testing — switching/saving here does NOT change the live prompt. Set the live base and festival overlay in Settings → Production Prompt.
+            Edit → Save to Firestore. For testing — saving here does NOT change the live prompt. The preview tests the active <strong>base + festival combined</strong> (toggle both in Config); promote them in Settings → Production Prompt when finalized.
+            {openInTestPair && activeBase && activeFestival && (
+              <span style={{ color: t.accent2, marginLeft: 8 }}>⊕ preview: {activeBase.name} + {activeFestival.name}</span>
+            )}
             {profileId === prodId
               ? <span style={{ color: t.success, marginLeft: 8 }}>● LIVE base for users</span>
               : (prodId && <span style={{ color: t.textFaint, marginLeft: 8 }}>(live base: {prodId})</span>)}
@@ -267,10 +315,10 @@ export default function PromptEditorPage() {
             flexShrink: 0, padding: 8,
           }}>
             <ChatPreview
-              sysTxt={sectionsToText(sys)}
-              augTxt={sectionsToText(aug)}
-              grtTxt={sectionsToText(grt)}
-              profileName={activeProfile?.name}
+              sysTxt={previewSys}
+              augTxt={previewAug}
+              grtTxt={previewGrt}
+              profileName={previewName}
             />
           </div>
         )}
