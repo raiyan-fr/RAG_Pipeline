@@ -551,15 +551,25 @@ class LLMService:
         """Return 2 short follow-up question suggestions in the same language."""
         import asyncio  # noqa: PLC0415
 
-        # Suggestions follow the ANSWER's language/script (the answer already mirrors
-        # the user), so we don't re-run the brittle query detector here.
+        # Script is derived from the QUERY (not the answer) — the query is always
+        # available and unambiguous. Devanagari chars in the query → Devanagari reply;
+        # Roman script query → Roman reply (English or Hinglish matching the query).
+        has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
+        if has_devanagari:
+            script_rule = (
+                "Write the questions in Hindi using Devanagari script only."
+            )
+        else:
+            script_rule = (
+                "Write the questions in Roman script ONLY — absolutely NO Devanagari characters. "
+                "If the user's message is Hinglish (Roman-script Hindi like 'kya karu', 'batao'), "
+                "write Hinglish. If it is English, write English. Mirror the user's exact mix."
+            )
         prompt = (
             f"A user asked: {query!r}\n"
             f"The assistant answered: {answer[:400]!r}\n\n"
             f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) the user "
-            f"might naturally ask next. Write them in the EXACT same language and script as the "
-            f"assistant's answer above — Hinglish answer -> Hinglish in Roman script; Hindi Devanagari "
-            f"-> Devanagari; English -> English; a regional-script answer -> that same script. "
+            f"might naturally ask next. {script_rule} "
             f"Keep them punchy — like chip labels, not full sentences. "
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
