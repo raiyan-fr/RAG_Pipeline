@@ -34,11 +34,11 @@ class TestFallbackPromptContent:
         assert ">" in sp
         assert "blockquote" in sp.lower()
 
-    def test_system_prompt_remedy_followup_rule(self):
-        """Remedy follow-up rule must be in closing rules."""
+    def test_system_prompt_practice_followon_rule(self):
+        """V4 governs repeat practice requests via the ONE-PRACTICE FOLLOW-ON RULE."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "REMEDY FOLLOW-UP RULE" in sp
-        assert "come back" in sp.lower() or "wapas aana" in sp.lower() or "kal" in sp.lower()
+        assert "ONE-PRACTICE FOLLOW-ON RULE" in sp
+        assert "once per session" in sp.lower()
 
     def test_system_prompt_pooja_recommendation_rules(self):
         """Pooja/chant recommendation guidelines must be present (V4: Turn-3-only model)."""

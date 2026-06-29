@@ -27,6 +27,9 @@ export default function SettingsPage() {
   const [chatModels, setChatModels] = useState([]);
   const [chatSel, setChatSel] = useState({ selection: { model_id: "auto" }, resolved: null });
   const [newModel, setNewModel] = useState({ id: "", label: "", openrouter_slug: "", supports_cache: false, reasoning: "low", enabled: true });
+  const [profiles, setProfiles] = useState([]);
+  const [prodProfile, setProdProfile] = useState({ profile_id: null });
+  const [festProfile, setFestProfile] = useState({ profile_id: null });
 
   async function loadAll() {
     try {
@@ -38,6 +41,9 @@ export default function SettingsPage() {
     try { const k = await api.listKeys(); setKeys(k.keys || []); } catch {}
     try { const m = await api.listChatModels(); setChatModels(m.models || []); } catch {}
     try { const c = await api.getChatModel(); setChatSel(c); } catch {}
+    try { const pl = await api.listProfiles(); setProfiles(pl.profiles || []); } catch {}
+    try { const pp = await api.productionProfile(); setProdProfile(pp); } catch {}
+    try { const fp = await api.festivalProfile(); setFestProfile(fp); } catch {}
     if (user.role !== ROLES.DEVELOPER) {
       try { const u = await api.listUsers(); setTeamUsers(u.users || []); } catch {}
     }
@@ -91,6 +97,25 @@ export default function SettingsPage() {
       await api.setChatModel(modelId);
       const c = await api.getChatModel(); setChatSel(c);
       setToast({ message: modelId === "auto" ? "Switched to Auto (per-language)" : `Active model: ${modelId}`, type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function selectProductionProfile(profileId) {
+    try {
+      await api.setProductionProfile(profileId);
+      const pp = await api.productionProfile(); setProdProfile(pp);
+      setToast({ message: `Live base prompt for users: ${profileId}`, type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function selectFestivalProfile(profileId) {
+    try {
+      await api.setFestivalProfile(profileId);   // "" clears the overlay
+      const fp = await api.festivalProfile(); setFestProfile(fp);
+      setToast({
+        message: profileId ? `Live festival overlay: ${profileId}` : "Festival overlay cleared — base only",
+        type: "success",
+      });
     } catch (err) { setToast({ message: err.message, type: "error" }); }
   }
 
@@ -271,6 +296,58 @@ export default function SettingsPage() {
                 )}
               </div>
             ))}
+          </Section>
+        )}
+
+        {/* PRODUCTION PROMPT — super_admin only. Affects LIVE users. This is the
+            ONLY control that changes which prompt users get. Editing/toggling
+            profiles in the LLM Prompts editor does NOT affect live users. */}
+        {user.role === ROLES.SUPER_ADMIN && (
+          <Section title="Production Prompt — affects live users" action={
+            <Badge color={prodProfile.profile_id ? "error" : "muted"}>
+              {prodProfile.profile_id ? `base: ${prodProfile.profile_id}` : "—"}{festProfile.profile_id ? ` + ${festProfile.profile_id}` : ""}
+            </Badge>
+          }>
+            <div style={{ padding: "8px 16px", fontSize: "0.64rem", color: t.textFaint, borderBottom: `1px solid ${t.border}`, background: "rgba(220,80,80,0.06)" }}>
+              ⚠️ Real users get the <strong>live base</strong> below, with the optional <strong>live festival</strong> layered on top of it. These two selectors are the ONLY things that change what users get — toggling/editing profiles in the <strong>LLM Prompts</strong> editor is for testing only and never reaches users. Test a festival in the panel first, then set it live here. Base defaults to <code>v4</code>; festival defaults to none.
+            </div>
+            <Row label="Live base prompt"
+                 desc="The base config profile sent to the LLM on every user query."
+                 value={
+                   <select value={prodProfile.profile_id || "v4"}
+                           onChange={e => selectProductionProfile(e.target.value)}
+                           style={{ ...inp, padding: "6px 10px", fontSize: "0.78rem", minWidth: 240 }}>
+                     {profiles.filter(p => p.type !== "festival").map(p => (
+                       <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+                     ))}
+                   </select>
+                 }/>
+            <Row label="Live festival overlay"
+                 desc="Optional. The chosen festival's prompt is appended on top of the base. Pick None for base-only."
+                 value={
+                   <select value={festProfile.profile_id || ""}
+                           onChange={e => selectFestivalProfile(e.target.value)}
+                           style={{ ...inp, padding: "6px 10px", fontSize: "0.78rem", minWidth: 240 }}>
+                     <option value="">None (base only)</option>
+                     {profiles.filter(p => p.type === "festival").map(p => (
+                       <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+                     ))}
+                   </select>
+                 }/>
+            {prodProfile.updated_at && (
+              <Row label="Base last changed"
+                   desc="When the live base prompt was last switched"
+                   value={<span style={{ color: t.textMuted, fontSize: "0.74rem" }}>
+                     {new Date(prodProfile.updated_at).toLocaleString()}{prodProfile.updated_by ? ` · ${prodProfile.updated_by}` : ""}
+                   </span>}/>
+            )}
+            {festProfile.updated_at && (
+              <Row label="Festival last changed"
+                   desc="When the live festival overlay was last switched"
+                   value={<span style={{ color: t.textMuted, fontSize: "0.74rem" }}>
+                     {new Date(festProfile.updated_at).toLocaleString()}{festProfile.updated_by ? ` · ${festProfile.updated_by}` : ""}
+                   </span>}/>
+            )}
           </Section>
         )}
 

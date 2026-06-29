@@ -459,10 +459,67 @@ async def list_profiles() -> dict[str, Any]:
 
 @router.get("/profiles/active")
 async def get_active_profile() -> dict[str, Any]:
-    """Used by frontend Analytics page header; also callable by llm.py."""
+    """The editor's working selection for admin-panel testing (single-select).
+    NOT what users get: the live user prompt is the two Settings pointers — see
+    GET /profiles/production (base) and GET /profiles/festival (overlay)."""
     db = get_firestore_client()
     prof = await config_profile_service.resolve_active_profile(db)
     return prof or {}
+
+
+@router.get("/profiles/production")
+async def get_production_selection() -> dict[str, Any]:
+    """The raw production pointer ({profile_id, updated_at, updated_by}) for the
+    Settings UI — which profile is currently live for users."""
+    db = get_firestore_client()
+    return await config_profile_service.get_production_selection(db)
+
+
+class ProductionProfileRequest(BaseModel):
+    profile_id: str
+
+
+@router.post("/profiles/production")
+async def set_production_selection(req: ProductionProfileRequest, request: Request) -> dict[str, Any]:
+    """Set THE live BASE prompt users get (the Settings control). Independent of
+    the editor's per-profile active toggle."""
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await config_profile_service.set_production_profile(
+            db, req.profile_id, by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/profiles/festival")
+async def get_festival_selection() -> dict[str, Any]:
+    """The raw festival overlay pointer ({profile_id|None, updated_at, updated_by})
+    for the Settings UI — which festival, if any, is layered on top of the live
+    base for users."""
+    db = get_firestore_client()
+    return await config_profile_service.get_festival_selection(db)
+
+
+class FestivalProfileRequest(BaseModel):
+    # None / "" clears the overlay (no festival).
+    profile_id: Optional[str] = None
+
+
+@router.post("/profiles/festival")
+async def set_festival_selection(req: FestivalProfileRequest, request: Request) -> dict[str, Any]:
+    """Set or clear the live FESTIVAL overlay users get (the second Settings
+    control). Pass an empty/null profile_id to clear it. Independent of the
+    editor's per-profile active toggle."""
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await config_profile_service.set_festival_profile(
+            db, req.profile_id, by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/profiles/{profile_id}")

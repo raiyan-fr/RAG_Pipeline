@@ -106,6 +106,18 @@ export const api = {
   listProfiles: () => request("/admin/api/profiles"),
   getProfile:   (id) => request(`/admin/api/profiles/${id}`),
   activeProfile: () => request("/admin/api/profiles/active"),
+  // Production pointers — what every user request actually gets. Two deliberate
+  // Settings controls, BOTH independent of the editor's per-profile active toggle:
+  //   1. base prompt   2. optional festival overlay layered on top of the base.
+  productionProfile: () => request("/admin/api/profiles/production"),
+  setProductionProfile: (id) => request("/admin/api/profiles/production", {
+    method: "POST", body: JSON.stringify({ profile_id: id }),
+  }),
+  festivalProfile: () => request("/admin/api/profiles/festival"),
+  // Pass null/"" to clear the overlay (no festival live).
+  setFestivalProfile: (id) => request("/admin/api/profiles/festival", {
+    method: "POST", body: JSON.stringify({ profile_id: id || null }),
+  }),
   upsertProfile: (id, data) => request(`/admin/api/profiles/${id}`, {
     method: "POST", body: JSON.stringify(data),
   }),

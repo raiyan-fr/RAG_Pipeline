@@ -30,22 +30,34 @@ export default function PromptEditorPage() {
   const [profileId, setProfileId] = useState("default");
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
+  // The two LIVE Settings pointers (base + festival overlay). Editing here does
+  // NOT change them — set the live prompt from Settings. Shown as badges only.
+  const [prodId, setProdId] = useState(null);
+  const [festId, setFestId] = useState(null);
 
-  // Load profiles list + active profile on mount
+  // Load profiles list on mount. Open on the profile TOGGLED ON in the config
+  // page (the `active` flag — the editor's test selection, single-select). Fetch
+  // the two production pointers so we can SHOW what users actually get.
   useEffect(() => {
     (async () => {
       try {
         const list = await api.listProfiles();
         setProfiles(list.profiles || []);
-        // Default to whichever profile is actually ACTIVE right now — the same
-        // resolver real chat traffic uses (festival > subscription > base) —
-        // so the editor always opens on what's actually live, never a guess.
-        let toLoad = null;
+        // What's LIVE for users (Settings). Badges only; does not decide what the
+        // editor opens on.
         try {
-          const active = await api.activeProfile();
-          if (active?.id) toLoad = list.profiles?.find(p => p.id === active.id);
-        } catch { /* nothing active resolved — fall through to defaults below */ }
-        toLoad = toLoad || list.profiles?.find(p => p.id === "default") || list.profiles?.[0];
+          const prod = await api.productionProfile();
+          if (prod?.profile_id) setProdId(prod.profile_id);
+        } catch { /* no base pointer resolved — badge just hidden */ }
+        try {
+          const fest = await api.festivalProfile();
+          setFestId(fest?.profile_id || null);
+        } catch { /* no festival overlay live */ }
+        // Default-open = the toggled-on test profile; fall back to v4/default/first.
+        const toLoad = list.profiles?.find(p => p.active)
+          || list.profiles?.find(p => p.id === "v4")
+          || list.profiles?.find(p => p.id === "default")
+          || list.profiles?.[0];
         if (toLoad) {
           setProfileId(toLoad.id);
           loadProfileIntoEditor(toLoad);
@@ -92,6 +104,10 @@ export default function PromptEditorPage() {
   ];
 
   const activeProfile = profiles.find(p => p.id === profileId);
+  // The festival currently layered on top of the live base for users — the
+  // Settings festival pointer, NOT the editor's `active` toggle. Shown so the
+  // editor makes the live stack clear.
+  const liveFestival = festId ? profiles.find(p => p.id === festId) : null;
 
   async function handleSave() {
     if (!activeProfile) return;
@@ -109,7 +125,16 @@ export default function PromptEditorPage() {
       };
       await api.upsertProfile(profileId, payload);
       setDirty(false);
-      setToast({ message: `Saved "${activeProfile.name}" — live on next user query`, type: "success" });
+      const isLiveBase = profileId === prodId;
+      const isLiveOverlay = profileId === festId;
+      setToast({
+        message: isLiveBase
+          ? `Saved "${activeProfile.name}" — it's the live base, changes apply on next query`
+          : isLiveOverlay
+            ? `Saved "${activeProfile.name}" — it's the live festival overlay, changes apply on next query`
+            : `Saved "${activeProfile.name}" (testing only — set it live in Settings → Production Prompt)`,
+        type: "success",
+      });
       // Refresh list to get latest updated_at
       const list = await api.listProfiles();
       setProfiles(list.profiles || []);
@@ -138,8 +163,11 @@ export default function PromptEditorPage() {
         <div>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: t.text, margin: 0, fontFamily: "'Instrument Serif',Georgia,serif" }}>LLM Prompt Editor</h2>
           <p style={{ fontSize: "0.66rem", color: t.textMuted, margin: "2px 0 0" }}>
-            Edit → Save to Firestore → RAG reads live on next query
-            {activeProfile?.active && <span style={{ color: t.success, marginLeft: 8 }}>● Active</span>}
+            Edit → Save to Firestore. This is for testing — switching/saving here does NOT change the live prompt. Set the live base and festival overlay in Settings → Production Prompt.
+            {profileId === prodId
+              ? <span style={{ color: t.success, marginLeft: 8 }}>● LIVE base for users</span>
+              : (prodId && <span style={{ color: t.textFaint, marginLeft: 8 }}>(live base: {prodId})</span>)}
+            {liveFestival && <span style={{ color: t.accent, marginLeft: 8 }}>✦ + {liveFestival.name} overlay</span>}
           </p>
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -149,7 +177,7 @@ export default function PromptEditorPage() {
             <select value={profileId} onChange={e => switchProfile(e.target.value)} style={{ background: "transparent", border: "none", color: t.textSoft, fontSize: "0.72rem", outline: "none", fontFamily: "inherit", maxWidth: 180 }}>
               {profiles.map(p => (
                 <option key={p.id} value={p.id}>
-                  {p.name}{p.active ? " ● active" : ""}
+                  {p.name}{p.active ? " ● editing" : ""}{p.id === prodId ? " ★ live base" : ""}{p.id === festId ? " ✦ live overlay" : ""}
                 </option>
               ))}
             </select>
