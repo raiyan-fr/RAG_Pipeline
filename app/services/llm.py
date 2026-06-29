@@ -529,8 +529,13 @@ class LLMService:
                 "'relation' not 'sambandh', 'nature' not 'prakarti', 'behavior' not 'vyavhar'). "
                 "If a formal Hindi word is unavoidable, immediately follow it with the English in brackets "
                 "\u2014 e.g. 'nirnay (decision)'. Likewise, if a heavy English word appears, follow it with "
-                "simple Hindi in brackets \u2014 e.g. 'consequences (nataije)'.",
-                "[RESPOND IN HINGLISH -- Roman script only, absolutely NO Devanagari]\n",
+                "simple Hindi in brackets \u2014 e.g. 'consequences (nataije)'. "
+                "CRITICAL SCRIPT RULE: EVERY single word of your reply must be in Roman script \u2014 this "
+                "includes questions, emotional lines, and words of emphasis. Do NOT switch to Devanagari for "
+                "any part of a sentence, not even the closing question. Write the whole reply like "
+                "'tumhe kis baat ka dar sabse zyada sata raha hai?' in Roman \u2014 never render any word, "
+                "especially the question, in Devanagari script.",
+                "[RESPOND IN HINGLISH -- Roman script only, EVERY word incl. questions; absolutely NO Devanagari anywhere]\n",
             )
 
         # Roman script with weak/no signal: could be plain English OR abbreviated/
@@ -547,8 +552,11 @@ class LLMService:
             "VOCABULARY RULE for Hinglish: avoid heavy literary/Sanskrit Hindi words \u2014 use the English "
             "equivalent instead (e.g. 'decision' not 'nirnay', 'situation' not 'paristhiti', "
             "'relation' not 'sambandh'). If a formal Hindi word is unavoidable, follow it with the "
-            "English in brackets \u2014 e.g. 'nirnay (decision)'.",
-            "[RESPOND IN THE USER'S OWN LANGUAGE -- match their message: English or Hinglish, Roman script only, no Devanagari]\n",
+            "English in brackets \u2014 e.g. 'nirnay (decision)'. "
+            "CRITICAL SCRIPT RULE for Hinglish: EVERY word \u2014 including the closing question and any "
+            "emotional line \u2014 must be in Roman script. Never switch to Devanagari for any part of a "
+            "sentence (e.g. write 'tumhe kis baat ka dar hai?' in Roman, never in Devanagari).",
+            "[RESPOND IN THE USER'S OWN LANGUAGE -- match their message: English or Hinglish, Roman script only EVERY word, no Devanagari]\n",
         )
 
 
@@ -758,14 +766,14 @@ class LLMService:
         #   NOT consulted — used by the test path so previews never read (or are
         #   affected by) the production toggle, and vice versa.
         # Hard streaming ceiling. The prompt sets the soft targets per query type
-        # (≈100 normal, ≈130 descriptive, 150 only in rare cases). This is the
-        # safety net: prose is capped at max_words, and once the cap is hit the
-        # stream is allowed to run only a few more words (drain_variance) to finish
-        # the current sentence — then it stops. max_words + drain_variance = 150,
-        # so the reply never exceeds 150 prose words. Verse/transliteration lines
-        # (markdown blockquotes, "> ...") are exempt and not counted.
+        # (≈100 normal, ≈130 descriptive, 150 only in rare cases) and keeps
+        # context-gathering question turns short. This is only the safety net:
+        # prose is capped at max_words, and once the cap is hit the stream keeps
+        # running until the current sentence ends (or drain_ceiling extra words at
+        # most) — so the reply finishes cleanly and is never chopped mid-sentence.
+        # Verse/transliteration lines (markdown blockquotes, "> ...") are exempt.
         max_words = 140
-        drain_variance = 10
+        drain_ceiling = 20
 
         def _count_prose_words(text: str) -> int:
             """Word count excluding blockquote (verse) lines — matches the prompt's
@@ -957,49 +965,54 @@ class LLMService:
                     candidate = emitted_text + safe_to_emit
                     prose_count = _count_prose_words(candidate)
                     if prose_count <= max_words:
-                        # Question-turn hard cap: if we're past 27 prose words and
-                        # there are no verse lines (">") and no paragraph breaks,
-                        # this is a context-gathering question — start draining so
-                        # the stream cuts at the next sentence end (the "?").
-                        if (prose_count > 27
-                                and ">" not in candidate
-                                and "\n\n" not in candidate):
-                            draining = True
-                            drain_buf = candidate[len(emitted_text):]
-                        else:
-                            token_count += 1
-                            emitted_text = candidate
-                            yield safe_to_emit
-                            continue
+                        # Under the word cap — emit normally. Question-turn brevity
+                        # is enforced by the prompt (under-27-word rule), NOT by a
+                        # code-level cut, so a short question is never chopped and a
+                        # longer wisdom turn is never truncated to one sentence.
+                        token_count += 1
+                        emitted_text = candidate
+                        yield safe_to_emit
+                        continue
                     else:
+                        # Word cap reached — start draining so the reply finishes
+                        # the current sentence, then stops.
                         draining = True
                         drain_buf = candidate[len(emitted_text):]
                 else:
                     drain_buf += safe_to_emit
 
-                # Cap hit. Allow only a small overshoot (drain_variance words) to
-                # land on a clean sentence boundary; if no boundary appears within
-                # that budget, hard-cut at the budget so the reply stays tight.
-                drain_words = re.findall(r"\S+", drain_buf)
-                sent_end = re.search(r"[.!?](?:\s|$)", drain_buf)
+                # Cap reached. Keep streaming until the current sentence ends, then
+                # stop — the reply always lands on a clean boundary and is never
+                # chopped mid-sentence. drain_ceiling guards a runaway with no
+                # punctuation: at the ceiling, emit the whole buffer (complete
+                # words) rather than a partial fragment.
+                sent_end = re.search(r"[.!?।](?:\s|$)", drain_buf)
                 if sent_end:
                     piece = drain_buf[: sent_end.end()].rstrip()
-                    if len(re.findall(r"\S+", piece)) <= drain_variance:
-                        if piece:
-                            token_count += 1
-                            emitted_text += piece
-                            yield piece
-                        break
-                if len(drain_words) >= drain_variance:
-                    # No sentence end within budget — stop at the variance limit.
-                    piece = " ".join(drain_words[:drain_variance])
                     if piece:
                         token_count += 1
                         emitted_text += piece
                         yield piece
                     break
-                # Still within the variance budget and no boundary yet — keep
-                # accumulating until either a sentence ends or the budget is spent.
+                if len(re.findall(r"\S+", drain_buf)) >= drain_ceiling:
+                    piece = drain_buf.rstrip()
+                    if piece:
+                        token_count += 1
+                        emitted_text += piece
+                        yield piece
+                    break
+                # No boundary yet and under the ceiling — keep accumulating.
+            else:
+                # Stream ended naturally (no early cap-break). Flush whatever is
+                # still buffered so the final sentence is never dropped — this is
+                # what previously left replies cut off mid-sentence at the end.
+                tail = supp_buf if not suppressing else ""
+                if draining:
+                    tail = drain_buf + tail
+                if tail.strip():
+                    token_count += 1
+                    emitted_text += tail
+                    yield tail
 
         except Exception as exc:
             logger.error("llm_stream_error", error=str(exc), query_len=len(query))
