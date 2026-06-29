@@ -523,7 +523,13 @@ class LLMService:
             return (
                 "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with "
                 "English). Respond in Hinglish using Roman script ONLY -- no Devanagari. Mix Hindi "
-                "and English the way urban Indians text.",
+                "and English the way urban Indians text. "
+                "VOCABULARY RULE: Urban Hinglish avoids heavy literary/Sanskrit Hindi words \u2014 use the "
+                "English equivalent instead (e.g. 'decision' not 'nirnay', 'situation' not 'paristhiti', "
+                "'relation' not 'sambandh', 'nature' not 'prakarti', 'behavior' not 'vyavhar'). "
+                "If a formal Hindi word is unavoidable, immediately follow it with the English in brackets "
+                "\u2014 e.g. 'nirnay (decision)'. Likewise, if a heavy English word appears, follow it with "
+                "simple Hindi in brackets \u2014 e.g. 'consequences (nataije)'.",
                 "[RESPOND IN HINGLISH -- Roman script only, absolutely NO Devanagari]\n",
             )
 
@@ -537,7 +543,11 @@ class LLMService:
             "script. Romanized, abbreviated or phonetic Hindi counts as Hinglish -- e.g. 'm bhut presan "
             "hu' or 'kaise ho' is Hinglish; 'tell me the answer' or 'how are you doing' is English. "
             "If the message is English, reply ONLY in English and never default to Hindi/Hinglish. "
-            "If it is Hinglish, reply in Hinglish using Roman script only (no Devanagari).",
+            "If it is Hinglish, reply in Hinglish using Roman script only (no Devanagari). "
+            "VOCABULARY RULE for Hinglish: avoid heavy literary/Sanskrit Hindi words \u2014 use the English "
+            "equivalent instead (e.g. 'decision' not 'nirnay', 'situation' not 'paristhiti', "
+            "'relation' not 'sambandh'). If a formal Hindi word is unavoidable, follow it with the "
+            "English in brackets \u2014 e.g. 'nirnay (decision)'.",
             "[RESPOND IN THE USER'S OWN LANGUAGE -- match their message: English or Hinglish, Roman script only, no Devanagari]\n",
         )
 
