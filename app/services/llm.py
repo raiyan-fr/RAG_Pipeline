@@ -935,13 +935,25 @@ class LLMService:
 
                 if not draining:
                     candidate = emitted_text + safe_to_emit
-                    if _count_prose_words(candidate) <= max_words:
-                        token_count += 1
-                        emitted_text = candidate
-                        yield safe_to_emit
-                        continue
-                    draining = True
-                    drain_buf = candidate[len(emitted_text):]
+                    prose_count = _count_prose_words(candidate)
+                    if prose_count <= max_words:
+                        # Question-turn hard cap: if we're past 27 prose words and
+                        # there are no verse lines (">") and no paragraph breaks,
+                        # this is a context-gathering question — start draining so
+                        # the stream cuts at the next sentence end (the "?").
+                        if (prose_count > 27
+                                and ">" not in candidate
+                                and "\n\n" not in candidate):
+                            draining = True
+                            drain_buf = candidate[len(emitted_text):]
+                        else:
+                            token_count += 1
+                            emitted_text = candidate
+                            yield safe_to_emit
+                            continue
+                    else:
+                        draining = True
+                        drain_buf = candidate[len(emitted_text):]
                 else:
                     drain_buf += safe_to_emit
 
