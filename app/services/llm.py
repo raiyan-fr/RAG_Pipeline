@@ -361,16 +361,19 @@ def _strip_citation_verse_numbers(text: str) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# FALLBACK PROMPTS — canonical V4 bundle (used ONLY if Firestore is unreachable)
+# FALLBACK PROMPTS — V6 bundle (used ONLY if Firestore is unreachable)
 #
 # The live prompt is the Firestore production profile (runtime_config/active_profile
-# → that config_profiles doc → v4). These constants are the last-resort fallback,
-# imported from prompt_defaults.py so they can never drift from the seeded v4.
+# → that config_profiles doc → v6). These constants are the last-resort fallback,
+# imported from prompt_defaults.py. The fallback SYSTEM prompt is the brief V6
+# ("HareHare_Brief_v6.md") — short but coherent if Firestore is down — while the
+# seeded v6 profile uses the full V6 system prompt. Augmented/greeting templates
+# are shared between the seed and this fallback.
 # ─────────────────────────────────────────────────────────────────────────────
 from app.services.prompt_defaults import (  # noqa: E402
-    V4_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
-    V4_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
-    V4_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
+    V6_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
+    V6_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
+    V6_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
 )
 
 

@@ -90,6 +90,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V4_SYSTEM_PROMPT,
     V4_AUGMENTED_TEMPLATE,
     V4_GREETING_TEMPLATE,
+    V6_SYSTEM_PROMPT,
+    V6_AUGMENTED_TEMPLATE,
+    V6_GREETING_TEMPLATE,
 )
 
 
@@ -164,11 +167,19 @@ PROFILES = {
     ),
     "v4": _profile_record(
         name="V4 (Divine Presence)", type_="base", users="all",
-        desc="V4 — LLM-direct (no RAG), three-turn structure, crisis protocol, word limits 100/130/150, deity-first persona.",
-        active=True,
+        desc="V4 — LLM-direct (no RAG), three-turn structure, crisis protocol, word limits 100/130/150, deity-first persona. Superseded by v6 (kept as rollback).",
+        active=False,
         system_prompt=V4_SYSTEM_PROMPT,
         augmented=V4_AUGMENTED_TEMPLATE,
         greeting=V4_GREETING_TEMPLATE,
+    ),
+    "v6": _profile_record(
+        name="V6 (Divine Presence v6)", type_="base", users="all",
+        desc="V6 — refined identity/tone/language-detection examples, full-picture exception in the three-turn structure, consolidated Turn 3 triggers. Active production prompt.",
+        active=True,
+        system_prompt=V6_SYSTEM_PROMPT,
+        augmented=V6_AUGMENTED_TEMPLATE,
+        greeting=V6_GREETING_TEMPLATE,
     ),
 }
 
@@ -192,23 +203,23 @@ async def _run(project: str, database: str, force: bool) -> None:
         print(f"   {action:9s} {pid:10s} active={record['active']}")
 
     # Production pointer (runtime_config/active_profile) — the SINGLE source of
-    # truth for the live prompt every user request uses. Defaults to v4.
+    # truth for the live prompt every user request uses. Defaults to v6.
     ptr_ref = db.collection("runtime_config").document("active_profile")
     ptr = await ptr_ref.get()
     if ptr.exists and not force:
         cur = (ptr.to_dict() or {}).get("profile_id")
-        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v4)")
+        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v6)")
     else:
         await ptr_ref.set({
-            "profile_id": "v4",
+            "profile_id": "v6",
             "updated_at": datetime.now(timezone.utc),
             "updated_by": "seed_script",
         })
-        print("   set    active_profile pointer → v4")
+        print("   set    active_profile pointer → v6")
 
     print("\n✅ Seed complete.")
-    print("   V4 (Divine Presence) is ACTIVE — LLM will use it on the next user query.")
-    print("   Default/Diwali/Navratri/Premium are INACTIVE — activate via the admin panel.\n")
+    print("   V6 (Divine Presence v6) is ACTIVE — LLM will use it on the next user query.")
+    print("   V4 is kept as an INACTIVE rollback. Default/Diwali/Navratri/Premium are INACTIVE.\n")
 
 
 def main() -> None:

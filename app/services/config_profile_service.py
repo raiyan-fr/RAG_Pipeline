@@ -73,7 +73,7 @@ VALID_USER_SCOPES = ("all", "premium", "free")
 # so an in-progress festival being tested in the panel can never leak to users.
 #
 #   1. BASE pointer (runtime_config/active_profile) — the deliberate foundation.
-#      Defaults to v4 if unset/dangling.
+#      Defaults to v6 if unset/dangling.
 #
 #   2. FESTIVAL pointer (runtime_config/active_festival) — optional overlay. When
 #      set, the chosen festival profile LAYERS ON TOP of the base (its
@@ -85,8 +85,8 @@ RUNTIME_COLLECTION = "runtime_config"
 ACTIVE_PROFILE_DOC = "active_profile"      # base pointer
 FESTIVAL_PROFILE_DOC = "active_festival"   # festival overlay pointer (optional)
 # Canonical default + fallback everywhere: if the base pointer is unset or
-# dangling, the live base is always v4.
-DEFAULT_PROFILE_ID = "v4"
+# dangling, the live base is always v6.
+DEFAULT_PROFILE_ID = "v6"
 
 # Short TTL cache (read on every chat turn, changed rarely from Settings/toggle).
 _PROD_CACHE_TTL_SECONDS = 5.0
@@ -214,7 +214,7 @@ async def resolve_active_profile(
 async def get_production_selection(db: AsyncClient) -> dict[str, Any]:
     """Raw production pointer: {"profile_id", "updated_at", "updated_by"}.
 
-    Defaults to DEFAULT_PROFILE_ID ("v4") when the pointer has never been set.
+    Defaults to DEFAULT_PROFILE_ID ("v6") when the pointer has never been set.
     """
     doc = await db.collection(RUNTIME_COLLECTION).document(ACTIVE_PROFILE_DOC).get()
     if not doc.exists:
