@@ -26,10 +26,11 @@ class TestFallbackPromptContent:
         assert "NEVER" in sp          # forbidden third-person markers
 
     def test_system_prompt_understanding_before_wisdom(self):
-        """Turn 1 must require understanding the full picture before any wisdom."""
+        """V11 stage machine: UNDERSTAND precedes WISDOM; WISDOM withholds practice."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "full picture" in sp
-        assert "NO practice yet" in sp   # wisdom turn withholds the practice
+        assert "UNDERSTAND" in sp and "WISDOM" in sp
+        assert "HEART OF IT" in sp        # the 4th understanding check
+        assert "No practice here" in sp   # wisdom stage withholds the practice
 
     def test_system_prompt_scripture_quote_format(self):
         """Scripture blockquote format must be described."""
@@ -41,14 +42,14 @@ class TestFallbackPromptContent:
     def test_system_prompt_practice_followon_rule(self):
         """Repeat 'what to do' requests must reuse the same practice, not a new one."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "ONE practice per session" in sp
+        assert "once per session" in sp
         assert "same practice" in sp
 
     def test_system_prompt_pooja_recommendation_rules(self):
-        """Chant/puja guidance present, incl. the no-sales-words brand guardrail."""
+        """PRACTICE stage present, incl. the no-sales-words brand guardrail."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "CHANTING & PUJA" in sp
-        assert "ONE practice per session" in sp
+        assert "PRACTICE" in sp
+        assert "once per session" in sp
         assert "product" in sp.lower() and "purchase" in sp.lower()
 
     def test_system_prompt_language_rule(self):
@@ -77,11 +78,11 @@ class TestFallbackPromptContent:
     def test_augmented_template_has_required_placeholders(self):
         """Augmented template has all expected substitution variables.
 
-        LLM-DIRECT MODE: retrieval is disabled, so {context_text} is no longer
-        part of the template — the model answers from its own knowledge.
+        V11 keeps the {context_text} placeholder from its source doc; under
+        LLM-direct it simply injects empty (no external KB).
         """
         tmpl = llm._FALLBACK_AUGMENTED_TEMPLATE
-        assert "{context_text}" not in tmpl
+        assert "{context_text}" in tmpl
         assert "{lang_instruction}" in tmpl
         assert "{greeting_rule}" in tmpl
         assert "{query}" in tmpl
@@ -99,8 +100,8 @@ class TestFallbackPromptContent:
         assert "{query}" in tmpl
 
     def test_greeting_template_mode_label(self):
-        """Greeting template has GREETING_ONLY mode label."""
-        assert "GREETING_ONLY" in llm._FALLBACK_GREETING_TEMPLATE
+        """V11 greeting template uses the 'GREETING MODE' label."""
+        assert "GREETING MODE" in llm._FALLBACK_GREETING_TEMPLATE
 
 
 class TestLanguageInstructionDetection:

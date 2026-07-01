@@ -88,8 +88,8 @@ RUNTIME_COLLECTION = "runtime_config"
 ACTIVE_PROFILE_DOC = "active_profile"      # base pointer
 FESTIVAL_PROFILE_DOC = "active_festival"   # festival overlay pointer (optional)
 # Canonical default + fallback everywhere: if the base pointer is unset or
-# dangling, the live base is always v7 (the deity-neutral base).
-DEFAULT_PROFILE_ID = "v7"
+# dangling, the live base is always v11 (the deity-neutral stage-machine base).
+DEFAULT_PROFILE_ID = "v11"
 
 # Short TTL cache (read on every chat turn, changed rarely from Settings/toggle).
 _PROD_CACHE_TTL_SECONDS = 5.0

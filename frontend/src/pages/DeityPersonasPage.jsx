@@ -28,13 +28,13 @@ function capitalize(s) {
   return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 }
 
-const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides"];
+const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples"];
 
 function emptyPersona() {
   return {
     display_name: "", identity: "", personality: "",
     allowed_scriptures: [], forbidden_scriptures: [],
-    format_example: "", behavior_overrides: "",
+    format_example: "", behavior_overrides: "", examples: "",
   };
 }
 
@@ -50,6 +50,7 @@ function clonePersona(p) {
     forbidden_scriptures: [...(p.forbidden_scriptures || [])],
     format_example: p.format_example || "",
     behavior_overrides: p.behavior_overrides || "",
+    examples: p.examples || "",
   };
 }
 
@@ -335,10 +336,17 @@ export default function DeityPersonasPage() {
                 </div>
 
                 {/* Behaviour override */}
-                <div style={{ marginBottom: 24 }}>
+                <div style={{ marginBottom: 18 }}>
                   <label style={labelStyle}>Behaviour override (optional) {overBadge("behavior_overrides")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Appended late (highest priority) to override a base-engine rule for this deity only.</div>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Appended late (highest priority) to override a base-engine rule for this deity only (e.g. Shiva "lead with a puja").</div>
                   <textarea value={draft?.behavior_overrides || ""} onChange={e => patchDraft({ behavior_overrides: e.target.value })} style={{ ...areaStyle, minHeight: 56 }} />
+                </div>
+
+                {/* Worked examples */}
+                <div style={{ marginBottom: 24 }}>
+                  <label style={labelStyle}>Worked examples (optional) {overBadge("examples")}</label>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Few-shot dialogues in this deity's voice, appended after the base engine (where the V11 prompt puts its EXAMPLES). Shapes the flow strongly — keep them faithful to the deity's canon.</div>
+                  <textarea value={draft?.examples || ""} onChange={e => patchDraft({ examples: e.target.value })} style={{ ...areaStyle, minHeight: 140 }} />
                 </div>
 
                 <div style={{ padding: "12px 16px", background: "rgba(100,130,200,0.07)", border: "1px solid rgba(100,130,200,0.15)", borderRadius: 8, fontSize: "0.73rem", color: t.textMuted, lineHeight: 1.6 }}>

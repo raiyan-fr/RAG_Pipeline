@@ -2398,7 +2398,7 @@ def _utcnow_iso() -> str:
 # PUT    /deity-personas/{god}    — save field overrides (merge)
 # DELETE /deity-personas/{god}    — revert to code defaults (clear persona fields)
 
-_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides")
+_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples")
 
 
 class DeityScriptureIn(BaseModel):
@@ -2415,6 +2415,7 @@ class DeityPersonaUpsert(BaseModel):
     forbidden_scriptures: Optional[list[str]] = None
     format_example: Optional[str] = None
     behavior_overrides: Optional[str] = None
+    examples: Optional[str] = None
 
 
 def _effective_persona_entry(code_key: str, record: dict, builtin: bool) -> dict:

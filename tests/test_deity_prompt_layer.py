@@ -59,6 +59,59 @@ def test_v7_derivation_is_close_to_v6_length():
     assert abs(len(pd.V7_SYSTEM_PROMPT) - len(pd.V6_SYSTEM_PROMPT)) < 1500
 
 
+# ── V11 base (stage-machine, deity-neutral) ──────────────────────────────────
+
+@pytest.mark.parametrize("attr", [
+    "V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT",
+    "V11_AUGMENTED_TEMPLATE", "V11_GREETING_TEMPLATE",
+])
+def test_v11_base_is_deity_neutral(attr):
+    text = getattr(pd, attr)
+    for token in ["Krishna", "Arjun", "Bhagavad Gita", "Shiva", "Parvati", "Shiv Puran"]:
+        assert token not in text, f"{attr} leaks deity-specific token {token!r}"
+
+
+@pytest.mark.parametrize("attr", ["V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT", "V11_GREETING_TEMPLATE"])
+def test_v11_defers_to_deity_identity(attr):
+    assert "DEITY IDENTITY" in getattr(pd, attr)
+
+
+def test_v11_is_the_five_stage_machine():
+    sp = pd.V11_SYSTEM_PROMPT
+    for stage in ("UNDERSTAND", "WISDOM", "PRACTICE", "LISTEN", "ANSWER"):
+        assert stage in sp
+    assert "HEART OF IT" in sp          # the 4th understanding check (new in v11)
+
+
+def test_v11_augmented_keeps_context_text_placeholder():
+    # LLM-direct: kept but injects empty (per the source doc's structure)
+    assert "{context_text}" in pd.V11_AUGMENTED_TEMPLATE
+    for ph in ("{lang_instruction}", "{greeting_rule}", "{query}"):
+        assert ph in pd.V11_AUGMENTED_TEMPLATE
+
+
+# ── deity worked-examples layer (appended late, deity-specific) ───────────────
+
+def test_krishna_and_shiva_have_worked_examples():
+    assert "Bhagavad Gita 2.20" in DEITY_PERSONAS["krishna"].examples
+    assert "jalabhishek" in DEITY_PERSONAS["shiva"].examples
+
+
+def test_examples_are_not_in_the_prepended_identity_block():
+    """Examples go LATE (llm.py appends them), NOT in the prepended identity block."""
+    block = render_identity_block(DEITY_PERSONAS["krishna"])
+    assert "Bhagavad Gita 2.20" not in block   # that lives in .examples, appended later
+
+
+def test_shiva_practice_preference_is_puja_first():
+    assert "LEAD WITH A PUJA" in DEITY_PERSONAS["shiva"].behavior_overrides
+
+
+def test_deity_without_examples_is_empty_not_missing():
+    # Deities we haven't authored V11 examples for simply carry an empty string.
+    assert DEITY_PERSONAS["ganesh"].examples == ""
+
+
 # ── Scripture canon: the load-bearing guard in LLM-direct mode ───────────────
 
 NON_KRISHNA = [g for g in DEITY_PERSONAS if g != "krishna"]

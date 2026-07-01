@@ -338,9 +338,9 @@ def _strip_citation_verse_numbers(text: str) -> str:
 # are shared between the seed and this fallback.
 # ─────────────────────────────────────────────────────────────────────────────
 from app.services.prompt_defaults import (  # noqa: E402
-    V7_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
-    V7_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
-    V7_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
+    V11_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
+    V11_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
+    V11_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
 )
 
 
@@ -812,10 +812,16 @@ class LLMService:
 
         # Inject into system_prompt so Gemini's system_instruction enforces it
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
-        # Compose: deity identity (early) + base engine + deity behaviour override
-        # (late/recency, deity-specific) + language override (kept last so the
+        # Compose: deity identity (early) + base engine + deity worked examples
+        # (late — matches where the V11 prompt places its EXAMPLES) + deity
+        # behaviour override (late/recency) + language override (kept last so the
         # language rule always wins).
         system_prompt = deity_block + "\n\n" + system_prompt
+        if persona.examples.strip():
+            system_prompt += (
+                "\n\nWORKED EXAMPLES — copy these patterns, in your own voice:\n"
+                + persona.examples
+            )
         if persona.behavior_overrides:
             system_prompt += (
                 "\n\nDEITY BEHAVIOUR OVERRIDE (applies to this deity only, "

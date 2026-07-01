@@ -96,6 +96,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V7_SYSTEM_PROMPT,
     V7_AUGMENTED_TEMPLATE,
     V7_GREETING_TEMPLATE,
+    V11_SYSTEM_PROMPT,
+    V11_AUGMENTED_TEMPLATE,
+    V11_GREETING_TEMPLATE,
 )
 
 
@@ -186,11 +189,19 @@ PROFILES = {
     ),
     "v7": _profile_record(
         name="V7 (Deity-neutral base v7)", type_="base", users="all",
-        desc="V7 — V6 with all Krishna-specific examples stripped so the base is deity-neutral. Concrete scripture + format example now come from the per-deity identity layer (prompt_deities.py). Active production prompt.",
-        active=True,
+        desc="V7 — V6 with all Krishna-specific examples stripped so the base is deity-neutral (three-turn structure). Superseded by v11 (kept as rollback).",
+        active=False,
         system_prompt=V7_SYSTEM_PROMPT,
         augmented=V7_AUGMENTED_TEMPLATE,
         greeting=V7_GREETING_TEMPLATE,
+    ),
+    "v11": _profile_record(
+        name="V11 (Stage-machine, deity-neutral)", type_="base", users="all",
+        desc="V11 — deity-neutral 5-stage state machine (UNDERSTAND/WISDOM/PRACTICE/LISTEN/ANSWER) genericized from the Krishna V11 / Shiva V2 engine. Identity, canon, verse example, worked examples + practice preference come from the per-deity layer (prompt_deities.py). Active production prompt.",
+        active=True,
+        system_prompt=V11_SYSTEM_PROMPT,
+        augmented=V11_AUGMENTED_TEMPLATE,
+        greeting=V11_GREETING_TEMPLATE,
     ),
 }
 
@@ -219,18 +230,18 @@ async def _run(project: str, database: str, force: bool) -> None:
     ptr = await ptr_ref.get()
     if ptr.exists and not force:
         cur = (ptr.to_dict() or {}).get("profile_id")
-        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v7)")
+        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v11)")
     else:
         await ptr_ref.set({
-            "profile_id": "v7",
+            "profile_id": "v11",
             "updated_at": datetime.now(timezone.utc),
             "updated_by": "seed_script",
         })
-        print("   set    active_profile pointer → v7")
+        print("   set    active_profile pointer → v11")
 
     print("\n✅ Seed complete.")
-    print("   V7 (Deity-neutral base v7) is ACTIVE — LLM will use it on the next user query.")
-    print("   V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
+    print("   V11 (Stage-machine, deity-neutral) is ACTIVE — LLM will use it on the next user query.")
+    print("   V7/V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
 
 
 def main() -> None:
