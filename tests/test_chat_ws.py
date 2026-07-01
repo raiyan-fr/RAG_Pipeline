@@ -73,12 +73,14 @@ def _build_rag_app(
     app = FastAPI()
     app.include_router(router)
 
-    _retrieval = retrieval_svc or FakeRetrievalService()
+    # LLM-DIRECT MODE: retrieval is disabled in the chat path, so the router no
+    # longer imports or calls get_retrieval_service. The retrieval_svc arg is
+    # accepted for backward compatibility with existing callers but ignored.
+    _ = retrieval_svc
     _llm = llm_svc or FakeLLMService()
     _history = history_svc or FakeChatHistoryService()
 
-    with patch("app.routers.chat.get_retrieval_service", return_value=_retrieval), \
-         patch("app.routers.chat.get_llm_service", return_value=_llm), \
+    with patch("app.routers.chat.get_llm_service", return_value=_llm), \
          patch("app.routers.chat.get_chat_history_service", return_value=_history), \
          patch("app.routers.chat.validate_ws_api_key", new_callable=AsyncMock, return_value=auth_valid):
         yield app, _history
@@ -231,13 +233,10 @@ class TestWSHistoryPersistence:
 
 class TestWSSources:
 
-    def test_sources_returned_from_chunks(self):
-        chunks = [
-            FakeChunk("c1", "Text about dharma", "en", {"title": "Gita"}),
-            FakeChunk("c2", "Text about karma", "sa", {"title": "Upanishad"}),
-        ]
-
-        with _build_rag_app(retrieval_svc=FakeRetrievalService(chunks)) as (app, _):
+    def test_sources_frame_is_empty_in_llm_direct_mode(self):
+        """LLM-DIRECT MODE: retrieval is disabled, so the sources frame is still
+        emitted (protocol unchanged) but always carries an empty list."""
+        with _build_rag_app() as (app, _):
             client = TestClient(app)
             with client.websocket_connect("/ws/chat") as ws:
                 ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
@@ -256,10 +255,7 @@ class TestWSSources:
                         break
 
                 assert sources_msg is not None
-                assert len(sources_msg["sources"]) == 2
-                titles = {s["title"] for s in sources_msg["sources"]}
-                assert "Gita" in titles
-                assert "Upanishad" in titles
+                assert sources_msg["sources"] == []
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Puja intent detection and retrieval

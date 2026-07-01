@@ -459,10 +459,67 @@ async def list_profiles() -> dict[str, Any]:
 
 @router.get("/profiles/active")
 async def get_active_profile() -> dict[str, Any]:
-    """Used by frontend Analytics page header; also callable by llm.py."""
+    """The editor's working selection for admin-panel testing (single-select).
+    NOT what users get: the live user prompt is the two Settings pointers — see
+    GET /profiles/production (base) and GET /profiles/festival (overlay)."""
     db = get_firestore_client()
     prof = await config_profile_service.resolve_active_profile(db)
     return prof or {}
+
+
+@router.get("/profiles/production")
+async def get_production_selection() -> dict[str, Any]:
+    """The raw production pointer ({profile_id, updated_at, updated_by}) for the
+    Settings UI — which profile is currently live for users."""
+    db = get_firestore_client()
+    return await config_profile_service.get_production_selection(db)
+
+
+class ProductionProfileRequest(BaseModel):
+    profile_id: str
+
+
+@router.post("/profiles/production")
+async def set_production_selection(req: ProductionProfileRequest, request: Request) -> dict[str, Any]:
+    """Set THE live BASE prompt users get (the Settings control). Independent of
+    the editor's per-profile active toggle."""
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await config_profile_service.set_production_profile(
+            db, req.profile_id, by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/profiles/festival")
+async def get_festival_selection() -> dict[str, Any]:
+    """The raw festival overlay pointer ({profile_id|None, updated_at, updated_by})
+    for the Settings UI — which festival, if any, is layered on top of the live
+    base for users."""
+    db = get_firestore_client()
+    return await config_profile_service.get_festival_selection(db)
+
+
+class FestivalProfileRequest(BaseModel):
+    # None / "" clears the overlay (no festival).
+    profile_id: Optional[str] = None
+
+
+@router.post("/profiles/festival")
+async def set_festival_selection(req: FestivalProfileRequest, request: Request) -> dict[str, Any]:
+    """Set or clear the live FESTIVAL overlay users get (the second Settings
+    control). Pass an empty/null profile_id to clear it. Independent of the
+    editor's per-profile active toggle."""
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await config_profile_service.set_festival_profile(
+            db, req.profile_id, by=_actor_label(identity),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/profiles/{profile_id}")
@@ -1230,7 +1287,6 @@ async def text_to_speech(req: TTSRequest) -> Response:
     Gemini is still generating — dramatically cuts perceived latency.
     Returns a streaming WAV response (24 kHz 16-bit mono).
     """
-    import re  # noqa: PLC0415
     import struct  # noqa: PLC0415
 
     # ── 1. Clean text ──────────────────────────────────────────────────────
@@ -1446,6 +1502,10 @@ class ProfileTestRequest(BaseModel):
     show_verse_numbers: bool = False   # TEST-ONLY: keep chapter.verse numbers on citations in
                                        # the preview (production always strips them — they are
                                        # unreliable until the verse-index rebuild, issue #14).
+    verse_from_knowledge: bool = False # TEST-ONLY: ask the model to supply the canonical verse
+                                       # number from its own training instead of the chunk's.
+    web_search: bool = False           # TEST-ONLY: enable OpenRouter web search (":online") so the
+                                       # model can verify the verse number; needs an OpenRouter model.
 
 
 @router.post("/profiles/test")
@@ -1463,9 +1523,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
       data: {"type": "done"}                          (once)
       data: {"type": "error",   "message": "..."}    (on failure)
     """
-    from app.dependencies import get_chat_history_service, get_llm_service, get_retrieval_service  # noqa: PLC0415
+    from app.dependencies import get_chat_history_service, get_llm_service  # noqa: PLC0415
 
-    retrieval_svc = get_retrieval_service()
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
 
@@ -1487,6 +1546,27 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             if req.system_prompt_override
             else _VOICE_PREFIX
         )
+
+    # TEST-ONLY verse-identification modes (issue #14). The chunk's own verse
+    # number is unreliable, so let the model supply the canonical chapter.verse
+    # instead — from its own training and/or by web search. Appended to the edited
+    # system prompt (the preview always sends one); production never sees this.
+    _verse_instr = ""
+    if req.verse_from_knowledge:
+        _verse_instr += (
+            "\n\nVERSE IDENTIFICATION (TEST MODE): For any scripture verse you quote, identify its "
+            "correct canonical chapter and verse number from your OWN knowledge of the scripture "
+            "(e.g. 'Bhagavad Gita 2.47'), even if the provided context omits the number or gives a "
+            "wrong one. If you are not confident of the exact number, say so rather than inventing one.\n"
+        )
+    if req.web_search:
+        _verse_instr += (
+            "\n\nWEB VERSE LOOKUP (TEST MODE): You have web search available. Use it to verify the correct "
+            "canonical chapter and verse number for any scripture you quote, then state that number. "
+            "Prefer authoritative sources.\n"
+        )
+    if _verse_instr and effective_system_override:
+        effective_system_override = effective_system_override + _verse_instr
 
     async def _stream() -> AsyncGenerator[str, None]:
         # Load history for multi-turn context
@@ -1543,68 +1623,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
         god = (req.god or "").strip().lower() or None
 
-        try:
-            chunks = await retrieval_svc.retrieve(req.query, god=god)
-        except Exception as exc:
-            logger.warning("prompt_test_retrieval_failed", error=str(exc), god=god)
-            chunks = []
-
-        # Keep admin Live Preview behaviour aligned with production chat:
-        # if the query is puja-related, run a secondary puja-focused retrieval
-        # pass and merge those chunks into the prompt context.
-        is_direct_pooja = bool(re.search(
-            r"pooja|puja|vidhi|vrat|upay|anushthan|mantra|jaap"
-            r"|\u0905\u0928\u0941\u0937\u094d\u0920\u093e\u0928|\u092a\u0942\u091c\u093e|\u0935\u093f\u0927\u093f|\u0935\u094d\u0930\u0924|\u0909\u092a\u093e\u092f",
-            req.query, re.IGNORECASE,
-        ))
-        has_puja_context = bool(re.search(
-            r"naukri|job|vyapar|business|shaadi|vivah|marriage|bimari|illness"
-            r"|health|pregnant|bachcha|child|pariksha|exam|kya\s+kar[au]n?",
-            req.query, re.IGNORECASE,
-        ))
-        if is_direct_pooja or has_puja_context:
-            try:
-                pooja_guide_book: str | None = None
-                if god:
-                    try:
-                        dm_doc = await retrieval_svc._db.collection("deity_mappings").document(god).get()
-                        if dm_doc.exists:
-                            pooja_guide_book = (dm_doc.to_dict() or {}).get("pooja_guide_book")
-                    except Exception:
-                        pass
-
-                has_pooja_terms = bool(re.search(
-                    r"pooja|puja|vidhi|vrat|upay|anushthan|अनुष्ठान|पूजा|विधि|व्रत|उपाय",
-                    req.query,
-                    re.IGNORECASE,
-                ))
-                pooja_query = req.query if (is_direct_pooja and has_pooja_terms) else f"pooja vidhi upay {req.query}"
-                pooja_top_k = 4 if is_direct_pooja else 2
-                pooja_chunks = await retrieval_svc.retrieve(
-                    pooja_query,
-                    god=god,
-                    top_k=pooja_top_k,
-                    book=pooja_guide_book or None,
-                )
-                existing_ids = {c.chunk_id for c in chunks}
-                added = 0
-                for pc in pooja_chunks:
-                    if pc.chunk_id not in existing_ids:
-                        if is_direct_pooja:
-                            chunks.insert(0, pc)
-                        else:
-                            chunks.append(pc)
-                        existing_ids.add(pc.chunk_id)
-                        added += 1
-                logger.info(
-                    "prompt_test_pooja_chunks_supplemented",
-                    direct=is_direct_pooja,
-                    book=pooja_guide_book,
-                    added=added,
-                    deity=god,
-                )
-            except Exception as exc:
-                logger.warning("prompt_test_pooja_retrieval_failed", error=str(exc), god=god)
+        # LLM-DIRECT MODE: retrieval (RAG) is disabled. Admin Live Preview now
+        # answers from the model's own knowledge, mirroring production. No chunks
+        # are fetched, so the sources frame reports 0 and the sanitizer is a no-op.
+        chunks: list = []
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
@@ -1624,6 +1646,12 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             else:
                 # Not in the registry — treat the value as a raw OpenRouter slug.
                 test_model_override = {"id": mid, "slug": mid, "supports_cache": False, "reasoning": "low"}
+
+        # Web verse lookup: OpenRouter does web search via the ":online" slug suffix.
+        # Only applies when an OpenRouter test model is selected (not Vertex "auto").
+        if req.web_search and test_model_override and not test_model_override["slug"].endswith(":online"):
+            test_model_override["slug"] += ":online"
+            logger.info("prompt_test_web_search_enabled", slug=test_model_override["slug"])
 
         full_response: list[str] = []
         detected_lang: str = effective_language  # updated below after response
@@ -1660,10 +1688,11 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
             # Drop unreliable verse numbers (our translation is misaligned to the
             # Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
-            # TEST-ONLY ESCAPE HATCH: when the admin enables "Show verse #" in the
-            # preview, keep the numbers so different models can be compared on how
-            # well they pin a verse (see docs/issues/14). Production always strips.
-            if chunks and not req.show_verse_numbers:
+            # TEST-ONLY ESCAPE HATCH: keep verse numbers when any verse-test mode is
+            # on (show #, LLM-from-knowledge, or web lookup) so different models can be
+            # compared on how well they pin a verse (issue #14). Production always strips.
+            _keep_numbers = req.show_verse_numbers or req.verse_from_knowledge or req.web_search
+            if chunks and not _keep_numbers:
                 _sanitized = _strip_citation_verse_numbers(_sanitized)
             if _sanitized != answer:
                 logger.warning(
@@ -2353,6 +2382,143 @@ async def delete_deity_mapping(deity: str) -> dict[str, Any]:
 def _utcnow_iso() -> str:
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat()
+
+
+# ── Deity Personas (chat identity layer) ─────────────────────────────────────
+#
+# Admin editing of the per-deity CHAT persona (identity + voice + scripture
+# canon), Phase B of the per-deity prompt layer. Code defaults live in
+# app/services/prompt_deities.py; overrides are stored PER-FIELD on the same
+# deity_mappings/{canonical_god} record and overlaid at chat time by
+# deity_profile_service. See DEITY_PROMPT_LAYER.md.
+#
+# GET    /deity-personas          — all deities: effective persona + overrides
+# GET    /deity-personas/{god}    — one deity: effective persona + overrides
+# PUT    /deity-personas/{god}    — save field overrides (merge)
+# DELETE /deity-personas/{god}    — revert to code defaults (clear persona fields)
+
+_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples")
+
+
+class DeityScriptureIn(BaseModel):
+    name: str
+    addressed_to: str = ""
+    about_deity: bool = False
+
+
+class DeityPersonaUpsert(BaseModel):
+    display_name: Optional[str] = None
+    identity: Optional[str] = None
+    personality: Optional[str] = None
+    allowed_scriptures: Optional[list[DeityScriptureIn]] = None
+    forbidden_scriptures: Optional[list[str]] = None
+    format_example: Optional[str] = None
+    behavior_overrides: Optional[str] = None
+    examples: Optional[str] = None
+
+
+def _effective_persona_entry(code_key: str, record: dict, builtin: bool) -> dict:
+    from app.services import deity_profile_service          # noqa: PLC0415
+    from app.services.prompt_deities import persona_to_dict, resolve_persona  # noqa: PLC0415
+    code_persona, _ = resolve_persona(code_key)
+    effective, _ = deity_profile_service.overlay_from_record(code_persona, record)
+    return {
+        "effective": persona_to_dict(effective),
+        "overrides": deity_profile_service.extract_overrides(record),
+        "builtin": builtin,
+    }
+
+
+@router.get("/deity-personas")
+async def list_deity_personas() -> dict[str, Any]:
+    """All deity chat personas: code defaults overlaid with Firestore edits, plus
+    which fields are currently overridden. Includes Firestore-only deities (a
+    persona defined purely in the admin panel without a code entry)."""
+    from app.services.prompt_deities import DEITY_PERSONAS   # noqa: PLC0415
+    from app.services import deity_profile_service           # noqa: PLC0415
+
+    db = get_firestore_client()
+    docs = await db.collection(_DEITY_MAPPINGS_COLLECTION).get()
+    records = {d.id: (d.to_dict() or {}) for d in docs}
+
+    personas: dict[str, Any] = {}
+    for key in DEITY_PERSONAS:
+        personas[key] = _effective_persona_entry(key, records.get(key, {}), builtin=True)
+    # Firestore-only deities: a record with persona overrides but no code persona.
+    for key, rec in records.items():
+        if key in personas:
+            continue
+        if deity_profile_service.extract_overrides(rec):
+            personas[key] = _effective_persona_entry(key, rec, builtin=False)
+
+    return {"personas": personas}
+
+
+@router.get("/deity-personas/{god}")
+async def get_deity_persona(god: str) -> dict[str, Any]:
+    """One deity's effective chat persona + its Firestore overrides."""
+    from app.services.prompt_deities import normalize_god_key  # noqa: PLC0415
+    from app.services.prompt_deities import DEITY_PERSONAS      # noqa: PLC0415
+
+    db = get_firestore_client()
+    key = normalize_god_key(god)
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
+    record = (doc.to_dict() or {}) if doc.exists else {}
+    return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
+
+
+@router.put("/deity-personas/{god}")
+async def upsert_deity_persona(god: str, req: DeityPersonaUpsert) -> dict[str, Any]:
+    """Save persona field overrides for a deity (merge). Only provided fields are
+    written; omitted fields keep inheriting the code default. Retrieval mapping
+    fields on the same record are untouched."""
+    from app.services.prompt_deities import normalize_god_key, DEITY_PERSONAS  # noqa: PLC0415
+    from app.services import deity_profile_service                            # noqa: PLC0415
+
+    db = get_firestore_client()
+    key = normalize_god_key(god)
+
+    patch: dict[str, Any] = {"updated_at": _utcnow_iso()}
+    for f in _PERSONA_STR_FIELDS:
+        v = getattr(req, f)
+        if v is not None:
+            patch[f] = v
+    if req.allowed_scriptures is not None:
+        patch["allowed_scriptures"] = [
+            {"name": s.name.strip(), "addressed_to": (s.addressed_to or "").strip(), "about_deity": bool(s.about_deity)}
+            for s in req.allowed_scriptures if s.name.strip()
+        ]
+    if req.forbidden_scriptures is not None:
+        patch["forbidden_scriptures"] = [x.strip() for x in req.forbidden_scriptures if x.strip()]
+
+    await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(patch, merge=True)
+    deity_profile_service.invalidate_cache(key)
+
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
+    record = doc.to_dict() or {}
+    return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
+
+
+@router.delete("/deity-personas/{god}")
+async def revert_deity_persona(god: str) -> dict[str, Any]:
+    """Clear ALL persona overrides for a deity (revert to code defaults) without
+    touching the retrieval mapping fields on the same record."""
+    from google.cloud.firestore_v1 import DELETE_FIELD       # noqa: PLC0415
+    from app.services.prompt_deities import normalize_god_key, DEITY_PERSONAS  # noqa: PLC0415
+    from app.services import deity_profile_service                            # noqa: PLC0415
+
+    db = get_firestore_client()
+    key = normalize_god_key(god)
+    clear = {f: DELETE_FIELD for f in _PERSONA_STR_FIELDS}
+    clear["allowed_scriptures"] = DELETE_FIELD
+    clear["forbidden_scriptures"] = DELETE_FIELD
+    clear["updated_at"] = _utcnow_iso()
+    await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(clear, merge=True)
+    deity_profile_service.invalidate_cache(key)
+
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
+    record = (doc.to_dict() or {}) if doc.exists else {}
+    return {"deity": key, "reverted": True, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
 
 
 # ── Clients ───────────────────────────────────────────────────────────────────

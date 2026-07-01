@@ -94,7 +94,7 @@ def get_llm_service() -> LLMService:
     # present, so until the key lands routing stays on Gemini even if a language
     # is configured for "glm" or a model override is selected in the panel.
     providers: dict[str, ChatProvider] = {
-        "gemini": GeminiProvider(settings.vertex_llm_model),
+        "gemini": GeminiProvider(settings.vertex_chat_model),
     }
     if settings.openrouter_api_key:
         # One OpenRouter client serves any model. Registered twice:
