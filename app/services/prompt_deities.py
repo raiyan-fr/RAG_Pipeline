@@ -383,6 +383,25 @@ def normalize_god_key(god: str | None) -> str:
     return GOD_ALIASES.get(key, key)
 
 
+def scripture_to_dict(s: Scripture) -> dict:
+    """JSON-able form of a Scripture (for the admin API / Firestore overlay)."""
+    return {"name": s.name, "addressed_to": s.addressed_to, "about_deity": s.about_deity}
+
+
+def persona_to_dict(p: DeityPersona) -> dict:
+    """JSON-able form of a DeityPersona — the shape the admin editor reads/writes."""
+    return {
+        "id": p.id,
+        "display_name": p.display_name,
+        "identity": p.identity,
+        "personality": p.personality,
+        "allowed_scriptures": [scripture_to_dict(s) for s in p.allowed_scriptures],
+        "forbidden_scriptures": list(p.forbidden_scriptures),
+        "format_example": p.format_example,
+        "behavior_overrides": p.behavior_overrides,
+    }
+
+
 def resolve_persona(god: str | None) -> tuple[DeityPersona, bool]:
     """Resolve a god id (with aliasing) to its persona.
 

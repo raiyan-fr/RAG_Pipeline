@@ -184,6 +184,14 @@ export const api = {
   }),
   deleteDeityMapping: (deity) => request(`/admin/api/deity-mappings/${deity}`, { method: "DELETE" }),
 
+  // Deity Personas (chat identity layer — code defaults + per-field Firestore overrides)
+  listDeityPersonas: () => request("/admin/api/deity-personas"),
+  getDeityPersona: (god) => request(`/admin/api/deity-personas/${god}`),
+  upsertDeityPersona: (god, data) => request(`/admin/api/deity-personas/${god}`, {
+    method: "PUT", body: JSON.stringify(data),
+  }),
+  revertDeityPersona: (god) => request(`/admin/api/deity-personas/${god}`, { method: "DELETE" }),
+
   // Chat model — OpenRouter model registry + the live switch used to A/B test
   // which LLM generates replies. Selection "auto" restores per-language routing.
   listChatModels: () => request("/admin/api/chat-models"),

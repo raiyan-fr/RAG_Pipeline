@@ -1,0 +1,357 @@
+// src/pages/DeityPersonasPage.jsx
+//
+// Deity Persona editor — the CHAT identity layer (Phase B of the per-deity
+// prompt layer). Lets admins override any persona field per deity: identity,
+// personality/voice, scripture canon (allowed + forbidden), per-scripture
+// speaker/listener + "spoke vs about-me" mode, format example, and a behaviour
+// override.
+//
+// Per-field inheritance: the code personas (prompt_deities.py) are the DEFAULTS.
+// Only fields the admin actually changes are written to Firestore; untouched
+// fields keep inheriting the code default (so code improvements still flow
+// through). Clearing a text field reverts it to the code default; "Revert all"
+// drops every override.
+//
+// Data:
+//   GET    /admin/api/deity-personas          → { personas: { god: {effective, overrides, builtin} } }
+//   PUT    /admin/api/deity-personas/{god}    (only changed fields)
+//   DELETE /admin/api/deity-personas/{god}    (revert all to code defaults)
+
+import { useState, useEffect } from "react";
+import { useTheme } from "../lib/theme.js";
+import { I } from "../lib/icons.jsx";
+import { Toast } from "../components/primitives.jsx";
+import { api } from "../lib/api.js";
+
+function capitalize(s) {
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
+}
+
+const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides"];
+
+function emptyPersona() {
+  return {
+    display_name: "", identity: "", personality: "",
+    allowed_scriptures: [], forbidden_scriptures: [],
+    format_example: "", behavior_overrides: "",
+  };
+}
+
+// Deep-ish clone of the editable persona shape.
+function clonePersona(p) {
+  return {
+    display_name: p.display_name || "",
+    identity: p.identity || "",
+    personality: p.personality || "",
+    allowed_scriptures: (p.allowed_scriptures || []).map(s => ({
+      name: s.name || "", addressed_to: s.addressed_to || "", about_deity: !!s.about_deity,
+    })),
+    forbidden_scriptures: [...(p.forbidden_scriptures || [])],
+    format_example: p.format_example || "",
+    behavior_overrides: p.behavior_overrides || "",
+  };
+}
+
+export default function DeityPersonasPage() {
+  const t = useTheme();
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const [personas, setPersonas] = useState({});   // { god: {effective, overrides, builtin} }
+  const [selected, setSelected] = useState(null);
+  const [draft, setDraft] = useState(null);        // editable copy of effective
+  const [baseline, setBaseline] = useState(null);  // effective at load (for diff)
+  const [isDirty, setIsDirty] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const resp = await api.listDeityPersonas();
+      setPersonas(resp.personas || {});
+    } catch (err) {
+      setToast({ message: `Load failed: ${err.message}`, type: "error" });
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  function selectDeity(key) {
+    if (isDirty && !confirm("You have unsaved changes. Discard?")) return;
+    setSelected(key);
+    const eff = personas[key]?.effective || emptyPersona();
+    setDraft(clonePersona(eff));
+    setBaseline(clonePersona(eff));
+    setIsDirty(false);
+  }
+
+  function patchDraft(patch) {
+    setDraft(d => ({ ...d, ...patch }));
+    setIsDirty(true);
+  }
+
+  const overrides = (selected && personas[selected]?.overrides) || {};
+  const isOverridden = (f) => Object.prototype.hasOwnProperty.call(overrides, f);
+
+  // ── scripture list editing ────────────────────────────────────────────────
+  function updateScripture(i, patch) {
+    const next = draft.allowed_scriptures.map((s, idx) => idx === i ? { ...s, ...patch } : s);
+    patchDraft({ allowed_scriptures: next });
+  }
+  function addScripture() {
+    patchDraft({ allowed_scriptures: [...draft.allowed_scriptures, { name: "", addressed_to: "", about_deity: false }] });
+  }
+  function removeScripture(i) {
+    patchDraft({ allowed_scriptures: draft.allowed_scriptures.filter((_, idx) => idx !== i) });
+  }
+  function updateForbidden(i, val) {
+    patchDraft({ forbidden_scriptures: draft.forbidden_scriptures.map((x, idx) => idx === i ? val : x) });
+  }
+  function addForbidden() { patchDraft({ forbidden_scriptures: [...draft.forbidden_scriptures, ""] }); }
+  function removeForbidden(i) { patchDraft({ forbidden_scriptures: draft.forbidden_scriptures.filter((_, idx) => idx !== i) }); }
+
+  // ── save (only changed fields) ────────────────────────────────────────────
+  async function save() {
+    if (!selected || !draft) return;
+    const patch = {};
+    for (const f of STR_FIELDS) {
+      if ((draft[f] || "") !== (baseline[f] || "")) patch[f] = draft[f] || "";
+    }
+    if (JSON.stringify(draft.allowed_scriptures) !== JSON.stringify(baseline.allowed_scriptures)) {
+      patch.allowed_scriptures = draft.allowed_scriptures
+        .filter(s => s.name.trim())
+        .map(s => ({ name: s.name.trim(), addressed_to: s.about_deity ? "" : s.addressed_to.trim(), about_deity: !!s.about_deity }));
+    }
+    if (JSON.stringify(draft.forbidden_scriptures) !== JSON.stringify(baseline.forbidden_scriptures)) {
+      patch.forbidden_scriptures = draft.forbidden_scriptures.filter(x => x.trim());
+    }
+    if (Object.keys(patch).length === 0) {
+      setToast({ message: "No changes to save.", type: "info" });
+      setIsDirty(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      const resp = await api.upsertDeityPersona(selected, patch);
+      setPersonas(p => ({ ...p, [selected]: { effective: resp.effective, overrides: resp.overrides, builtin: resp.builtin } }));
+      setDraft(clonePersona(resp.effective));
+      setBaseline(clonePersona(resp.effective));
+      setIsDirty(false);
+      setToast({ message: `Persona saved for ${capitalize(selected)}`, type: "success" });
+    } catch (err) {
+      setToast({ message: `Save failed: ${err.message}`, type: "error" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function revertAll() {
+    if (!selected) return;
+    if (!confirm(`Revert ${capitalize(selected)} to code defaults? All admin overrides for this deity will be cleared.`)) return;
+    setSaving(true);
+    try {
+      const resp = await api.revertDeityPersona(selected);
+      setPersonas(p => ({ ...p, [selected]: { effective: resp.effective, overrides: resp.overrides, builtin: resp.builtin } }));
+      setDraft(clonePersona(resp.effective));
+      setBaseline(clonePersona(resp.effective));
+      setIsDirty(false);
+      setToast({ message: `Reverted ${capitalize(selected)} to code defaults`, type: "info" });
+    } catch (err) {
+      setToast({ message: `Revert failed: ${err.message}`, type: "error" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // ── styles ────────────────────────────────────────────────────────────────
+  const labelStyle = { display: "flex", alignItems: "center", gap: 8, fontSize: "0.78rem", color: t.textMuted, marginBottom: 5, fontWeight: 600 };
+  const inputStyle = {
+    width: "100%", boxSizing: "border-box", background: t.surface2,
+    border: `1px solid ${t.border}`, borderRadius: 7, padding: "8px 12px",
+    color: t.text, fontSize: "0.83rem", fontFamily: "inherit", outline: "none",
+  };
+  const areaStyle = { ...inputStyle, minHeight: 70, resize: "vertical", lineHeight: 1.5, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.78rem" };
+
+  const overBadge = (f) => isOverridden(f) ? (
+    <span style={{ background: t.accentMuted, color: t.accent, borderRadius: 4, padding: "1px 6px", fontSize: "0.6rem", fontWeight: 600 }}>
+      overridden
+    </span>
+  ) : null;
+
+  const deityKeys = Object.keys(personas).sort((a, b) =>
+    (personas[b].builtin - personas[a].builtin) || a.localeCompare(b));
+  const hasOverrides = selected && Object.keys(overrides).length > 0;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+      <div style={{
+        padding: "16px 24px", borderBottom: `1px solid ${t.border}`,
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+        background: t.bgAlt, flexShrink: 0,
+      }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: t.text }}>Deity Personas</h2>
+          <p style={{ margin: "4px 0 0", fontSize: "0.75rem", color: t.textMuted }}>
+            Each deity's chat identity + scripture canon. Code defaults are inherited; only fields you edit are overridden.
+          </p>
+        </div>
+        <button onClick={load} style={{
+          background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6,
+          padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.74rem",
+          fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5,
+        }}>
+          <I.Reset size={13} /> Refresh
+        </button>
+      </div>
+
+      {loading ? (
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: t.textFaint }}>Loading…</div>
+      ) : (
+        <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+          {/* Left: deity list */}
+          <div style={{ width: 210, minWidth: 210, borderRight: `1px solid ${t.border}`, overflowY: "auto", padding: "8px 6px", background: t.bgAlt }}>
+            <div style={{ fontSize: "0.65rem", color: t.textFaint, textTransform: "uppercase", letterSpacing: "0.08em", padding: "4px 8px 8px" }}>Deities</div>
+            {deityKeys.map(key => {
+              const active = selected === key;
+              const edited = Object.keys(personas[key]?.overrides || {}).length > 0;
+              return (
+                <button key={key} onClick={() => selectDeity(key)} style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%",
+                  padding: "8px 10px", background: active ? t.accentMuted : "transparent",
+                  border: `1px solid ${active ? "rgba(212,168,67,0.15)" : "transparent"}`, borderRadius: 6,
+                  cursor: "pointer", color: active ? t.accent : t.text, fontSize: "0.82rem",
+                  fontWeight: active ? 600 : 400, fontFamily: "inherit", textAlign: "left", gap: 6,
+                }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {personas[key]?.effective?.display_name || capitalize(key)}
+                  </span>
+                  {edited && <span style={{ background: t.accentMuted, color: t.accent, borderRadius: 4, padding: "1px 5px", fontSize: "0.6rem", flexShrink: 0 }}>edited</span>}
+                  {personas[key] && !personas[key].builtin && <span style={{ color: t.textFaint, fontSize: "0.6rem", flexShrink: 0 }}>FS</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right: editor */}
+          <div style={{ flex: 1, overflowY: "auto", padding: "20px 28px" }}>
+            {!selected ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", color: t.textFaint, gap: 8 }}>
+                <I.Prompt size={36} style={{ opacity: 0.3 }} />
+                <div style={{ fontSize: "0.85rem" }}>Select a deity to edit its chat persona.</div>
+              </div>
+            ) : (
+              <div style={{ maxWidth: 680 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+                  <h3 style={{ margin: 0, fontSize: "1rem", color: t.text, fontWeight: 700 }}>
+                    {draft?.display_name || capitalize(selected)}
+                  </h3>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {hasOverrides && (
+                      <button onClick={revertAll} disabled={saving} style={{
+                        background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6,
+                        padding: "5px 10px", cursor: "pointer", color: "#e57373", fontSize: "0.74rem",
+                        fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4,
+                      }}>
+                        <I.Reset size={12} /> Revert all
+                      </button>
+                    )}
+                    <button onClick={save} disabled={saving || !isDirty} style={{
+                      background: isDirty ? t.accent : t.surface2,
+                      border: `1px solid ${isDirty ? t.accent : t.border}`, borderRadius: 6,
+                      padding: "5px 14px", cursor: isDirty ? "pointer" : "default",
+                      color: isDirty ? "#000" : t.textFaint, fontSize: "0.74rem", fontFamily: "inherit",
+                      fontWeight: 600, display: "flex", alignItems: "center", gap: 4,
+                    }}>
+                      <I.Save size={13} /> {saving ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Display name */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Display name {overBadge("display_name")}</label>
+                  <input value={draft?.display_name || ""} onChange={e => patchDraft({ display_name: e.target.value })} placeholder={capitalize(selected)} style={inputStyle} />
+                </div>
+
+                {/* Identity */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Identity — "You are X…" {overBadge("identity")}</label>
+                  <textarea value={draft?.identity || ""} onChange={e => patchDraft({ identity: e.target.value })} style={{ ...areaStyle, minHeight: 56 }} />
+                </div>
+
+                {/* Personality */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Personality / voice {overBadge("personality")}</label>
+                  <textarea value={draft?.personality || ""} onChange={e => patchDraft({ personality: e.target.value })} style={{ ...areaStyle, minHeight: 120 }} />
+                </div>
+
+                {/* Allowed scriptures */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Scripture canon (allowed) {overBadge("allowed_scriptures")}</label>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 8 }}>
+                    Set a listener for texts the deity <em>spoke</em> ("I said to Arjun"); tick "about me" for hymns/epics <em>about</em> the deity ("mere baare mein"). Listener and "about me" are mutually exclusive.
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {(draft?.allowed_scriptures || []).map((s, i) => (
+                      <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 8, padding: "6px 8px" }}>
+                        <input value={s.name} onChange={e => updateScripture(i, { name: e.target.value })} placeholder="Scripture name" style={{ ...inputStyle, flex: 2, padding: "5px 8px" }} />
+                        <input value={s.addressed_to} disabled={s.about_deity} onChange={e => updateScripture(i, { addressed_to: e.target.value })} placeholder="spoke to…" style={{ ...inputStyle, flex: 1, padding: "5px 8px", opacity: s.about_deity ? 0.4 : 1 }} />
+                        <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "0.7rem", color: t.textMuted, whiteSpace: "nowrap", cursor: "pointer" }}>
+                          <input type="checkbox" checked={s.about_deity} onChange={e => updateScripture(i, { about_deity: e.target.checked, addressed_to: e.target.checked ? "" : s.addressed_to })} style={{ accentColor: t.accent }} />
+                          about me
+                        </label>
+                        <button onClick={() => removeScripture(i)} style={{ background: "transparent", border: "none", color: "#e57373", cursor: "pointer", padding: 2 }}><I.Trash size={13} /></button>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={addScripture} style={{ marginTop: 6, background: "transparent", border: `1px dashed ${t.border}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit" }}>+ Add scripture</button>
+                </div>
+
+                {/* Forbidden scriptures */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Forbidden scriptures {overBadge("forbidden_scriptures")}</label>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 8 }}>
+                    Texts this deity must NEVER cite (other deities' scriptures). With retrieval off, this is the main guard against cross-deity leakage.
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {(draft?.forbidden_scriptures || []).map((x, i) => (
+                      <div key={i} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input value={x} onChange={e => updateForbidden(i, e.target.value)} placeholder="Scripture name" style={{ ...inputStyle, padding: "5px 8px" }} />
+                        <button onClick={() => removeForbidden(i)} style={{ background: "transparent", border: "none", color: "#e57373", cursor: "pointer", padding: 2 }}><I.Trash size={13} /></button>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={addForbidden} style={{ marginTop: 6, background: "transparent", border: `1px dashed ${t.border}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit" }}>+ Add forbidden scripture</button>
+                </div>
+
+                {/* Format example */}
+                <div style={{ marginBottom: 18 }}>
+                  <label style={labelStyle}>Format example (optional) {overBadge("format_example")}</label>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>An authentic blockquote example in this deity's canon. Leave empty to use the base's schematic form — never invent a verse.</div>
+                  <textarea value={draft?.format_example || ""} onChange={e => patchDraft({ format_example: e.target.value })} style={{ ...areaStyle, minHeight: 80 }} />
+                </div>
+
+                {/* Behaviour override */}
+                <div style={{ marginBottom: 24 }}>
+                  <label style={labelStyle}>Behaviour override (optional) {overBadge("behavior_overrides")}</label>
+                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Appended late (highest priority) to override a base-engine rule for this deity only.</div>
+                  <textarea value={draft?.behavior_overrides || ""} onChange={e => patchDraft({ behavior_overrides: e.target.value })} style={{ ...areaStyle, minHeight: 56 }} />
+                </div>
+
+                <div style={{ padding: "12px 16px", background: "rgba(100,130,200,0.07)", border: "1px solid rgba(100,130,200,0.15)", borderRadius: 8, fontSize: "0.73rem", color: t.textMuted, lineHeight: 1.6 }}>
+                  <strong style={{ color: t.text }}>Per-field inheritance</strong><br />
+                  Untouched fields keep inheriting the code default (so code improvements still reach production). Clearing a text field reverts just that field; <em>Revert all</em> drops every override for this deity.
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+    </div>
+  );
+}

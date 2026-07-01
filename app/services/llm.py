@@ -375,6 +375,24 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
         }
 
 
+async def _load_deity_persona(god: str | None):
+    """Resolve the deity layer: the prompt_deities code persona overlaid with any
+    admin persona edits stored in Firestore (deity_profile_service). Returns
+    (persona, effective_known). Silent fallback to the pure code persona if
+    Firestore is unreachable — the code layer is always a safe default."""
+    persona, code_known = _resolve_persona(god)
+    try:
+        from app.dependencies import get_firestore_client  # noqa: PLC0415
+        from app.services import deity_profile_service       # noqa: PLC0415
+
+        db = get_firestore_client()
+        persona, overridden = await deity_profile_service.overlay_persona(db, god, persona)
+        return persona, (code_known or overridden)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc))
+        return persona, code_known
+
+
 class LLMService:
     """Streams responses from Gemini for RAG-grounded spiritual Q&A."""
 
@@ -771,11 +789,13 @@ class LLMService:
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
         # identity); any per-deity behaviour override is appended LATE (recency)
-        # below. Alias normalisation + unknown-god fallback live in prompt_deities;
-        # an unknown/unset god resolves to the formless-divine default and is
-        # logged so a frontend↔RAG god-id mismatch surfaces instead of going
-        # silently generic.
-        persona, god_known = _resolve_persona(god)
+        # below. The persona = the prompt_deities code default overlaid with any
+        # admin edits from Firestore (deity_profile_service). Alias normalisation +
+        # unknown-god fallback live in prompt_deities; an unknown/unset god with no
+        # Firestore override resolves to the formless-divine default and is logged
+        # so a frontend↔RAG god-id mismatch surfaces instead of going silently
+        # generic.
+        persona, god_known = await _load_deity_persona(god)
         if god and not god_known:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
         deity_block = _render_identity_block(persona)
