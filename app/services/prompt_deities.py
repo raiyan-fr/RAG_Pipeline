@@ -28,7 +28,7 @@
 """Structured per-deity personas (identity + scripture canon) for the deity layer."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

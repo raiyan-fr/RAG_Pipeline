@@ -1287,7 +1287,6 @@ async def text_to_speech(req: TTSRequest) -> Response:
     Gemini is still generating — dramatically cuts perceived latency.
     Returns a streaming WAV response (24 kHz 16-bit mono).
     """
-    import re  # noqa: PLC0415
     import struct  # noqa: PLC0415
 
     # ── 1. Clean text ──────────────────────────────────────────────────────
