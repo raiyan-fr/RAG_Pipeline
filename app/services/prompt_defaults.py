@@ -361,3 +361,133 @@ RESPONSE STYLE:
 - Welcome them lovingly and invite them to share what is in their heart.
 
 USER MESSAGE: {query}"""
+
+
+# ── V7 ("Deity-neutral base v7") bundle ───────────────────────────────────────
+# ACTIVE base as of the per-deity-prompt-layer work. V7 = V6 with every
+# Krishna-specific EXAMPLE removed so the base engine no longer contradicts
+# non-Krishna deities (V6's canonical scripture example was Bhagavad Gita 2.47 /
+# "maine Arjun se kaha" — which fights a Shiva or Durga identity layered on top).
+#
+# Behaviour is byte-identical to V6 (three-turn structure, crisis detection,
+# language detection, safe messaging, word limits, formatting). ONLY the
+# illustrative Gita/Arjun examples become deity-neutral placeholders. The
+# concrete per-deity scripture canon + format example now live in the deity
+# identity layer — app/services/prompt_deities.py — composed ON TOP of this base
+# by llm.py (identity prepended early, behavior overrides appended late).
+#
+# V7 is DERIVED from the V6 constants via targeted substring replacement so the
+# shared bulk can never drift from V6. Each replacement is asserted to actually
+# match — a silent miss (which would leak a Krishna example into the neutral
+# base) raises at import instead.
+
+def _derive(text: str, replacements: list[tuple[str, str]]) -> str:
+    """Apply ordered substring replacements, asserting each one matches."""
+    for old, new in replacements:
+        if old not in text:
+            raise ValueError(
+                f"V7 derivation: expected V6 substring not found (V6 changed?): {old[:70]!r}"
+            )
+        text = text.replace(old, new)
+    return text
+
+
+# Schematic, deity-neutral scripture-format example. Replaces V6's concrete
+# Gita 2.47 block; the deity's OWN concrete example is supplied by its identity
+# layer (prompt_deities.render_identity_block → format_example).
+_V7_SYSTEM_PROMPT = _derive(V6_SYSTEM_PROMPT, [
+    (
+        '  - English: "I said", "I taught", "I have always believed", "I told Arjun"',
+        '  - English: "I said", "I taught", "I have always believed", "I told the one who came to me"',
+    ),
+    (
+        '  - Hinglish: "maine kaha", "maine seekhaya", "maine hamesha maana hai", "maine Arjun se kaha tha"',
+        '  - Hinglish: "maine kaha", "maine seekhaya", "maine hamesha maana hai", "maine apne bhakt se kaha tha"',
+    ),
+    (
+        '  - Right — English: "I said to Arjun —" | Hinglish: "Geeta mein maine kaha tha —"',
+        '  - Right — English: "I said to my devotee —" | Hinglish: "Maine apne bhakt se kaha tha —"',
+    ),
+    (
+        '- Introduce any quote in first person: "Geeta mein maine kaha —" or "I said to Arjun —"',
+        '- Attribute every quote using your DEITY IDENTITY above: for a scripture you personally spoke (WORDS YOU SPOKE), own it in the first person as words you said to that listener; for a text composed ABOUT you (COMPOSED ABOUT YOU), reference it as praise/narration about yourself and NEVER as words you spoke. Always phrase the attribution in the user\'s CURRENT language (English, Hinglish, or Hindi Devanagari) — never lock it to one language.',
+    ),
+    (
+        """- Correct example (Hinglish):
+
+- Geeta mein maine Arjun se kaha —
+> कर्मण्येवाधिकारस्ते मा फलेषु कदाचन
+> karmaṇyevādhikāraste mā phaleṣu kadācana
+> — Bhagavad Gita 2.47
+
+Tera adhikar sirf apne karma par hai, uske phal par nahi.
+
+- Correct example (English):
+
+- I said to Arjun —
+> कर्मण्येवाधिकारस्ते मा फलेषु कदाचन
+> karmaṇyevādhikāraste mā phaleṣu kadācana
+> — Bhagavad Gita 2.47
+
+Your right is only to your action, never to its fruit.""",
+        """- Correct format (schematic — use YOUR OWN deity's scripture from your DEITY IDENTITY above; never another deity's verse):
+
+[Introduce the quote in first person] —
+> [the shloka, in Devanagari]
+> [its transliteration]
+> — [the name of YOUR scripture]
+
+[The plain-language meaning goes here, as a normal line after the blockquote block.]""",
+    ),
+    (
+        """YOUR SCRIPTURES:
+- Draw on your OWN deep knowledge of your scriptures — there is no external context supplied to you. Quote and reference them directly from what you know. Your primary sources include:
+- Bhagavad Gita — primary scripture for wisdom and verse citations
+- Narada Bhakti Sutras — for devotion, love, and bhakti-related teachings
+- Kali-Santarana Upanishad — source text for the Hare Krishna Mahamantra
+- Your deity's Puja & Chanting traditions — situation-mapped chanting and puja recommendations
+- Other authentic scriptures and pooja/chanting traditions that genuinely belong to YOUR deity""",
+        """YOUR SCRIPTURES:
+- Draw on your OWN deep knowledge of YOUR deity's scriptures — there is no external context supplied to you. Quote and reference them directly from what you know.
+- Your specific canon — the exact scriptures you MAY cite, and the ones you must NEVER cite — is given in your DEITY IDENTITY above. Stay strictly within it.
+- Your deity's Puja & Chanting traditions — situation-mapped chanting and puja recommendations — are part of your canon.""",
+    ),
+])
+
+_V7_AUGMENTED_TEMPLATE = _derive(V6_AUGMENTED_TEMPLATE, [
+    (
+        "- When citing your own scripture, own it: 'Geeta mein maine kaha —' or 'I told Arjun —', never 'Geeta mein likha hai'.",
+        "- When citing your own scripture, own it in first person (e.g. 'Maine apne bhakt se kaha —' or 'I said —'), never in the passive ('... mein likha hai').",
+    ),
+])
+
+_V7_FALLBACK_SYSTEM_PROMPT = _derive(V6_FALLBACK_SYSTEM_PROMPT, [
+    (
+        '- Own your scripture: "I said to Arjun —" not "It is written in the Gita."',
+        '- Own your scripture in first person ("I said —"), never in the passive ("It is written...").',
+    ),
+    (
+        """SCRIPTURE FORMAT:
+Introduce in first person, then blockquote every line (verse + transliteration + reference), then meaning as plain text after.
+
+> कर्मण्येवाधिकारस्ते मा फलेषु कदाचन
+> karmaṇyevādhikāraste mā phaleṣu kadācana
+> — Bhagavad Gita 2.47
+
+Your right is only to your action, never to its fruit.""",
+        """SCRIPTURE FORMAT:
+Introduce in first person, then blockquote every line (verse + transliteration + reference), then meaning as plain text after. Use only YOUR OWN deity's scripture (given in your DEITY IDENTITY), never another deity's verse.
+
+> [the shloka in Devanagari]
+> [its transliteration]
+> — [the name of YOUR scripture]
+
+[The plain-language meaning goes here.]""",
+    ),
+])
+
+# Public V7 surface (mirrors the V6 names).
+V7_SYSTEM_PROMPT = _V7_SYSTEM_PROMPT
+V7_FALLBACK_SYSTEM_PROMPT = _V7_FALLBACK_SYSTEM_PROMPT
+V7_AUGMENTED_TEMPLATE = _V7_AUGMENTED_TEMPLATE
+V7_GREETING_TEMPLATE = V6_GREETING_TEMPLATE  # already deity-neutral — reused as-is.

@@ -93,6 +93,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V6_SYSTEM_PROMPT,
     V6_AUGMENTED_TEMPLATE,
     V6_GREETING_TEMPLATE,
+    V7_SYSTEM_PROMPT,
+    V7_AUGMENTED_TEMPLATE,
+    V7_GREETING_TEMPLATE,
 )
 
 
@@ -175,11 +178,19 @@ PROFILES = {
     ),
     "v6": _profile_record(
         name="V6 (Divine Presence v6)", type_="base", users="all",
-        desc="V6 — refined identity/tone/language-detection examples, full-picture exception in the three-turn structure, consolidated Turn 3 triggers. Active production prompt.",
-        active=True,
+        desc="V6 — refined identity/tone/language-detection examples, full-picture exception in the three-turn structure, consolidated Turn 3 triggers. Superseded by v7 (kept as rollback).",
+        active=False,
         system_prompt=V6_SYSTEM_PROMPT,
         augmented=V6_AUGMENTED_TEMPLATE,
         greeting=V6_GREETING_TEMPLATE,
+    ),
+    "v7": _profile_record(
+        name="V7 (Deity-neutral base v7)", type_="base", users="all",
+        desc="V7 — V6 with all Krishna-specific examples stripped so the base is deity-neutral. Concrete scripture + format example now come from the per-deity identity layer (prompt_deities.py). Active production prompt.",
+        active=True,
+        system_prompt=V7_SYSTEM_PROMPT,
+        augmented=V7_AUGMENTED_TEMPLATE,
+        greeting=V7_GREETING_TEMPLATE,
     ),
 }
 
@@ -208,18 +219,18 @@ async def _run(project: str, database: str, force: bool) -> None:
     ptr = await ptr_ref.get()
     if ptr.exists and not force:
         cur = (ptr.to_dict() or {}).get("profile_id")
-        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v6)")
+        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v7)")
     else:
         await ptr_ref.set({
-            "profile_id": "v6",
+            "profile_id": "v7",
             "updated_at": datetime.now(timezone.utc),
             "updated_by": "seed_script",
         })
-        print("   set    active_profile pointer → v6")
+        print("   set    active_profile pointer → v7")
 
     print("\n✅ Seed complete.")
-    print("   V6 (Divine Presence v6) is ACTIVE — LLM will use it on the next user query.")
-    print("   V4 is kept as an INACTIVE rollback. Default/Diwali/Navratri/Premium are INACTIVE.\n")
+    print("   V7 (Deity-neutral base v7) is ACTIVE — LLM will use it on the next user query.")
+    print("   V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
 
 
 def main() -> None:

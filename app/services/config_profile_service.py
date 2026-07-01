@@ -88,8 +88,8 @@ RUNTIME_COLLECTION = "runtime_config"
 ACTIVE_PROFILE_DOC = "active_profile"      # base pointer
 FESTIVAL_PROFILE_DOC = "active_festival"   # festival overlay pointer (optional)
 # Canonical default + fallback everywhere: if the base pointer is unset or
-# dangling, the live base is always v6.
-DEFAULT_PROFILE_ID = "v6"
+# dangling, the live base is always v7 (the deity-neutral base).
+DEFAULT_PROFILE_ID = "v7"
 
 # Short TTL cache (read on every chat turn, changed rarely from Settings/toggle).
 _PROD_CACHE_TTL_SECONDS = 5.0
@@ -306,8 +306,8 @@ async def resolve_production_profile(db: AsyncClient) -> Optional[dict[str, Any]
 
     Resolution is deterministic and override-free:
       pointer (runtime_config/active_profile) → that profile
-      → DEFAULT_PROFILE_ID ("v4") if the pointer is unset/dangling
-      → None only if even v4 is missing (llm.py then uses hardcoded v4 fallback).
+      → DEFAULT_PROFILE_ID ("v7") if the pointer is unset/dangling
+      → None only if even v7 is missing (llm.py then uses hardcoded V7 fallback).
     Festival/subscription `active` flags are intentionally NOT consulted — they
     can never override the live prompt.
     """
