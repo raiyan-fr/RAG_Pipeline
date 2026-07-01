@@ -1,5 +1,10 @@
 # God Prompt Authoring Template
 
+> **What this file is:** the **god-spec** — the fill-in template for ONE deity's
+> profile. It is NOT the universal prompt. The universal prompt (the shared engine
+> every deity runs on) is `Universal Deity Engine v11.md`. This file is the other
+> half: what you plug into that engine per deity.
+
 Hand this file to the model (Opus) when authoring a NEW deity. You are NOT writing
 a full prompt — the shared engine (the 5-stage UNDERSTAND / WISDOM / PRACTICE /
 LISTEN / ANSWER machine, safety, language, word limits, formatting) already lives
