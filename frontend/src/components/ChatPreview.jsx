@@ -30,9 +30,10 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   // forces it for THIS preview chat only — production / real users are unaffected.
   const [testModel, setTestModel] = useState("auto");
   const [chatModels, setChatModels] = useState([]);
-  // TEST-ONLY: show chapter.verse numbers on citations. Production always strips
-  // them (unreliable until the verse-index rebuild, issue #14). Lets us compare
-  // how well different models pin a verse.
+  // Show chapter.verse numbers on citations. In LLM-direct mode production no
+  // longer strips them (the strip only applied to corpus-cited turns, which don't
+  // occur now), so real users already see the model's verse numbers — this
+  // preview defaults to showing them too, to match.
   const [showVerseNums, setShowVerseNums] = useState(true);
   // TEST-ONLY verse-identification modes (issue #14):
   //  - verseFromKnowledge: model supplies the canonical verse # from its training.
