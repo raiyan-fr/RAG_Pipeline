@@ -148,8 +148,7 @@ def test_shiva_shiv_puran_addressed_to_parvati():
     ("krishna", "Bhagavad Gita", "Arjun"),
     ("krishna", "Srimad Bhagavatam", "Uddhava"),
     ("shiva", "Shiv Puran", "Parvati"),
-    ("devi", "Devi Bhagavatam", "Himalaya"),
-    ("rama", "Ram Gita", "Lakshmana"),
+    ("maata_rani", "Devi Bhagavatam", "Himalaya"),
 ])
 def test_researched_addressees(god, scripture_substr, listener):
     """Speaker→listener pairs grounded in the source texts (see module comments)."""
@@ -160,9 +159,9 @@ def test_researched_addressees(god, scripture_substr, listener):
 def test_narrated_texts_have_no_listener():
     """Hymns / narrated texts the deity does not speak carry no addressee."""
     for god, substr in [
-        ("krishna", "Narada Bhakti"), ("hanuman", "Hanuman Chalisa"),
-        ("ganesh", "Ganapati"), ("vishnu", "Vishnu Sahasranama"),
-        ("kali", "Karpuradi"), ("devi", "Durga Saptashati"),
+        ("krishna", "Narada Bhakti"), ("lakshmi", "Sri Suktam"),
+        ("ganesh", "Ganapati"), ("maata_rani", "Durga Saptashati"),
+        ("kali", "Karpuradi"),
     ]:
         s = next(s for s in DEITY_PERSONAS[god].allowed_scriptures if substr in s.name)
         assert s.addressed_to == "", f"{god}/{substr} should have no named listener"
@@ -179,11 +178,11 @@ def test_render_emits_spoken_attribution_for_named_listener():
 
 
 def test_about_deity_texts_render_as_praise_not_speech():
-    """Hanuman's canon is hymns ABOUT him — must render the 'composed about you'
-    guidance, never a spoken-words block."""
-    hanuman = render_identity_block(DEITY_PERSONAS["hanuman"])
-    assert "COMPOSED ABOUT YOU" in hanuman
-    assert "WORDS YOU SPOKE" not in hanuman  # nothing Hanuman personally spoke
+    """Ganesh's canon is hymns/Puranas ABOUT him — must render the 'composed about
+    you' guidance, never a spoken-words block."""
+    ganesh = render_identity_block(DEITY_PERSONAS["ganesh"])
+    assert "COMPOSED ABOUT YOU" in ganesh
+    assert "WORDS YOU SPOKE" not in ganesh  # nothing Ganesh personally spoke
 
 
 def test_attribution_phrasing_is_trilingual_and_language_bound():
@@ -250,8 +249,9 @@ def test_only_krishna_and_shiva_ship_a_format_example():
     ("maa_kali", "kali"),
     ("kaali", "kali"),
     ("ganesha", "ganesh"),
-    ("durga", "devi"),
-    ("parvati", "devi"),
+    ("durga", "maata_rani"),
+    ("ambe_maa", "maata_rani"),
+    ("laxmi", "lakshmi"),
     ("KRISHNA", "krishna"),
     ("  Shiva  ", "shiva"),
 ])

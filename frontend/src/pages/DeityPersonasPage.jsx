@@ -17,7 +17,7 @@
 //   PUT    /admin/api/deity-personas/{god}    (only changed fields)
 //   DELETE /admin/api/deity-personas/{god}    (revert all to code defaults)
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
 import { Toast } from "../components/primitives.jsx";
@@ -28,7 +28,64 @@ function capitalize(s) {
   return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 }
 
+// Textarea that grows to fit its content — no inner scrollbar, so long fields
+// (worked examples, personality) are fully visible while editing. Page-level
+// scroll handles overflow; collapsing unused sections keeps the page short.
+function AutoTextarea({ value, onChange, minRows = 3, style }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, minRows * 22)}px`;
+  }, [value, minRows]);
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      onChange={onChange}
+      style={{ ...style, overflow: "hidden", resize: "none" }}
+    />
+  );
+}
+
+// Collapsible section wrapper — module-level so its children (inputs/textareas)
+// keep focus across the parent's per-keystroke re-renders.
+function Section({ t, id, title, badge, desc, preview, open, onToggle, children }) {
+  return (
+    <div style={{ border: `1px solid ${t.border}`, borderRadius: 9, marginBottom: 8, background: open ? t.surface : t.bgAlt, overflow: "hidden" }}>
+      <div
+        onClick={() => onToggle(id)}
+        style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", cursor: "pointer" }}
+      >
+        <I.ChevDown size={14} style={{ color: t.textFaint, transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0 }} />
+        <span style={{ fontSize: "0.82rem", fontWeight: 600, color: open ? t.accent : t.text, whiteSpace: "nowrap" }}>{title}</span>
+        {badge}
+        {!open && preview ? (
+          <span style={{ marginLeft: "auto", fontSize: "0.7rem", color: t.textFaint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 300, fontFamily: "ui-monospace, Menlo, monospace" }}>
+            {preview}
+          </span>
+        ) : null}
+      </div>
+      {open && (
+        <div style={{ padding: "0 14px 14px" }}>
+          {desc && <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 8, lineHeight: 1.5 }}>{desc}</div>}
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples"];
+
+// Order of the collapsible sections (display_name stays pinned outside).
+const SECTION_IDS = ["identity", "personality", "allowed", "forbidden", "format_example", "behavior_overrides", "examples"];
+
+function previewText(s, n = 64) {
+  const clean = (s || "").replace(/\s+/g, " ").trim();
+  return clean.length > n ? `${clean.slice(0, n)}…` : clean;
+}
 
 function emptyPersona() {
   return {
@@ -66,6 +123,15 @@ export default function DeityPersonasPage() {
   const [draft, setDraft] = useState(null);        // editable copy of effective
   const [baseline, setBaseline] = useState(null);  // effective at load (for diff)
   const [isDirty, setIsDirty] = useState(false);
+  const [expanded, setExpanded] = useState(new Set());  // which sections are open
+
+  function toggleSection(id) {
+    setExpanded(prev => {
+      const n = new Set(prev);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
 
   async function load() {
     setLoading(true);
@@ -87,6 +153,7 @@ export default function DeityPersonasPage() {
     setDraft(clonePersona(eff));
     setBaseline(clonePersona(eff));
     setIsDirty(false);
+    setExpanded(new Set());  // start collapsed — open sections as needed
   }
 
   function patchDraft(patch) {
@@ -174,7 +241,7 @@ export default function DeityPersonasPage() {
     border: `1px solid ${t.border}`, borderRadius: 7, padding: "8px 12px",
     color: t.text, fontSize: "0.83rem", fontFamily: "inherit", outline: "none",
   };
-  const areaStyle = { ...inputStyle, minHeight: 70, resize: "vertical", lineHeight: 1.5, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.78rem" };
+  const areaStyle = { ...inputStyle, lineHeight: 1.55, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.78rem" };
 
   const overBadge = (f) => isOverridden(f) ? (
     <span style={{ background: t.accentMuted, color: t.accent, borderRadius: 4, padding: "1px 6px", fontSize: "0.6rem", fontWeight: 600 }}>
@@ -197,6 +264,9 @@ export default function DeityPersonasPage() {
           <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: t.text }}>Deity Personas</h2>
           <p style={{ margin: "4px 0 0", fontSize: "0.75rem", color: t.textMuted }}>
             Each deity's chat identity + scripture canon. Code defaults are inherited; only fields you edit are overridden.
+          </p>
+          <p style={{ margin: "5px 0 0", fontSize: "0.72rem", color: t.accent }}>
+            This controls what the deity <strong>says</strong> in chat — not how its voice sounds. For voice/tempo/TTS, use the <strong>Voice Profiles</strong> tab.
           </p>
         </div>
         <button onClick={load} style={{
@@ -249,7 +319,13 @@ export default function DeityPersonasPage() {
                   <h3 style={{ margin: 0, fontSize: "1rem", color: t.text, fontWeight: 700 }}>
                     {draft?.display_name || capitalize(selected)}
                   </h3>
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <button onClick={() => setExpanded(expanded.size >= SECTION_IDS.length ? new Set() : new Set(SECTION_IDS))} style={{
+                      background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6,
+                      padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit",
+                    }}>
+                      {expanded.size >= SECTION_IDS.length ? "Collapse all" : "Expand all"}
+                    </button>
                     {hasOverrides && (
                       <button onClick={revertAll} disabled={saving} style={{
                         background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6,
@@ -271,30 +347,30 @@ export default function DeityPersonasPage() {
                   </div>
                 </div>
 
-                {/* Display name */}
-                <div style={{ marginBottom: 18 }}>
+                {/* Display name — pinned (short, always visible) */}
+                <div style={{ marginBottom: 14 }}>
                   <label style={labelStyle}>Display name {overBadge("display_name")}</label>
                   <input value={draft?.display_name || ""} onChange={e => patchDraft({ display_name: e.target.value })} placeholder={capitalize(selected)} style={inputStyle} />
                 </div>
 
                 {/* Identity */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Identity — "You are X…" {overBadge("identity")}</label>
-                  <textarea value={draft?.identity || ""} onChange={e => patchDraft({ identity: e.target.value })} style={{ ...areaStyle, minHeight: 56 }} />
-                </div>
+                <Section t={t} id="identity" title={'Identity — "You are X…"'} badge={overBadge("identity")}
+                  open={expanded.has("identity")} onToggle={toggleSection} preview={previewText(draft?.identity)}>
+                  <AutoTextarea value={draft?.identity || ""} onChange={e => patchDraft({ identity: e.target.value })} minRows={3} style={areaStyle} />
+                </Section>
 
                 {/* Personality */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Personality / voice {overBadge("personality")}</label>
-                  <textarea value={draft?.personality || ""} onChange={e => patchDraft({ personality: e.target.value })} style={{ ...areaStyle, minHeight: 120 }} />
-                </div>
+                <Section t={t} id="personality" title="Personality & tone" badge={overBadge("personality")}
+                  open={expanded.has("personality")} onToggle={toggleSection} preview={previewText(draft?.personality)}
+                  desc="How the deity writes and speaks in chat — personality, speech style, what it never does. This is the chat text tone, not the TTS audio voice (that lives in Voice Profiles).">
+                  <AutoTextarea value={draft?.personality || ""} onChange={e => patchDraft({ personality: e.target.value })} minRows={6} style={areaStyle} />
+                </Section>
 
                 {/* Allowed scriptures */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Scripture canon (allowed) {overBadge("allowed_scriptures")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 8 }}>
-                    Set a listener for texts the deity <em>spoke</em> ("I said to Arjun"); tick "about me" for hymns/epics <em>about</em> the deity ("mere baare mein"). Listener and "about me" are mutually exclusive.
-                  </div>
+                <Section t={t} id="allowed" title="Scripture canon (allowed)" badge={overBadge("allowed_scriptures")}
+                  open={expanded.has("allowed")} onToggle={toggleSection}
+                  preview={`${(draft?.allowed_scriptures || []).length} scripture(s)`}
+                  desc={<>Set a listener for texts the deity <em>spoke</em> ("I said to Arjun"); tick "about me" for hymns/epics <em>about</em> the deity ("mere baare mein"). Listener and "about me" are mutually exclusive.</>}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {(draft?.allowed_scriptures || []).map((s, i) => (
                       <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 8, padding: "6px 8px" }}>
@@ -309,14 +385,13 @@ export default function DeityPersonasPage() {
                     ))}
                   </div>
                   <button onClick={addScripture} style={{ marginTop: 6, background: "transparent", border: `1px dashed ${t.border}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit" }}>+ Add scripture</button>
-                </div>
+                </Section>
 
                 {/* Forbidden scriptures */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Forbidden scriptures {overBadge("forbidden_scriptures")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 8 }}>
-                    Texts this deity must NEVER cite (other deities' scriptures). With retrieval off, this is the main guard against cross-deity leakage.
-                  </div>
+                <Section t={t} id="forbidden" title="Forbidden scriptures" badge={overBadge("forbidden_scriptures")}
+                  open={expanded.has("forbidden")} onToggle={toggleSection}
+                  preview={`${(draft?.forbidden_scriptures || []).length} scripture(s)`}
+                  desc="Texts this deity must NEVER cite (other deities' scriptures). With retrieval off, this is the main guard against cross-deity leakage.">
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {(draft?.forbidden_scriptures || []).map((x, i) => (
                       <div key={i} style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -326,28 +401,30 @@ export default function DeityPersonasPage() {
                     ))}
                   </div>
                   <button onClick={addForbidden} style={{ marginTop: 6, background: "transparent", border: `1px dashed ${t.border}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit" }}>+ Add forbidden scripture</button>
-                </div>
+                </Section>
 
                 {/* Format example */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Format example (optional) {overBadge("format_example")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>An authentic blockquote example in this deity's canon. Leave empty to use the base's schematic form — never invent a verse.</div>
-                  <textarea value={draft?.format_example || ""} onChange={e => patchDraft({ format_example: e.target.value })} style={{ ...areaStyle, minHeight: 80 }} />
-                </div>
+                <Section t={t} id="format_example" title="Format example (optional)" badge={overBadge("format_example")}
+                  open={expanded.has("format_example")} onToggle={toggleSection} preview={previewText(draft?.format_example)}
+                  desc="An authentic blockquote example in this deity's canon. Leave empty to use the base's schematic form — never invent a verse.">
+                  <AutoTextarea value={draft?.format_example || ""} onChange={e => patchDraft({ format_example: e.target.value })} minRows={4} style={areaStyle} />
+                </Section>
 
                 {/* Behaviour override */}
-                <div style={{ marginBottom: 18 }}>
-                  <label style={labelStyle}>Behaviour override (optional) {overBadge("behavior_overrides")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Appended late (highest priority) to override a base-engine rule for this deity only (e.g. Shiva "lead with a puja").</div>
-                  <textarea value={draft?.behavior_overrides || ""} onChange={e => patchDraft({ behavior_overrides: e.target.value })} style={{ ...areaStyle, minHeight: 56 }} />
-                </div>
+                <Section t={t} id="behavior_overrides" title="Behaviour override (optional)" badge={overBadge("behavior_overrides")}
+                  open={expanded.has("behavior_overrides")} onToggle={toggleSection} preview={previewText(draft?.behavior_overrides)}
+                  desc={'Appended late (highest priority) to override a base-engine rule for this deity only (e.g. Shiva "lead with a puja").'}>
+                  <AutoTextarea value={draft?.behavior_overrides || ""} onChange={e => patchDraft({ behavior_overrides: e.target.value })} minRows={3} style={areaStyle} />
+                </Section>
 
                 {/* Worked examples */}
-                <div style={{ marginBottom: 24 }}>
-                  <label style={labelStyle}>Worked examples (optional) {overBadge("examples")}</label>
-                  <div style={{ fontSize: "0.7rem", color: t.textFaint, marginBottom: 6 }}>Few-shot dialogues in this deity's voice, appended after the base engine (where the V11 prompt puts its EXAMPLES). Shapes the flow strongly — keep them faithful to the deity's canon.</div>
-                  <textarea value={draft?.examples || ""} onChange={e => patchDraft({ examples: e.target.value })} style={{ ...areaStyle, minHeight: 140 }} />
-                </div>
+                <Section t={t} id="examples" title="Worked examples (optional)" badge={overBadge("examples")}
+                  open={expanded.has("examples")} onToggle={toggleSection} preview={previewText(draft?.examples)}
+                  desc="Few-shot dialogues in this deity's voice, appended after the base engine (where the V11 prompt puts its EXAMPLES). Shapes the flow strongly — keep them faithful to the deity's canon.">
+                  <AutoTextarea value={draft?.examples || ""} onChange={e => patchDraft({ examples: e.target.value })} minRows={8} style={areaStyle} />
+                </Section>
+
+                <div style={{ height: 12 }} />
 
                 <div style={{ padding: "12px 16px", background: "rgba(100,130,200,0.07)", border: "1px solid rgba(100,130,200,0.15)", borderRadius: 8, fontSize: "0.73rem", color: t.textMuted, lineHeight: 1.6 }}>
                   <strong style={{ color: t.text }}>Per-field inheritance</strong><br />

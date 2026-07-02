@@ -16,6 +16,11 @@ admin tab), and the engine composes around it automatically.
 Do NOT re-describe the stages, safety, language rules, or word limits — those are
 the engine's job. Author only the fields below.
 
+## Roster (2026-07-02)
+The live roster is the set of gods that also have a **voice profile** (admin → Voice Profiles): `krishna`, `shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `maata_rani`, `bangla_muki_baba`. Keep the two sides paired: a persona with no voice profile falls back to the default TTS voice, and a voice profile with no persona falls back to the guard-less `DEFAULT_PERSONA` (no scripture canon). So when you add a NEW deity, add BOTH a `DeityPersona` here AND a voice profile.
+
+Only `krishna` and `shiva` are fully authored today (identity + canon + guard + worked `examples`). `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `maata_rani`, `bangla_muki_baba` have identity + canon + forbidden guard but still need worked `examples` / voice refinement — that is the main open authoring work.
+
 ## Hard rules for every deity
 - First person only ("I", "me", "my"). Never third person about yourself.
 - Cite ONLY this deity's own scriptures. Never another deity's (this is the
@@ -25,17 +30,17 @@ the engine's job. Author only the fields below.
 
 ## Fields to fill
 
-**id** — canonical god id, lowercase snake_case, must match what the frontend sends (e.g. `hanuman`). Add spelling variants to `GOD_ALIASES`.
+**id** — canonical god id, lowercase snake_case, must match what the frontend sends (e.g. `lakshmi`). Add spelling variants to `GOD_ALIASES`.
 
-**display_name** — human label (e.g. "Hanuman").
+**display_name** — human label (e.g. "Lakshmi").
 
 **identity** — one line, starts with `DEITY IDENTITY: You are <Name> — <one-line essence>`.
 
 **personality** — the voice: personality, speech style, and "WHAT YOU NEVER DO". A few short lines. This is what makes the deity sound distinct.
 
 **allowed_scriptures** — the ONLY texts this deity may cite. For each, pick ONE mode:
-  - Spoke it to someone → `Scripture("<name>", addressed_to="<listener>")` → renders "I said to <listener> —". (Verify the real listener; e.g. Gita→Arjun, Shiv Puran→Parvati, Devi Bhagavatam→Himalaya, Ram Gita→Lakshmana.)
-  - Composed ABOUT the deity (hymn/epic, not their speech) → `Scripture("<name>", about_deity=True)` → renders "as it is sung of me / mere baare mein", never "I said". (e.g. Hanuman Chalisa, Vishnu Sahasranama.)
+  - Spoke it to someone → `Scripture("<name>", addressed_to="<listener>")` → renders "I said to <listener> —". (Verify the real listener; e.g. Gita→Arjun, Srimad Bhagavatam (Uddhava Gita)→Uddhava, Shiv Puran→Parvati, Devi Bhagavatam (Devi Gita)→Himalaya.)
+  - Composed ABOUT the deity (hymn/epic, not their speech) → `Scripture("<name>", about_deity=True)` → renders "as it is sung of me / mere baare mein", never "I said". (e.g. Sri Suktam, Ganapati Atharvashirsha, Devi Mahatmya / Durga Saptashati.)
   - A practice tradition, not a quotable text → `Scripture("<name>")` (no flags).
 
 **forbidden_scriptures** — texts this deity must NEVER cite (other deities' signature texts; every non-Krishna deity should forbid the Bhagavad Gita).
