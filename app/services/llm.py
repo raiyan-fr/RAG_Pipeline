@@ -31,6 +31,7 @@ changes string-for-string. No overhead when nothing changed.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import re
@@ -938,7 +939,26 @@ class LLMService:
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
         # them directly and skip the Firestore profile lookup entirely.
-        if system_prompt_override or augmented_query_template_override or greeting_template_override:
+        has_prompt_override = bool(
+            system_prompt_override or augmented_query_template_override or greeting_template_override
+        )
+        # Model-override precedence (must not change): an explicit per-call
+        # override always wins and needs no resolve; apply_production_model=False
+        # (panel preview) must NEVER read the production toggle, so the resolver
+        # coroutine is only scheduled when it's actually going to be used.
+        needs_model_resolve = chat_model_override is None and apply_production_model
+
+        # Fire the two independent Firestore reads concurrently instead of
+        # serially — each already has its own fallback on failure, so no
+        # return_exceptions handling is needed here.
+        coros: list = []
+        if not has_prompt_override:
+            coros.append(_load_active_profile(user_tier=user_tier))
+        if needs_model_resolve:
+            coros.append(self._resolve_model_override())
+        gathered = iter(await asyncio.gather(*coros)) if coros else iter(())
+
+        if has_prompt_override:
             profile = {
                 "id": "override",
                 "system_prompt": system_prompt_override or _FALLBACK_SYSTEM_PROMPT,
@@ -946,8 +966,7 @@ class LLMService:
                 "greeting_template": greeting_template_override or _FALLBACK_GREETING_TEMPLATE,
             }
         else:
-            # Resolve active profile from Firestore config_profiles collection
-            profile = await _load_active_profile(user_tier=user_tier)
+            profile = next(gathered)
         system_prompt       = profile["system_prompt"]
         augmented_template  = profile["augmented_query_template"]
         greeting_template   = profile["greeting_template"]
@@ -992,8 +1011,8 @@ class LLMService:
         #   3. per-language routing                    → default
         if chat_model_override is not None:
             model_override = chat_model_override
-        elif apply_production_model:
-            model_override = await self._resolve_model_override()
+        elif needs_model_resolve:
+            model_override = next(gathered)
         else:
             model_override = None
         provider, lang_tag, model_id, use_cache, reasoning = self._select_provider(
