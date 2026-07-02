@@ -95,6 +95,13 @@ class Settings(BaseSettings):
         default="HareHare",
         validation_alias=AliasChoices("OPENROUTER_APP_TITLE", "GLM_APP_TITLE"),
     )
+    # Model for the follow-up suggestion chips — a non-reasoning "lite" model
+    # kept separate from the main chat model since it's a tiny, latency-sensitive
+    # JSON-array call, not a conversational turn.
+    openrouter_suggestions_model: str = Field(
+        default="google/gemini-2.5-flash-lite",
+        validation_alias=AliasChoices("OPENROUTER_SUGGESTIONS_MODEL"),
+    )
 
     @field_validator("app_version", mode="before")
     @classmethod

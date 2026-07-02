@@ -131,7 +131,7 @@ def get_llm_service() -> LLMService:
     return LLMService(
         providers=providers,
         language_config=get_language_config_service(),
-        suggestions_model_name=settings.vertex_llm_model,
+        suggestions_model_slug=settings.openrouter_suggestions_model,
         default_provider=settings.default_chat_provider,
         reasoning_effort=settings.llm_reasoning_effort,
         glm_languages=glm_languages,

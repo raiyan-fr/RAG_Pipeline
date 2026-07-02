@@ -152,6 +152,43 @@ class OpenRouterProvider(ChatProvider):
                 if content:
                     yield content
 
+    async def complete(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        timeout: float | None = None,
+    ) -> str:
+        """Non-streaming chat completion — for short, latency-sensitive calls
+
+        (e.g. suggestion chips) where SSE parsing overhead isn't worth it.
+        No system prompt: caller passes a self-contained user turn. Reasoning
+        is left unset so non-reasoning/lite models don't pay a thinking tax.
+        """
+        if not self._api_key:
+            raise RuntimeError("OpenRouter provider is missing an API key")
+
+        model_id = model or self._model
+        if not model_id:
+            raise RuntimeError("OpenRouter provider called without a model id")
+
+        payload: dict[str, Any] = {"model": model_id, "stream": False, "messages": messages}
+        url = f"{self._base_url}/chat/completions"
+
+        resp = await self._client.post(
+            url, headers=self._headers(), json=payload,
+            timeout=timeout if timeout is not None else self._client.timeout,
+        )
+        resp.raise_for_status()
+        obj = resp.json()
+        usage = obj.get("usage")
+        if usage:
+            self._log_usage(model_id, False, usage)
+        choices = obj.get("choices") or []
+        if not choices:
+            return ""
+        return (choices[0].get("message") or {}).get("content") or ""
+
     @staticmethod
     def _log_usage(model_id: str, cache: bool, usage: dict[str, Any]) -> None:
         details = usage.get("prompt_tokens_details") or {}

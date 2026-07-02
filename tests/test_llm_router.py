@@ -41,7 +41,7 @@ def _service(providers, glm_languages=("hi", "hinglish", "en"), default="gemini"
     return LLMService(
         providers={p.name: p for p in providers},
         language_config=FakeLangConfig(),
-        suggestions_model_name="gemini-2.5-flash",
+        suggestions_model_slug="google/gemini-2.5-flash-lite",
         default_provider=default,
         glm_languages=glm_languages,
     )
@@ -118,7 +118,7 @@ def _service_with_override(providers, override):
     return LLMService(
         providers={p.name: p for p in providers},
         language_config=FakeLangConfig(),
-        suggestions_model_name="gemini-2.5-flash",
+        suggestions_model_slug="google/gemini-2.5-flash-lite",
         default_provider="gemini",
         glm_languages=("hi", "hinglish", "en"),
         model_override_resolver=resolver,

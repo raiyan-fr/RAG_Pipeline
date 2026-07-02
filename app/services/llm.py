@@ -619,7 +619,7 @@ class LLMService:
         self,
         providers: dict[str, ChatProvider],
         language_config: LanguageConfigService,
-        suggestions_model_name: str,
+        suggestions_model_slug: str,
         default_provider: str = "gemini",
         reasoning_effort: str = "low",
         glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
@@ -639,11 +639,11 @@ class LLMService:
         # automatic per-language routing). Injected by dependencies.py so the
         # service itself stays decoupled from Firestore; left None in unit tests.
         self._model_override_resolver = model_override_resolver
-        # Suggestions always use Gemini with NO system instruction (the deity
-        # system prompt would otherwise override the language directive). Built
-        # lazily so constructing the service never touches Vertex.
-        self._suggestions_model_name = suggestions_model_name
-        self._suggestions_model = None
+        # Suggestions always run with NO system instruction (the deity system
+        # prompt would otherwise override the language directive), via the
+        # OpenRouter provider on a fast non-reasoning "lite" model — thinking
+        # models add 4-9s to what should be a sub-second JSON-array call.
+        self._suggestions_model_slug = suggestions_model_slug
         logger.info(
             "llm_service_initialized",
             providers=sorted(providers.keys()),
@@ -748,7 +748,11 @@ class LLMService:
         language: str = "en",
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language."""
-        import asyncio  # noqa: PLC0415
+        provider = self._providers.get(self._openrouter_provider)
+        if provider is None:
+            # No OpenRouter key configured — chips are a nice-to-have, never a
+            # hard dependency for the reply itself.
+            return []
 
         # Suggestions follow the ANSWER's language/script (the answer already mirrors
         # the user), so we don't re-run the brittle query detector here.
@@ -763,11 +767,12 @@ class LLMService:
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
         try:
-            response = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: self._get_suggestions_model().generate_content(prompt),
+            raw = await provider.complete(
+                messages=[{"role": "user", "content": prompt}],
+                model=self._suggestions_model_slug,
+                timeout=5.0,
             )
-            raw = response.text.strip()
+            raw = raw.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
                 raw = re.sub(r"^```[^\n]*\n?", "", raw)
@@ -787,13 +792,6 @@ class LLMService:
             "नमस्ते", "नमस्कार", "harekrishna", "हरेकृष्ण",
             "haribol", "जयश्रीराम", "जयश्रीकृष्ण", "pranam", "प्रणाम",
         }
-
-    def _get_suggestions_model(self):
-        """Lazily build the Gemini model used for follow-up suggestion chips."""
-        if self._suggestions_model is None:
-            from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
-            self._suggestions_model = GenerativeModel(model_name=self._suggestions_model_name)
-        return self._suggestions_model
 
     # ── per-language provider routing ────────────────────────────────────────
 
