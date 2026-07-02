@@ -30,6 +30,7 @@ CHANGES FROM ORIGINAL:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 import os
@@ -231,19 +232,29 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     answer = sanitized
                 # ── End sanitizer ──────────────────────────────────────────
 
-                # Suggested follow-up queries
+                # Persist to history BEFORE suggestions: if the user sends a
+                # fast follow-up while suggestions are still generating, its
+                # get_history() (on a new WS connection) must already see this
+                # exchange. Sequential, not gathered — add_message stamps
+                # datetime.utcnow() at call time and get_history orders by it,
+                # so concurrent writes risk an inverted/duplicate timestamp and
+                # a role-order flip on reconstruction.
+                await history_svc.add_message(session_id, "user", query)
+                await history_svc.add_message(session_id, "assistant", answer)
+
+                # Suggested follow-up queries — bounded so a hung call never
+                # blocks this connection's loop indefinitely. History is
+                # already safe above, so a timeout here costs nothing but chips.
                 try:
-                    suggestions = await llm_svc.generate_suggestions(query, answer, language)
+                    suggestions = await asyncio.wait_for(
+                        llm_svc.generate_suggestions(query, answer, language), timeout=5.0
+                    )
                     if suggestions:
                         await websocket.send_text(
                             WSSuggestionsMessage(suggestions=suggestions).model_dump_json()
                         )
                 except Exception as exc:
                     logger.warning("suggestions_send_failed", error=str(exc))
-
-                # Persist to history
-                await history_svc.add_message(session_id, "user", query)
-                await history_svc.add_message(session_id, "assistant", answer)
 
                 logger.info(
                     "ws_response_complete",

@@ -32,6 +32,7 @@ changes string-for-string. No overhead when nothing changed.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import re
@@ -400,7 +401,7 @@ class LLMService:
         self,
         providers: dict[str, ChatProvider],
         language_config: LanguageConfigService,
-        suggestions_model_name: str,
+        suggestions_model_slug: str,
         default_provider: str = "gemini",
         reasoning_effort: str = "low",
         glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
@@ -420,11 +421,11 @@ class LLMService:
         # automatic per-language routing). Injected by dependencies.py so the
         # service itself stays decoupled from Firestore; left None in unit tests.
         self._model_override_resolver = model_override_resolver
-        # Suggestions always use Gemini with NO system instruction (the deity
-        # system prompt would otherwise override the language directive). Built
-        # lazily so constructing the service never touches Vertex.
-        self._suggestions_model_name = suggestions_model_name
-        self._suggestions_model = None
+        # Suggestions always run with NO system instruction (the deity system
+        # prompt would otherwise override the language directive), via the
+        # OpenRouter provider on a fast non-reasoning "lite" model — thinking
+        # models add 4-9s to what should be a sub-second JSON-array call.
+        self._suggestions_model_slug = suggestions_model_slug
         logger.info(
             "llm_service_initialized",
             providers=sorted(providers.keys()),
@@ -552,7 +553,11 @@ class LLMService:
         language: str = "en",
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language."""
-        import asyncio  # noqa: PLC0415
+        provider = self._providers.get(self._openrouter_provider)
+        if provider is None:
+            # No OpenRouter key configured — chips are a nice-to-have, never a
+            # hard dependency for the reply itself.
+            return []
 
         # Script is derived from the QUERY (not the answer) — the query is always
         # available and unambiguous. Devanagari chars in the query → Devanagari reply;
@@ -577,11 +582,12 @@ class LLMService:
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
         try:
-            response = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: self._get_suggestions_model().generate_content(prompt),
+            raw = await provider.complete(
+                messages=[{"role": "user", "content": prompt}],
+                model=self._suggestions_model_slug,
+                timeout=5.0,
             )
-            raw = response.text.strip()
+            raw = raw.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
                 raw = re.sub(r"^```[^\n]*\n?", "", raw)
@@ -601,13 +607,6 @@ class LLMService:
             "नमस्ते", "नमस्कार", "harekrishna", "हरेकृष्ण",
             "haribol", "जयश्रीराम", "जयश्रीकृष्ण", "pranam", "प्रणाम",
         }
-
-    def _get_suggestions_model(self):
-        """Lazily build the Gemini model used for follow-up suggestion chips."""
-        if self._suggestions_model is None:
-            from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
-            self._suggestions_model = GenerativeModel(model_name=self._suggestions_model_name)
-        return self._suggestions_model
 
     # ── per-language provider routing ────────────────────────────────────────
 
@@ -771,7 +770,26 @@ class LLMService:
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
         # them directly and skip the Firestore profile lookup entirely.
-        if system_prompt_override or augmented_query_template_override or greeting_template_override:
+        has_prompt_override = bool(
+            system_prompt_override or augmented_query_template_override or greeting_template_override
+        )
+        # Model-override precedence (must not change): an explicit per-call
+        # override always wins and needs no resolve; apply_production_model=False
+        # (panel preview) must NEVER read the production toggle, so the resolver
+        # coroutine is only scheduled when it's actually going to be used.
+        needs_model_resolve = chat_model_override is None and apply_production_model
+
+        # Fire the two independent Firestore reads concurrently instead of
+        # serially — each already has its own fallback on failure, so no
+        # return_exceptions handling is needed here.
+        coros: list = []
+        if not has_prompt_override:
+            coros.append(_load_active_profile(user_tier=user_tier))
+        if needs_model_resolve:
+            coros.append(self._resolve_model_override())
+        gathered = iter(await asyncio.gather(*coros)) if coros else iter(())
+
+        if has_prompt_override:
             profile = {
                 "id": "override",
                 "system_prompt": system_prompt_override or _FALLBACK_SYSTEM_PROMPT,
@@ -779,8 +797,7 @@ class LLMService:
                 "greeting_template": greeting_template_override or _FALLBACK_GREETING_TEMPLATE,
             }
         else:
-            # Resolve active profile from Firestore config_profiles collection
-            profile = await _load_active_profile(user_tier=user_tier)
+            profile = next(gathered)
         system_prompt       = profile["system_prompt"]
         augmented_template  = profile["augmented_query_template"]
         greeting_template   = profile["greeting_template"]
@@ -835,8 +852,8 @@ class LLMService:
         #   3. per-language routing                    → default
         if chat_model_override is not None:
             model_override = chat_model_override
-        elif apply_production_model:
-            model_override = await self._resolve_model_override()
+        elif needs_model_resolve:
+            model_override = next(gathered)
         else:
             model_override = None
         provider, lang_tag, model_id, use_cache, reasoning = self._select_provider(
