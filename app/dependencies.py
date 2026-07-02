@@ -30,6 +30,9 @@ from app.services import chat_model_service
 from app.services.llm import LLMService
 from app.services.providers import ChatProvider, GeminiProvider, OpenRouterProvider
 from app.services.retrieval import RetrievalService
+from app.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _firestore_client: AsyncClient | None = None
 _language_config_service: LanguageConfigService | None = None
@@ -98,14 +101,16 @@ def get_llm_service() -> LLMService:
     }
     if settings.openrouter_api_key:
         # One OpenRouter client serves any model. Registered twice:
-        #   "openrouter" — the generic instance the admin override drives (model
-        #                  supplied per request from the registry selection).
+        #   "openrouter" — the generic instance. Drives BOTH the admin override
+        #                  (model supplied per request) AND the "auto" default
+        #                  route, where it falls back to its default model
+        #                  (openrouter_chat_model = google/gemini-2.5-pro).
         #   "glm"        — the same client pinned to the GLM slug for the
         #                  per-language route (used when no override is active).
         openrouter = OpenRouterProvider(
             api_key=settings.openrouter_api_key,
             base_url=settings.openrouter_base_url,
-            model=settings.glm_model,
+            model=settings.openrouter_chat_model,
             referer=settings.openrouter_http_referer,
             title=settings.openrouter_app_title,
         )
@@ -124,6 +129,18 @@ def get_llm_service() -> LLMService:
         tag.strip() for tag in settings.glm_languages.split(",") if tag.strip()
     )
 
+    # The configured default provider ("openrouter") needs OpenRouter to be
+    # registered; if the key is absent, fall back to the always-present Vertex
+    # "gemini" provider so chat never has a dangling default. (Vertex 2.5-pro is
+    # unavailable in asia-south1, but this only bites when no OpenRouter key is set.)
+    default_provider = settings.default_chat_provider
+    if default_provider not in providers:
+        logger.warning(
+            "default_chat_provider_unavailable_falling_back",
+            wanted=default_provider, using="gemini",
+        )
+        default_provider = "gemini"
+
     async def _resolve_model_override() -> dict | None:
         """Read the live admin-panel model selection (None ⇒ per-language auto)."""
         return await chat_model_service.resolve_active_model(get_firestore_client())
@@ -132,7 +149,7 @@ def get_llm_service() -> LLMService:
         providers=providers,
         language_config=get_language_config_service(),
         suggestions_model_name=settings.vertex_llm_model,
-        default_provider=settings.default_chat_provider,
+        default_provider=default_provider,
         reasoning_effort=settings.llm_reasoning_effort,
         glm_languages=glm_languages,
         model_override_resolver=_resolve_model_override,
