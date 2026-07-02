@@ -1,7 +1,10 @@
 // src/pages/ConfigsPage.jsx
 // RAG profile (config) manager. Lists all saved prompt profiles and lets admins
-// create new ones, activate/deactivate, or delete. The active profile is used
-// by the RAG engine for all incoming chat queries.
+// create new ones, select them for testing, or delete. The `active` toggle here is
+// the EDITOR'S TEST SELECTION only (per-type single-select: one base + one festival
+// can be on together, so the LLM Prompts editor can preview the combined base+festival
+// output). It does NOT affect real users; the live base + festival overlay are set
+// deliberately in Settings → Production Prompt.
 import { useState, useEffect } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
@@ -33,7 +36,7 @@ export default function ConfigsPage() {
   async function toggleActive(p, active) {
     try {
       await api.toggleProfile(p.id, active);
-      setToast({ message: `${p.name}: ${active ? "activated" : "deactivated"}`, type: "success" });
+      setToast({ message: `${p.name}: ${active ? "on for testing — preview base+festival in the LLM Prompts editor" : "deselected"} (does not affect live users)`, type: "success" });
       refresh();
     } catch (err) {
       setToast({ message: err.message, type: "error" });
@@ -56,18 +59,24 @@ export default function ConfigsPage() {
     if (!newProfile.id.trim() || !newProfile.name.trim()) {
       setToast({ message: "ID and name required", type: "error" }); return;
     }
-    // Start new profiles from the default's content so they have something sensible
+    // Seed content by type. A FESTIVAL is layered ON TOP of the live base, so it
+    // must contain ONLY the festival-specific additions — copying the full base
+    // here would duplicate the entire base prompt once it's appended. Base/
+    // subscription profiles stand alone, so seed them from the default.
     try {
-      const def = await api.getProfile("default").catch(() => null);
+      const isFestival = newProfile.type === "festival";
+      const def = isFestival ? null : await api.getProfile("default").catch(() => null);
       const payload = {
         name: newProfile.name.trim(),
         type: newProfile.type,
         users: newProfile.users,
         description: newProfile.description.trim(),
         active: false,
-        system_prompt: def?.system_prompt || "",
-        augmented_query_template: def?.augmented_query_template || "",
-        greeting_template: def?.greeting_template || "",
+        system_prompt: isFestival
+          ? `# ${newProfile.name.trim() || "Festival"} overlay\n# Festival-only additions appended on top of the live base prompt.\n# Write only what changes for this festival (tone, greetings, themes) — do NOT repeat the base.\n`
+          : (def?.system_prompt || ""),
+        augmented_query_template: isFestival ? "" : (def?.augmented_query_template || ""),
+        greeting_template: isFestival ? "" : (def?.greeting_template || ""),
       };
       await api.upsertProfile(newProfile.id.trim().toLowerCase(), payload);
       setToast({ message: `Created "${newProfile.name}". Edit it in the LLM Prompts page.`, type: "success" });
@@ -132,7 +141,7 @@ export default function ConfigsPage() {
               <Btn onClick={() => setShowNew(false)}>Cancel</Btn>
             </div>
             <p style={{ fontSize: "0.68rem", color: t.textFaint, marginTop: 10 }}>
-              New profiles are inactive by default. Edit their prompts on the LLM Prompts page, then toggle active here.
+              New profiles are inactive by default. Toggling is for <strong>testing</strong> only and is per-type single-select: one <strong>base</strong> + one <strong>festival</strong> can be on together, and the LLM Prompts editor previews them <strong>combined</strong> (two bases / two festivals can't). Nothing here reaches real users — to go live, set the base and (optionally) the festival overlay in Settings → Production Prompt.
             </p>
           </div>
         )}
@@ -149,9 +158,10 @@ export default function ConfigsPage() {
                 boxShadow: p.active ? "0 0 0 1px rgba(212,168,67,0.12)" : "none",
               }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                     <span style={{ fontSize: "0.88rem", fontWeight: 600, color: t.text }}>{p.name}</span>
                     <Badge color={p.type === "festival" ? "accent" : p.type === "subscription" ? "accent2" : "muted"}>{p.type}</Badge>
+                    {p.active && <Badge color="accent2">editing</Badge>}
                   </div>
                   <Toggle on={p.active} onChange={(v) => toggleActive(p, v)}/>
                 </div>
@@ -178,13 +188,12 @@ export default function ConfigsPage() {
         )}
 
         <div style={{ marginTop: 16, padding: 12, background: t.surface2, border: `1px dashed ${t.border}`, borderRadius: 10, fontSize: "0.72rem", color: t.textMuted, lineHeight: 1.6 }}>
-          <strong style={{ color: t.textSoft }}>How activation works:</strong> When a user sends a query, the RAG engine picks the first match from:
+          <strong style={{ color: t.textSoft }}>This page is for testing, not going live.</strong> Toggles pick what the LLM Prompts editor previews. Real users are unaffected.
           <ol style={{ margin: "6px 0 0 20px", padding: 0 }}>
-            <li>Active festival profile</li>
-            <li>Active subscription profile matching the user's tier</li>
-            <li>Active base profile (usually "Default")</li>
+            <li><strong>Test combined</strong> — toggle one base + one festival on (per-type single-select). The LLM Prompts editor previews them <strong>combined</strong>, exactly as production composes base + festival, so you can finalize the pairing.</li>
+            <li><strong>Go live in Settings</strong> — when happy, set the live <strong>base</strong> and (optionally) the live <strong>festival overlay</strong> in Settings → Production Prompt. The overlay's system prompt is appended on top of the base — write only the festival-specific additions.</li>
           </ol>
-          Only one festival can be active at a time — activating a new one deactivates the others.
+          This split exists so a base+festival combo can be fully tested before it ever reaches users.
         </div>
       </div>
     </div>

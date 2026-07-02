@@ -387,9 +387,10 @@ def _build_ws_app(retrieval_chunks, llm_tokens, auth_valid=True):
     app = FastAPI()
     app.include_router(router)
 
-    class _FakeRetrieval:
-        async def retrieve(self, query, **kwargs):
-            return retrieval_chunks
+    # LLM-DIRECT MODE: retrieval is disabled; the chat path no longer calls
+    # get_retrieval_service. retrieval_chunks is accepted for backward-compat
+    # with callers but is ignored — chunks are always empty.
+    _ = retrieval_chunks
 
     class _FakeLLM:
         async def generate_stream(self, *args, **kwargs):
@@ -401,8 +402,7 @@ def _build_ws_app(retrieval_chunks, llm_tokens, auth_valid=True):
 
     history = _FakeHistoryService()
 
-    with patch("app.routers.chat.get_retrieval_service", return_value=_FakeRetrieval()), \
-         patch("app.routers.chat.get_llm_service", return_value=_FakeLLM()), \
+    with patch("app.routers.chat.get_llm_service", return_value=_FakeLLM()), \
          patch("app.routers.chat.get_chat_history_service", return_value=history), \
          patch("app.routers.chat.validate_ws_api_key", new_callable=AsyncMock, return_value=auth_valid):
         yield app, history
@@ -410,12 +410,11 @@ def _build_ws_app(retrieval_chunks, llm_tokens, auth_valid=True):
 
 class TestWSCorrectionFrame:
 
-    def test_correction_frame_sent_and_history_sanitized(self):
-        """LLM hallucinates a Gita citation; context is Skanda Purana only.
-
-        Checks:
-          1. A 'correction' WS frame is received with the Gita block removed.
-          2. Chat history stores the sanitized (no Gita) text.
+    def test_no_sanitization_in_llm_direct_mode(self):
+        """LLM-DIRECT MODE: retrieval is disabled, so allowed_titles is always
+        empty and the citation sanitizer is a no-op. Any citation the model
+        produces from its own knowledge is kept verbatim — no 'correction' frame
+        is sent and history stores the response unchanged.
         """
         chunks = [_FakeChunk("c1", "Barbarika's story", "en", {"title": "Skanda Purana"})]
         gita_response = [
@@ -437,23 +436,18 @@ class TestWSCorrectionFrame:
                     "uid": "uid-1",
                     "god": "khatoo_shyam",
                 }))
-                # Sanitizer fires → 'correction' is the last frame for this query.
-                # Stop there; reading further would deadlock (server awaits next query).
-                messages = _ws_collect(ws, stop_types={"correction", "error"})
+                # No sanitization → no correction frame → 'done' is the last frame.
+                messages = _ws_collect(ws, stop_types={"done", "error"})
 
         types = [m["type"] for m in messages]
         assert "token" in types
         assert "sources" in types
         assert "done" in types
-        assert "correction" in types, f"Expected 'correction'; got: {types}"
+        assert "correction" not in types, f"Did not expect 'correction'; got: {types}"
 
-        correction = next(m for m in messages if m["type"] == "correction")
-        assert "Bhagavad Gita" not in correction["text"]
-        assert "Bas saccha prem chahiye." in correction["text"]
-
-        # History must store the sanitized version
+        # History stores the model's response unchanged (citation preserved).
         assistant = next(m for m in history.saved if m["role"] == "assistant")
-        assert "Bhagavad Gita" not in assistant["content"]
+        assert "Bhagavad Gita" in assistant["content"]
         assert "Bas saccha prem chahiye." in assistant["content"]
 
     def test_no_correction_when_citation_is_allowed(self):
@@ -549,8 +543,10 @@ def _mock_llm_svc(tokens):
 
 class TestSSECorrectionEvent:
 
-    def test_correction_event_emitted_for_forbidden_citation(self):
-        """SSE: Gita citation stripped when only Skanda Purana was retrieved."""
+    def test_no_correction_event_in_llm_direct_mode(self):
+        """LLM-DIRECT MODE: retrieval is disabled, so allowed_titles is empty and
+        the sanitizer is a no-op. Any citation the model produces is kept — no
+        'correction' event is emitted and the tokens stream through verbatim."""
         app = _make_admin_app()
         chunks = [_chunk("Skanda Purana", "Barbarika's story")]
         tokens = [
@@ -577,17 +573,17 @@ class TestSSECorrectionEvent:
         events = _parse_sse(r.text)
         types = [e["type"] for e in events]
 
-        assert "correction" in types, f"Expected correction event; got: {types}"
-        correction = next(e for e in events if e["type"] == "correction")
-        assert "Bhagavad Gita" not in correction["text"]
-        assert "Bas saccha prem." in correction["text"]
-
-        # done must still appear
+        assert "correction" not in types, f"Did not expect correction; got: {types}"
         assert "done" in types
+        # The model's citation streams through unchanged.
+        streamed = "".join(e["content"] for e in events if e["type"] == "token")
+        assert "Bhagavad Gita" in streamed
 
-    def test_valid_citation_kept_but_verse_number_stripped(self):
-        """SSE: an allowed citation is NOT removed, but its (unreliable) verse
-        number IS stripped — scripture name stays, the number goes."""
+    def test_verse_numbers_kept_in_llm_direct_mode(self):
+        """LLM-DIRECT MODE: with no retrieved context, the verse-number stripper
+        is skipped (it only ran for corpus-cited turns). The model is trusted to
+        supply correct numbers from its own knowledge, so '2.1' is preserved and
+        no 'correction' event fires."""
         app = _make_admin_app()
         chunks = [_chunk("Skanda Purana", "Barbarika's story")]
         tokens = [
@@ -611,11 +607,11 @@ class TestSSECorrectionEvent:
 
         events = _parse_sse(r.text)
         types = [e["type"] for e in events]
-        assert "correction" in types  # number-strip emits a correction
-        correction = next(e for e in events if e["type"] == "correction")
-        assert "Skanda Purana" in correction["text"]   # citation preserved
-        assert "2.1" not in correction["text"]          # verse number dropped
+        assert "correction" not in types
         assert "done" in types
+        streamed = "".join(e["content"] for e in events if e["type"] == "token")
+        assert "Skanda Purana" in streamed
+        assert "2.1" in streamed   # verse number preserved (not stripped)
 
     def test_no_correction_event_when_no_context_retrieved(self):
         """SSE: No chunks → sanitizer disabled → no correction even with Gita citation."""

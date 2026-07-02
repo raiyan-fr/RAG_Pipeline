@@ -1,0 +1,301 @@
+"""Tests for the per-deity prompt layer (feat/per-deity-prompt-layer).
+
+Covers:
+  - V7 base is deity-NEUTRAL (Krishna-specific examples stripped) yet preserves
+    all of V6's behavioural machinery (headers/word limits intact).
+  - prompt_deities: structured personas, scripture canon (allowed/forbidden),
+    render_identity_block, alias resolution + unknown-god fallback.
+  - The load-bearing guard: every non-Krishna deity forbids the Bhagavad Gita;
+    Krishna allows it and forbids none of its own.
+  - llm.py string surfaces (_DEITY_PERSONALITY / _DEFAULT_DEITY_PERSONALITY /
+    _DEITY_BEHAVIOR_OVERRIDES) stay importable and consistent with the module.
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.services import prompt_defaults as pd
+from app.services.prompt_deities import (
+    CANONICAL_GODS,
+    DEFAULT_PERSONA,
+    DEITY_PERSONAS,
+    normalize_god_key,
+    render_identity_block,
+    resolve_persona,
+)
+
+
+# ── V7 neutrality ────────────────────────────────────────────────────────────
+
+KRISHNA_SPECIFIC_TOKENS = ["Arjun", "Gita 2.47", "Kali-Santarana", "Narada Bhakti"]
+
+
+@pytest.mark.parametrize("attr", [
+    "V7_SYSTEM_PROMPT", "V7_AUGMENTED_TEMPLATE", "V7_FALLBACK_SYSTEM_PROMPT",
+    "V7_GREETING_TEMPLATE",
+])
+def test_v7_is_deity_neutral(attr):
+    text = getattr(pd, attr)
+    for token in KRISHNA_SPECIFIC_TOKENS:
+        assert token not in text, f"{attr} still contains Krishna-specific token {token!r}"
+
+
+def test_v7_preserves_v6_behavioural_machinery():
+    """V7 only strips examples — every behavioural section from V6 must survive."""
+    v7 = pd.V7_SYSTEM_PROMPT
+    for header in (
+        "THREE-TURN RESPONSE STRUCTURE",
+        "SAFE MESSAGING RULE",
+        "CRISIS STATE DETECTION",
+        "WORD LIMIT",
+        "LANGUAGE RULE",
+        "RETURN TO LISTENING",
+    ):
+        assert header in v7, f"V7 lost behavioural section {header!r}"
+
+
+def test_v7_derivation_is_close_to_v6_length():
+    """Sanity: V7 is V6 with small edits, not a rewrite."""
+    assert abs(len(pd.V7_SYSTEM_PROMPT) - len(pd.V6_SYSTEM_PROMPT)) < 1500
+
+
+# ── V11 base (stage-machine, deity-neutral) ──────────────────────────────────
+
+@pytest.mark.parametrize("attr", [
+    "V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT",
+    "V11_AUGMENTED_TEMPLATE", "V11_GREETING_TEMPLATE",
+])
+def test_v11_base_is_deity_neutral(attr):
+    text = getattr(pd, attr)
+    for token in ["Krishna", "Arjun", "Bhagavad Gita", "Shiva", "Parvati", "Shiv Puran"]:
+        assert token not in text, f"{attr} leaks deity-specific token {token!r}"
+
+
+@pytest.mark.parametrize("attr", ["V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT", "V11_GREETING_TEMPLATE"])
+def test_v11_defers_to_deity_identity(attr):
+    assert "DEITY IDENTITY" in getattr(pd, attr)
+
+
+def test_v11_is_the_five_stage_machine():
+    sp = pd.V11_SYSTEM_PROMPT
+    for stage in ("UNDERSTAND", "WISDOM", "PRACTICE", "LISTEN", "ANSWER"):
+        assert stage in sp
+    assert "HEART OF IT" in sp          # the 4th understanding check (new in v11)
+
+
+def test_v11_augmented_keeps_context_text_placeholder():
+    # LLM-direct: kept but injects empty (per the source doc's structure)
+    assert "{context_text}" in pd.V11_AUGMENTED_TEMPLATE
+    for ph in ("{lang_instruction}", "{greeting_rule}", "{query}"):
+        assert ph in pd.V11_AUGMENTED_TEMPLATE
+
+
+# ── deity worked-examples layer (appended late, deity-specific) ───────────────
+
+def test_krishna_and_shiva_have_worked_examples():
+    assert "Bhagavad Gita 2.20" in DEITY_PERSONAS["krishna"].examples
+    assert "jalabhishek" in DEITY_PERSONAS["shiva"].examples
+
+
+def test_examples_are_not_in_the_prepended_identity_block():
+    """Examples go LATE (llm.py appends them), NOT in the prepended identity block."""
+    block = render_identity_block(DEITY_PERSONAS["krishna"])
+    assert "Bhagavad Gita 2.20" not in block   # that lives in .examples, appended later
+
+
+def test_shiva_practice_preference_is_puja_first():
+    assert "LEAD WITH A PUJA" in DEITY_PERSONAS["shiva"].behavior_overrides
+
+
+def test_deity_without_examples_is_empty_not_missing():
+    # Deities we haven't authored V11 examples for simply carry an empty string.
+    assert DEITY_PERSONAS["ganesh"].examples == ""
+
+
+# ── Scripture canon: the load-bearing guard in LLM-direct mode ───────────────
+
+NON_KRISHNA = [g for g in DEITY_PERSONAS if g != "krishna"]
+
+
+@pytest.mark.parametrize("god", NON_KRISHNA)
+def test_non_krishna_deities_forbid_the_gita(god):
+    persona = DEITY_PERSONAS[god]
+    forbidden_joined = " ".join(persona.forbidden_scriptures)
+    assert "Bhagavad Gita" in forbidden_joined or "Gita" in forbidden_joined, (
+        f"{god} does not explicitly forbid the Gita — it could leak Krishna's scripture"
+    )
+
+
+def test_krishna_allows_gita_and_forbids_none_of_its_own():
+    k = DEITY_PERSONAS["krishna"]
+    assert any("Gita" in s.name for s in k.allowed_scriptures)
+    assert not any("Gita" in s for s in k.forbidden_scriptures)
+
+
+# ── Per-scripture addressee ("whom you spoke to") ────────────────────────────
+
+def test_krishna_gita_addressed_to_arjun():
+    gita = next(s for s in DEITY_PERSONAS["krishna"].allowed_scriptures if "Gita" in s.name)
+    assert gita.addressed_to == "Arjun"
+
+
+def test_shiva_shiv_puran_addressed_to_parvati():
+    puran = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if "Shiv Puran" in s.name)
+    assert puran.addressed_to == "Parvati"
+
+
+@pytest.mark.parametrize("god,scripture_substr,listener", [
+    ("krishna", "Bhagavad Gita", "Arjun"),
+    ("krishna", "Srimad Bhagavatam", "Uddhava"),
+    ("shiva", "Shiv Puran", "Parvati"),
+    ("maata_rani", "Devi Bhagavatam", "Himalaya"),
+])
+def test_researched_addressees(god, scripture_substr, listener):
+    """Speaker→listener pairs grounded in the source texts (see module comments)."""
+    s = next(s for s in DEITY_PERSONAS[god].allowed_scriptures if scripture_substr in s.name)
+    assert s.addressed_to == listener
+
+
+def test_narrated_texts_have_no_listener():
+    """Hymns / narrated texts the deity does not speak carry no addressee."""
+    for god, substr in [
+        ("krishna", "Narada Bhakti"), ("lakshmi", "Sri Suktam"),
+        ("ganesh", "Ganapati"), ("maata_rani", "Durga Saptashati"),
+        ("kali", "Karpuradi"),
+    ]:
+        s = next(s for s in DEITY_PERSONAS[god].allowed_scriptures if substr in s.name)
+        assert s.addressed_to == "", f"{god}/{substr} should have no named listener"
+
+
+def test_render_emits_spoken_attribution_for_named_listener():
+    krishna = render_identity_block(DEITY_PERSONAS["krishna"])
+    assert "WORDS YOU SPOKE" in krishna
+    assert "Bhagavad Gita → Arjun" in krishna
+    assert "Srimad Bhagavatam → Uddhava" in krishna
+
+    shiva = render_identity_block(DEITY_PERSONAS["shiva"])
+    assert "Shiv Puran → Parvati" in shiva
+
+
+def test_about_deity_texts_render_as_praise_not_speech():
+    """Ganesh's canon is hymns/Puranas ABOUT him — must render the 'composed about
+    you' guidance, never a spoken-words block."""
+    ganesh = render_identity_block(DEITY_PERSONAS["ganesh"])
+    assert "COMPOSED ABOUT YOU" in ganesh
+    assert "WORDS YOU SPOKE" not in ganesh  # nothing Ganesh personally spoke
+
+
+def test_attribution_phrasing_is_trilingual_and_language_bound():
+    """Phrasing must be given in English + Hinglish + Hindi (Devanagari), and be
+    tied to the user's CURRENT language — not locked to Hinglish."""
+    krishna = render_identity_block(DEITY_PERSONAS["krishna"])
+    # 'about-me' template in all three languages
+    assert "as it is sung of me" in krishna                 # English
+    assert "mere baare mein kaha gaya hai" in krishna       # Hinglish
+    assert "मेरे बारे में कहा गया है" in krishna              # Hindi (Devanagari)
+    # 'spoke' template in all three languages
+    assert "I said to Arjun" in krishna                     # English
+    assert "Maine Arjun se kaha tha" in krishna             # Hinglish
+    assert "मैंने अर्जुन से कहा था" in krishna                # Hindi (Devanagari)
+    # explicitly bound to the detected language, not one fixed language
+    assert "user's current language" in krishna
+
+
+def test_scripture_spoken_and_about_are_mutually_exclusive():
+    for persona in DEITY_PERSONAS.values():
+        for s in persona.allowed_scriptures:
+            assert not (s.addressed_to and s.about_deity), (
+                f"{persona.id}/{s.name}: cannot be both spoken-to and about-the-deity"
+            )
+
+
+@pytest.mark.parametrize("god", list(DEITY_PERSONAS))
+def test_every_persona_has_a_scripture_canon(god):
+    """Every deity must declare at least allowed scriptures (canon is required)."""
+    assert DEITY_PERSONAS[god].allowed_scriptures, f"{god} has no allowed scriptures"
+
+
+@pytest.mark.parametrize("god", list(DEITY_PERSONAS))
+def test_render_includes_canon_and_forbidden_markers(god):
+    block = render_identity_block(DEITY_PERSONAS[god])
+    assert "YOUR SCRIPTURE CANON" in block
+    if DEITY_PERSONAS[god].forbidden_scriptures:
+        assert "FORBIDDEN SCRIPTURES" in block
+
+
+def test_default_persona_has_no_canon_and_renders():
+    """The formless-divine default deliberately has no fixed canon."""
+    assert not DEFAULT_PERSONA.allowed_scriptures
+    block = render_identity_block(DEFAULT_PERSONA)
+    assert "DEITY IDENTITY" in block
+    assert "YOUR SCRIPTURE CANON" not in block
+
+
+# ── Format example integrity: only where an authentic verse exists ───────────
+
+def test_only_krishna_and_shiva_ship_a_format_example():
+    """Format examples embed a concrete shloka — provide only where authentic,
+    never fabricate one just to fill the field."""
+    with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
+    assert with_example == {"krishna", "shiva"}
+
+
+# ── Alias resolution + unknown-god fallback (god-id contract) ────────────────
+
+@pytest.mark.parametrize("alias,expected", [
+    ("khatushyam", "khatoo_shyam"),
+    ("khatushaam", "khatoo_shyam"),
+    ("kali_maa", "kali"),
+    ("maa_kali", "kali"),
+    ("kaali", "kali"),
+    ("ganesha", "ganesh"),
+    ("durga", "maata_rani"),
+    ("ambe_maa", "maata_rani"),
+    ("laxmi", "lakshmi"),
+    ("KRISHNA", "krishna"),
+    ("  Shiva  ", "shiva"),
+])
+def test_normalize_god_key_aliases(alias, expected):
+    assert normalize_god_key(alias) == expected
+
+
+def test_resolve_persona_known():
+    persona, known = resolve_persona("khatushyam")
+    assert known is True
+    assert persona.id == "khatoo_shyam"
+
+
+@pytest.mark.parametrize("god", [None, "", "  ", "zeus", "unknown_deity_xyz"])
+def test_resolve_persona_unknown_falls_back_to_default(god):
+    persona, known = resolve_persona(god)
+    assert known is False
+    assert persona is DEFAULT_PERSONA
+
+
+def test_canonical_gods_matches_personas():
+    assert CANONICAL_GODS == frozenset(DEITY_PERSONAS)
+
+
+# ── behaviour overrides (late-injection) ─────────────────────────────────────
+
+def test_shiva_has_crisis_behavior_override():
+    assert DEITY_PERSONAS["shiva"].behavior_overrides
+    assert "CRISIS" in DEITY_PERSONAS["shiva"].behavior_overrides.upper()
+
+
+def test_krishna_has_no_behavior_override():
+    assert DEITY_PERSONAS["krishna"].behavior_overrides == ""
+
+
+# ── llm.py string surface stays consistent with the module ───────────────────
+
+def test_llm_surface_matches_module():
+    from app.services.llm import (
+        _DEITY_PERSONALITY, _DEFAULT_DEITY_PERSONALITY, _DEITY_BEHAVIOR_OVERRIDES,
+    )
+    assert set(_DEITY_PERSONALITY) == set(DEITY_PERSONAS)
+    assert _DEITY_PERSONALITY["shiva"] == render_identity_block(DEITY_PERSONAS["shiva"])
+    assert _DEFAULT_DEITY_PERSONALITY == render_identity_block(DEFAULT_PERSONA)
+    # Overrides surface only carries deities that actually define one.
+    assert "shiva" in _DEITY_BEHAVIOR_OVERRIDES
+    assert "krishna" not in _DEITY_BEHAVIOR_OVERRIDES

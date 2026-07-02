@@ -12,53 +12,58 @@ from app.services import llm
 
 
 class TestFallbackPromptContent:
-    """Verify the v2 system prompt contains the required rule sections."""
+    """Verify the V6 BRIEF fallback system prompt (V6_FALLBACK_SYSTEM_PROMPT, used
+    only when Firestore is unreachable) still carries the required rule sections.
+
+    The brief uses condensed section names vs the full V6 prompt, so these assert
+    the brief's actual wording — not the longer seeded-profile phrasing."""
 
     def test_system_prompt_identity_section_present(self):
         """System prompt must define first-person identity rules."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "IDENTITY" in sp
         assert "first person" in sp.lower()
-        assert "FORBIDDEN" in sp
+        assert "NEVER" in sp          # forbidden third-person markers
 
-    def test_system_prompt_emotional_attunement_section(self):
-        """Emotional attunement rule must be present."""
+    def test_system_prompt_understanding_before_wisdom(self):
+        """V11 stage machine: UNDERSTAND precedes WISDOM; WISDOM withholds practice."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "EMOTIONAL ATTUNEMENT" in sp
-        assert "pain" in sp.lower()
+        assert "UNDERSTAND" in sp and "WISDOM" in sp
+        assert "HEART OF IT" in sp        # the 4th understanding check
+        assert "No practice here" in sp   # wisdom stage withholds the practice
 
     def test_system_prompt_scripture_quote_format(self):
         """Scripture blockquote format must be described."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "SCRIPTURE QUOTE FORMAT" in sp
+        assert "SCRIPTURE FORMAT" in sp
         assert ">" in sp
         assert "blockquote" in sp.lower()
 
-    def test_system_prompt_remedy_followup_rule(self):
-        """Remedy follow-up rule must be in closing rules."""
+    def test_system_prompt_practice_followon_rule(self):
+        """Repeat 'what to do' requests must reuse the same practice, not a new one."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "REMEDY FOLLOW-UP RULE" in sp
-        assert "come back" in sp.lower() or "wapas aana" in sp.lower() or "kal" in sp.lower()
+        assert "once per session" in sp
+        assert "same practice" in sp
 
     def test_system_prompt_pooja_recommendation_rules(self):
-        """Pooja/chant recommendation guidelines must be present (V4: Turn-3-only model)."""
+        """PRACTICE stage present, incl. the no-sales-words brand guardrail."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "PUJA RECOMMENDATION" in sp
-        assert "once per session" in sp.lower() or "ONCE per session" in sp
+        assert "PRACTICE" in sp
+        assert "once per session" in sp
         assert "product" in sp.lower() and "purchase" in sp.lower()
 
     def test_system_prompt_language_rule(self):
-        """Language rule must require detecting language from conversation."""
+        """Language rule must key off Devanagari / Hindi grammatical words."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "LANGUAGE RULE" in sp
+        assert "LANGUAGE" in sp
         assert "Devanagari" in sp
-        assert "Hinglish" in sp
+        assert "Hindi" in sp
 
     def test_system_prompt_word_limit(self):
-        """Word limit rules must distinguish understanding vs wisdom turns."""
+        """Word limit rules must cap normal (100) and hard-cap (150) turns."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "100 words" in sp
-        assert "150 words" in sp
+        assert "150" in sp
 
     def test_system_prompt_no_pooja_hint_placeholder(self):
         """System prompt must NOT contain {pooja_hint} — removed in v2."""
@@ -71,17 +76,21 @@ class TestFallbackPromptContent:
         assert "{pooja_hint}" not in tmpl
 
     def test_augmented_template_has_required_placeholders(self):
-        """Augmented template has all expected substitution variables."""
+        """Augmented template has all expected substitution variables.
+
+        V11 keeps the {context_text} placeholder from its source doc; under
+        LLM-direct it simply injects empty (no external KB).
+        """
         tmpl = llm._FALLBACK_AUGMENTED_TEMPLATE
         assert "{context_text}" in tmpl
         assert "{lang_instruction}" in tmpl
         assert "{greeting_rule}" in tmpl
         assert "{query}" in tmpl
 
-    def test_augmented_template_internal_sources_label(self):
-        """Augmented template uses 'INTERNAL RETRIEVED SOURCES' header."""
+    def test_augmented_template_no_retrieved_sources_label(self):
+        """LLM-DIRECT MODE: the 'INTERNAL RETRIEVED SOURCES' block is removed."""
         tmpl = llm._FALLBACK_AUGMENTED_TEMPLATE
-        assert "INTERNAL RETRIEVED SOURCES" in tmpl
+        assert "INTERNAL RETRIEVED SOURCES" not in tmpl
 
     def test_greeting_template_has_required_placeholders(self):
         """Greeting template has all expected substitution variables."""
@@ -91,8 +100,8 @@ class TestFallbackPromptContent:
         assert "{query}" in tmpl
 
     def test_greeting_template_mode_label(self):
-        """Greeting template has GREETING_ONLY mode label."""
-        assert "GREETING_ONLY" in llm._FALLBACK_GREETING_TEMPLATE
+        """V11 greeting template uses the 'GREETING MODE' label."""
+        assert "GREETING MODE" in llm._FALLBACK_GREETING_TEMPLATE
 
 
 class TestLanguageInstructionDetection:

@@ -18,6 +18,7 @@ import SettingsPage from "./pages/SettingsPage.jsx";
 import ClientsPage from "./pages/ClientsPage.jsx";
 import VoiceProfilesPage from "./pages/VoiceProfilesPage.jsx";
 import DeityMappingsPage from "./pages/DeityMappingsPage.jsx";
+import DeityPersonasPage from "./pages/DeityPersonasPage.jsx";
 import FeedbackPage from "./pages/FeedbackPage.jsx";
 import HindiRomanWordsPage from "./pages/HindiRomanWordsPage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
@@ -99,6 +100,7 @@ export default function App() {
             {page === "configs"   && <ConfigsPage />}
             {page === "voice"    && <VoiceProfilesPage />}
             {page === "deity-map" && <DeityMappingsPage />}
+            {page === "deity-persona" && <DeityPersonasPage />}
             {page === "feedback"     && <FeedbackPage />}
             {page === "hindi-words"  && <HindiRomanWordsPage />}
             {page === "settings"     && <SettingsPage />}

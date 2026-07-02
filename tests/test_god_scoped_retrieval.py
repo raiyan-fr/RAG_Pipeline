@@ -183,27 +183,24 @@ async def _token_gen(*tokens):
         yield t
 
 
-def test_prompt_test_endpoint_passes_god_to_retrieval():
-    """god field in request body must be forwarded to retrieval_svc.retrieve()."""
+def test_prompt_test_endpoint_passes_god_to_llm():
+    """LLM-DIRECT MODE: retrieval is disabled, but the god field must still be
+    forwarded to llm_svc.generate_stream() so deity persona is applied."""
     app = _make_app()
 
     captured = {}
 
-    async def _capture_retrieve(query, top_k=None, god=None):
-        captured["god"] = god
-        return []
-
-    mock_ret = MagicMock()
-    mock_ret.retrieve = _capture_retrieve
+    async def _capture_gen(*args, **kwargs):
+        captured["god"] = kwargs.get("god")
+        yield "ok"
 
     mock_llm = MagicMock()
-    mock_llm.generate_stream = MagicMock(return_value=_token_gen("ok"))
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
     mock_llm.generate_suggestions = AsyncMock(return_value=[])
 
     from fastapi.testclient import TestClient
 
-    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
-         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+    with patch("app.dependencies.get_llm_service", return_value=mock_llm):
         with TestClient(app) as client:
             client.post(
                 "/admin/api/profiles/test",
@@ -214,24 +211,21 @@ def test_prompt_test_endpoint_passes_god_to_retrieval():
 
 
 def test_prompt_test_endpoint_no_god_passes_none():
-    """When god is omitted, retrieval_svc.retrieve() receives god=None."""
+    """When god is omitted, llm_svc.generate_stream() receives god=None."""
     app = _make_app()
     captured = {}
 
-    async def _capture_retrieve(query, top_k=None, god=None):
-        captured["god"] = god
-        return []
+    async def _capture_gen(*args, **kwargs):
+        captured["god"] = kwargs.get("god")
+        yield "ok"
 
-    mock_ret = MagicMock()
-    mock_ret.retrieve = _capture_retrieve
     mock_llm = MagicMock()
-    mock_llm.generate_stream = MagicMock(return_value=_token_gen("ok"))
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
     mock_llm.generate_suggestions = AsyncMock(return_value=[])
 
     from fastapi.testclient import TestClient
 
-    with patch("app.dependencies.get_retrieval_service", return_value=mock_ret), \
-         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+    with patch("app.dependencies.get_llm_service", return_value=mock_llm):
         with TestClient(app) as client:
             client.post(
                 "/admin/api/profiles/test",

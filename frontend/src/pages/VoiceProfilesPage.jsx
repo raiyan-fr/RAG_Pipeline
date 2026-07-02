@@ -575,6 +575,9 @@ export default function VoiceProfilesPage() {
               Configure TTS voice, speaking tempo, and personality style.
               {!isBuiltin && <span style={{ marginLeft: 8, color: "#a78bfa", fontSize: "0.72rem", background: "rgba(139,92,246,0.15)", padding: "1px 6px", borderRadius: 3 }}>Custom deity</span>}
             </div>
+            <div style={{ ...S.hdrSub, color: t.accent, marginTop: 3 }}>
+              This only changes how the voice <strong>sounds</strong> (TTS) — not what the deity says in chat. For chat identity + scripture, use the <strong>Deity Personas</strong> tab.
+            </div>
           </div>
           {dirty && <div style={S.dirtyChip}><div style={S.dirtyDot}/> Unsaved changes</div>}
         </div>

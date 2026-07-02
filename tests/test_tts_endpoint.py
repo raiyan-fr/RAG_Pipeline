@@ -268,7 +268,13 @@ class TestLLMDeityAliasNormalisation:
         block = _DEITY_PERSONALITY.get("saraswati", _DEFAULT_DEITY_PERSONALITY)
         assert block is _DEFAULT_DEITY_PERSONALITY
 
-    @pytest.mark.parametrize("god", ["krishna", "shiva", "rama", "vishnu", "hanuman", "ganesh", "devi"])
+    # Canonical chat deities = the gods on the voice profile page
+    # (rag-engine admin _GEMINI_DEITY_CFG). A god gets a chat persona ONLY if it
+    # is a voice profile — rama/vishnu/hanuman/devi are intentionally absent.
+    @pytest.mark.parametrize("god", [
+        "krishna", "shiva", "ganesh", "khatoo_shyam",
+        "kali", "lakshmi", "maata_rani", "bangla_muki_baba",
+    ])
     def test_all_canonical_gods_have_personality_entry(self, god):
         from app.services.llm import _DEITY_PERSONALITY
         assert god in _DEITY_PERSONALITY, f"Missing personality entry for '{god}'"
