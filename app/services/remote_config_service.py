@@ -128,16 +128,29 @@ class RemoteConfigService:
             ) from exc
 
     def _get_template(self):
+        # NOTE: used only by the (write) _publish_parameter path. Reads go through
+        # the async _read_parameter below. This returns a coroutine; the publish
+        # path is separately non-functional on firebase-admin — the RC *management*
+        # API (validate/publish/Parameter/DefaultValue) is not in the Python SDK,
+        # so publishing needs the Remote Config REST API. Reading works.
         from firebase_admin import remote_config
         return remote_config.get_server_template()
 
-    def _read_parameter(self, key: str) -> Any:
+    async def _read_parameter(self, key: str) -> Any:
+        """Read a JSON-valued Remote Config parameter via the server template.
+
+        firebase-admin 6.x: get_server_template() is ASYNC and the value is read
+        through the evaluated ServerConfig (get_string) — there is no synchronous
+        `.parameters` map. Returns the parsed JSON, or None if unset/unreadable.
+        """
         try:
-            template = self._get_template()
-            param = template.parameters.get(key)
-            if param and param.default_value and param.default_value.value:
-                return json.loads(param.default_value.value)
-        except Exception as exc:
+            from firebase_admin import remote_config  # noqa: PLC0415
+            template = await remote_config.get_server_template()
+            config = template.evaluate()
+            raw = config.get_string(key)
+            if raw:
+                return json.loads(raw)
+        except Exception as exc:  # noqa: BLE001
             logger.warning("rc_read_failed", key=key, error=str(exc))
         return None
 
@@ -161,11 +174,11 @@ class RemoteConfigService:
 
     async def get_current_gods(self) -> list[dict[str, Any]]:
         self._ensure_init()
-        return self._read_parameter("gods") or []
+        return (await self._read_parameter("gods")) or []
 
     async def get_current_god_books(self) -> dict[str, list[dict]]:
         self._ensure_init()
-        return self._read_parameter("god_books") or {}
+        return (await self._read_parameter("god_books")) or {}
 
     # ── Main sync method (called after scripture upload) ────────────────
 
