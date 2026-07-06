@@ -30,6 +30,10 @@ export default function SettingsPage() {
   const [profiles, setProfiles] = useState([]);
   const [prodProfile, setProdProfile] = useState({ profile_id: null });
   const [festProfile, setFestProfile] = useState({ profile_id: null });
+  const [chatSettings, setChatSettings] = useState({
+    test: { rag_enabled: true, show_verse_numbers: true },
+    live: { rag_enabled: true, show_verse_numbers: true },
+  });
 
   async function loadAll() {
     try {
@@ -44,6 +48,7 @@ export default function SettingsPage() {
     try { const pl = await api.listProfiles(); setProfiles(pl.profiles || []); } catch {}
     try { const pp = await api.productionProfile(); setProdProfile(pp); } catch {}
     try { const fp = await api.festivalProfile(); setFestProfile(fp); } catch {}
+    try { const cs = await api.getChatSettings(); setChatSettings({ test: cs.test, live: cs.live }); } catch {}
     if (user.role !== ROLES.DEVELOPER) {
       try { const u = await api.listUsers(); setTeamUsers(u.users || []); } catch {}
     }
@@ -117,6 +122,22 @@ export default function SettingsPage() {
         type: "success",
       });
     } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function toggleChatSetting(scope, key, value) {
+    const prev = chatSettings;
+    // optimistic update so the switch feels instant
+    setChatSettings({ ...prev, [scope]: { ...prev[scope], [key]: value } });
+    try {
+      const res = await api.setChatSettings(scope, { [key]: value });
+      setChatSettings({ test: res.test, live: res.live });
+      const where = scope === "live" ? "Live app" : "Test panel";
+      const what = key === "rag_enabled" ? "RAG retrieval" : "Verse numbers";
+      setToast({ message: `${where}: ${what} ${value ? "ON" : "OFF"}`, type: "success" });
+    } catch (err) {
+      setChatSettings(prev);  // revert on failure
+      setToast({ message: err.message, type: "error" });
+    }
   }
 
   async function saveChatModel() {
@@ -420,6 +441,38 @@ export default function SettingsPage() {
                 Enable <strong>cache</strong> only for Anthropic / Qwen models (they need an explicit breakpoint). OpenAI, Gemini, DeepSeek, Grok, Groq &amp; Moonshot cache automatically.
               </p>
             </div>
+          </Section>
+        )}
+
+        {/* RAG & CHAT BEHAVIOUR — super_admin only. Two independent scopes:
+            "test" drives this admin RAG panel preview, "live" drives the real
+            app chat. Tune in test, then flip live. */}
+        {user.role === ROLES.SUPER_ADMIN && (
+          <Section title="RAG & Chat Behaviour" action={
+            <Badge color={chatSettings.live.rag_enabled ? "success" : "muted"}>
+              live RAG {chatSettings.live.rag_enabled ? "on" : "off"}
+            </Badge>
+          }>
+            <div style={{ padding: "8px 16px", fontSize: "0.64rem", color: t.textFaint, borderBottom: `1px solid ${t.border}`, background: "rgba(220,80,80,0.06)" }}>
+              ⚠️ <strong>Test panel</strong> controls the RAG preview chat here; <strong>Live app</strong> controls real users. Tune in Test, then flip Live. <strong>Retrieval OFF</strong> = pure LLM (no scripture grounding). <strong>Verse numbers OFF</strong> = quoted verses show without the chapter.verse number.
+            </div>
+            {["test", "live"].map(scope => (
+              <div key={scope}>
+                <div style={{ padding: "9px 16px 3px", fontSize: "0.62rem", textTransform: "uppercase", letterSpacing: "0.07em", fontWeight: 700, color: scope === "live" ? t.accent : t.textMuted, borderTop: scope === "live" ? `1px solid ${t.border}` : "none" }}>
+                  {scope === "live" ? "Live app — affects real users" : "Test panel — this preview only"}
+                </div>
+                <Row label="Retrieval (RAG)"
+                     desc={scope === "live"
+                       ? "Ground real chat in ingested scripture. Off = pure LLM, no corpus."
+                       : "Ground this panel's preview chat in ingested scripture."}
+                     value={<Toggle on={!!chatSettings[scope].rag_enabled}
+                                    onChange={() => toggleChatSetting(scope, "rag_enabled", !chatSettings[scope].rag_enabled)}/>}/>
+                <Row label="Verse numbers"
+                     desc="Show chapter.verse on quoted verses (e.g. Bhagavad Gita 2.47)."
+                     value={<Toggle on={!!chatSettings[scope].show_verse_numbers}
+                                    onChange={() => toggleChatSetting(scope, "show_verse_numbers", !chatSettings[scope].show_verse_numbers)}/>}/>
+              </div>
+            ))}
           </Section>
         )}
 
