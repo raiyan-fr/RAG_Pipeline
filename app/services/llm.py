@@ -479,6 +479,8 @@ class LLMService:
         reasoning_effort: str = "low",
         glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
         openrouter_provider: str = "openrouter",
+        vertex_provider: str = "gemini",
+        suggestions_provider: str = "openrouter",
         model_override_resolver: Optional[Callable[[], Awaitable[Optional[dict]]]] = None,
     ) -> None:
         self._providers = providers
@@ -490,6 +492,14 @@ class LLMService:
         # a specific model (the global test override). When None/absent, routing
         # stays per-language.
         self._openrouter_provider = openrouter_provider
+        # Name of the native Vertex (Gemini) provider. A model override marked
+        # provider="vertex" is routed here instead of OpenRouter — Google models
+        # run natively on Vertex for lower latency (must exist in the Vertex region).
+        self._vertex_provider = vertex_provider
+        # Which provider generates the follow-up suggestion chips: "openrouter"
+        # (default) or "vertex". The suggestions model slug is given for whichever
+        # provider is chosen (already stripped of any "google/" prefix for Vertex).
+        self._suggestions_provider = suggestions_provider
         # Async callable returning the active model override (or None for
         # automatic per-language routing). Injected by dependencies.py so the
         # service itself stays decoupled from Firestore; left None in unit tests.
@@ -632,10 +642,18 @@ class LLMService:
         language: str = "en",
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language."""
-        provider = self._providers.get(self._openrouter_provider)
+        # Suggestions run on the configured provider: native Vertex (Google flash
+        # model, lower latency) or OpenRouter. `_suggestions_provider` is a kind
+        # ("vertex"/"openrouter") → map it to the registered provider name. Fall
+        # back to OpenRouter if the chosen provider isn't registered, then give up
+        # — chips are a nice-to-have, never a hard dependency for the reply itself.
+        name = (
+            self._vertex_provider
+            if self._suggestions_provider == "vertex"
+            else self._openrouter_provider
+        )
+        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
         if provider is None:
-            # No OpenRouter key configured — chips are a nice-to-have, never a
-            # hard dependency for the reply itself.
             return []
 
         # Script is derived from the QUERY (not the answer) — the query is always
@@ -661,11 +679,17 @@ class LLMService:
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
         try:
-            raw = await provider.complete(
+            call = provider.complete(
                 messages=[{"role": "user", "content": prompt}],
                 model=self._suggestions_model_slug,
                 timeout=5.0,
             )
+            # Vertex's complete() ignores `timeout` (sync SDK run in an executor),
+            # so enforce a ceiling here; OpenRouter already honours it internally.
+            if provider.name == self._vertex_provider:
+                raw = await asyncio.wait_for(call, timeout=6.0)
+            else:
+                raw = await call
             raw = raw.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
@@ -714,11 +738,25 @@ class LLMService:
         Returns (provider, tag, model, cache, reasoning_effort).
 
         If `override` is set (admin panel forced a specific model), ALL languages
-        go to the OpenRouter provider with that model — bypassing per-language
-        routing. Otherwise routing keys on the detected language tag exactly as
-        before (GLM for hi/hinglish/en, default/Gemini for everything else).
+        go to that model — bypassing per-language routing. It runs on OpenRouter,
+        or on native Vertex when the override is marked provider="vertex" (Google
+        models, lower latency). Otherwise routing keys on the detected language tag
+        exactly as before (GLM for hi/hinglish/en, default/Gemini for everything else).
         """
         if override:
+            slug = override["slug"]
+            reasoning = override.get("reasoning", self._reasoning_effort)
+            # Vertex-routed override → native Gemini. Strip any "google/" gateway
+            # prefix so the slug is a bare Vertex model id (google/gemini-x → gemini-x).
+            if override.get("provider") == "vertex":
+                provider = self._providers.get(self._vertex_provider)
+                if provider is not None:
+                    vertex_model = slug.split("/", 1)[-1]
+                    # Vertex ignores cache/reasoning; caching is implicit.
+                    return provider, f"override:{slug}", vertex_model, False, reasoning
+                logger.warning("model_override_vertex_unavailable_falling_back", slug=slug)
+                # Fall through: try OpenRouter with the original slug as a safety net.
+
             provider = (
                 self._providers.get(self._openrouter_provider)
                 or self._providers.get(self._default_provider)
@@ -733,12 +771,12 @@ class LLMService:
             if provider.name == self._openrouter_provider:
                 return (
                     provider,
-                    f"override:{override['slug']}",
-                    override["slug"],
+                    f"override:{slug}",
+                    slug,
                     bool(override.get("supports_cache", False)),
-                    override.get("reasoning", self._reasoning_effort),
+                    reasoning,
                 )
-            logger.warning("model_override_ignored_no_openrouter", slug=override.get("slug"))
+            logger.warning("model_override_ignored_no_openrouter", slug=slug)
 
         tag = self._detect_lang_tag(query, language)
         name = "glm" if tag in self._glm_languages else self._default_provider

@@ -26,7 +26,7 @@ export default function SettingsPage() {
   const [invitedTemp, setInvitedTemp] = useState(null);
   const [chatModels, setChatModels] = useState([]);
   const [chatSel, setChatSel] = useState({ selection: { model_id: "auto" }, resolved: null });
-  const [newModel, setNewModel] = useState({ id: "", label: "", openrouter_slug: "", supports_cache: false, reasoning: "low", enabled: true });
+  const [newModel, setNewModel] = useState({ id: "", label: "", openrouter_slug: "", provider: "openrouter", supports_cache: false, reasoning: "low", enabled: true });
   const [profiles, setProfiles] = useState([]);
   const [prodProfile, setProdProfile] = useState({ profile_id: null });
   const [festProfile, setFestProfile] = useState({ profile_id: null });
@@ -149,11 +149,12 @@ export default function SettingsPage() {
       await api.upsertChatModel(m.id.trim(), {
         label: m.label.trim() || m.id.trim(),
         openrouter_slug: m.openrouter_slug.trim(),
+        provider: m.provider,
         supports_cache: m.supports_cache,
         reasoning: m.reasoning,
         enabled: m.enabled,
       });
-      setNewModel({ id: "", label: "", openrouter_slug: "", supports_cache: false, reasoning: "low", enabled: true });
+      setNewModel({ id: "", label: "", openrouter_slug: "", provider: "openrouter", supports_cache: false, reasoning: "low", enabled: true });
       const list = await api.listChatModels(); setChatModels(list.models || []);
       setToast({ message: "Model saved", type: "success" });
     } catch (err) { setToast({ message: err.message, type: "error" }); }
@@ -173,6 +174,7 @@ export default function SettingsPage() {
     try {
       await api.upsertChatModel(m.id, {
         label: m.label, openrouter_slug: m.openrouter_slug,
+        provider: m.provider || "openrouter",
         supports_cache: m.supports_cache, reasoning: m.reasoning, enabled: !m.enabled,
       });
       const list = await api.listChatModels(); setChatModels(list.models || []);
@@ -410,9 +412,10 @@ export default function SettingsPage() {
                 No models in the registry yet. Add one below (e.g. <code>openai/gpt-4o</code>, <code>anthropic/claude-sonnet-4</code>).
               </div>
             ) : chatModels.map(m => (
-              <div key={m.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.6fr 70px 60px 70px 40px", padding: "10px 16px", borderBottom: `1px solid ${t.border}`, alignItems: "center", fontSize: "0.76rem", gap: 6 }}>
+              <div key={m.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.6fr 74px 70px 60px 70px 40px", padding: "10px 16px", borderBottom: `1px solid ${t.border}`, alignItems: "center", fontSize: "0.76rem", gap: 6 }}>
                 <span style={{ color: t.text }}>{m.label}</span>
                 <span style={{ color: t.textSoft, fontFamily: "'DM Mono',monospace", fontSize: "0.7rem", wordBreak: "break-all" }}>{m.openrouter_slug}</span>
+                <Badge color={(m.provider || "openrouter") === "vertex" ? "success" : "muted"}>{(m.provider || "openrouter") === "vertex" ? "vertex" : "openrouter"}</Badge>
                 <Badge color="muted">{m.reasoning}</Badge>
                 <Badge color={m.supports_cache ? "success" : "muted"}>{m.supports_cache ? "cache" : "—"}</Badge>
                 <Toggle on={m.enabled} onChange={() => toggleModelEnabled(m)}/>
@@ -425,7 +428,11 @@ export default function SettingsPage() {
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <input placeholder="id (e.g. gpt4o)" value={newModel.id} onChange={e => setNewModel({ ...newModel, id: e.target.value })} style={{ ...inp, width: 120 }}/>
                 <input placeholder="Label (e.g. GPT-4o)" value={newModel.label} onChange={e => setNewModel({ ...newModel, label: e.target.value })} style={{ ...inp, width: 140 }}/>
-                <input placeholder="openrouter slug (e.g. openai/gpt-4o)" value={newModel.openrouter_slug} onChange={e => setNewModel({ ...newModel, openrouter_slug: e.target.value })} style={{ ...inp, flex: 1, minWidth: 200 }}/>
+                <input placeholder="slug (e.g. openai/gpt-4o or google/gemini-2.5-flash)" value={newModel.openrouter_slug} onChange={e => setNewModel({ ...newModel, openrouter_slug: e.target.value })} style={{ ...inp, flex: 1, minWidth: 200 }}/>
+                <select value={newModel.provider} onChange={e => setNewModel({ ...newModel, provider: e.target.value })} style={{ ...inp, padding: "8px 10px" }}>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="vertex">Vertex (Google)</option>
+                </select>
                 <select value={newModel.reasoning} onChange={e => setNewModel({ ...newModel, reasoning: e.target.value })} style={{ ...inp, padding: "8px 10px" }}>
                   <option value="low">low</option>
                   <option value="medium">medium</option>
@@ -438,7 +445,8 @@ export default function SettingsPage() {
                 <Btn variant="primary" onClick={saveChatModel}><I.Plus size={11}/> Add</Btn>
               </div>
               <p style={{ fontSize: "0.64rem", color: t.textFaint, marginTop: 6 }}>
-                Enable <strong>cache</strong> only for Anthropic / Qwen models (they need an explicit breakpoint). OpenAI, Gemini, DeepSeek, Grok, Groq &amp; Moonshot cache automatically.
+                <strong>Provider:</strong> pick <strong>Vertex (Google)</strong> to run a Gemini model natively on Vertex AI for lower latency (the <code>google/</code> prefix is stripped automatically; the model must exist in the Vertex region). All other models use <strong>OpenRouter</strong>.<br/>
+                Enable <strong>cache</strong> only for Anthropic / Qwen models on OpenRouter (they need an explicit breakpoint). OpenAI, Gemini, DeepSeek, Grok, Groq &amp; Moonshot cache automatically. (Vertex caches implicitly — the flag is ignored there.)
               </p>
             </div>
           </Section>

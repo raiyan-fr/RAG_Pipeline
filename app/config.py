@@ -120,6 +120,22 @@ class Settings(BaseSettings):
         default="google/gemini-2.5-flash-lite",
         validation_alias=AliasChoices("OPENROUTER_SUGGESTIONS_MODEL"),
     )
+    # Where the suggestion chips are generated: "openrouter" (default) or "vertex".
+    # Set to "vertex" to run the Google flash model natively on Vertex AI (lower
+    # latency, no OpenRouter round-trip). This is a plain env var — no secret — so
+    # it adds no GitHub Actions / Cloud Run secret; Vertex auth uses the service
+    # account the rag-engine already has.
+    suggestions_provider: str = Field(
+        default="openrouter",
+        validation_alias=AliasChoices("SUGGESTIONS_PROVIDER"),
+    )
+    # Vertex model id used for suggestion chips when suggestions_provider="vertex".
+    # Must be a bare Vertex model name (no "google/" prefix) available in the
+    # configured Vertex region.
+    vertex_suggestions_model: str = Field(
+        default="gemini-2.5-flash-lite",
+        validation_alias=AliasChoices("VERTEX_SUGGESTIONS_MODEL"),
+    )
 
     @field_validator("app_version", mode="before")
     @classmethod

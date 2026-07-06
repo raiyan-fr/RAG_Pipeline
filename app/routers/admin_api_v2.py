@@ -1659,16 +1659,25 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             if entry and entry.get("enabled", True):
                 test_model_override = {
                     "id": entry["id"], "slug": entry["openrouter_slug"],
+                    "provider": (entry.get("provider") or "openrouter"),
                     "supports_cache": bool(entry.get("supports_cache", False)),
                     "reasoning": entry.get("reasoning", "low"),
                 }
             else:
                 # Not in the registry — treat the value as a raw OpenRouter slug.
-                test_model_override = {"id": mid, "slug": mid, "supports_cache": False, "reasoning": "low"}
+                test_model_override = {
+                    "id": mid, "slug": mid, "provider": "openrouter",
+                    "supports_cache": False, "reasoning": "low",
+                }
 
         # Web verse lookup: OpenRouter does web search via the ":online" slug suffix.
-        # Only applies when an OpenRouter test model is selected (not Vertex "auto").
-        if req.web_search and test_model_override and not test_model_override["slug"].endswith(":online"):
+        # Only applies to an OpenRouter test model (Vertex-native has no such suffix).
+        if (
+            req.web_search
+            and test_model_override
+            and test_model_override.get("provider", "openrouter") == "openrouter"
+            and not test_model_override["slug"].endswith(":online")
+        ):
             test_model_override["slug"] += ":online"
             logger.info("prompt_test_web_search_enabled", slug=test_model_override["slug"])
 
@@ -1834,6 +1843,9 @@ async def toggle_profile(profile_id: str, req: ProfileToggleRequest, request: Re
 class ChatModelUpsert(BaseModel):
     label: str = ""
     openrouter_slug: str
+    # Where the model runs: "openrouter" (gateway, any model) or "vertex" (native
+    # Gemini, lower latency for Google models — must exist in the Vertex region).
+    provider: str = "openrouter"
     supports_cache: bool = False
     reasoning: str = "low"
     enabled: bool = True
