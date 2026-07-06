@@ -329,6 +329,79 @@ def _strip_citation_verse_numbers(text: str) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# EXPLICIT SCRIPTURE-CONTENT REQUEST DETECTOR
+#
+# The "return to listening" brevity guard (see generate_stream) stops the deity
+# from lecturing unprompted once wisdom has already been given in this chat. But
+# it must NOT fire when the user is DIRECTLY asking for a verse/shloka/story —
+# otherwise a legitimate request becomes a deflection loop ("give me a verse" →
+# "what are you searching for today?"). This detector spots explicit content
+# requests so the guard stands down and the deity actually delivers.
+# ─────────────────────────────────────────────────────────────────────────────
+_EXPLICIT_CONTENT_REQUEST_RE = re.compile(
+    r"\b(verse|verses|shlok\w*|slok\w*|quote|quotation|scriptur\w*|"
+    r"gita|geeta|chapter|mantra|teaching|lesson|"
+    r"story|stories|katha|prasang|leela|lila|updesh\w*|upadesh\w*)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_CONTENT_REQUEST_DEV: tuple[str, ...] = (
+    "श्लोक", "गीता", "मंत्र", "कथा", "प्रसंग", "उपदेश", "वचन", "लीला",
+)
+
+
+def _is_explicit_content_request(query: str) -> bool:
+    """True when the user is explicitly asking for scripture content (a verse,
+    shloka, quote, mantra, or story) — the one case where the listening-mode
+    brevity guard must stand down and let the deity deliver."""
+    q = query or ""
+    if _EXPLICIT_CONTENT_REQUEST_RE.search(q):
+        return True
+    return any(tok in q for tok in _EXPLICIT_CONTENT_REQUEST_DEV)
+
+
+# A short "give me another / one more" follow-up. On its own this is ambiguous
+# ("ek aur" = "one more" of WHAT?), so it is only treated as a content request
+# when the deity's LAST turn was itself a verse (see _last_assistant_had_verse) —
+# i.e. "one more" clearly means "one more verse". This catches the real-world
+# case "ek or mil skta h?" / "aur ek" / "one more" that carries no scripture noun.
+_MORE_REQUEST_RE = re.compile(
+    r"\b(ek\s*(aur|or)|(aur|or)\s*ek|one\s*more|another|next|dobara|phir\s*se|"
+    r"aur\s*(do|sunao|batao|dikha\w*|milega|de\s*do)|"
+    r"mil\s*(sak\w*|sk\w*|ja\w*|ega)|milega|aur\s+chahiye|and\s+one|more)\b",
+    re.IGNORECASE,
+)
+_MORE_REQUEST_DEV: tuple[str, ...] = ("एक और", "और एक", "दोबारा", "और सुनाओ", "और चाहिए")
+
+
+def _is_more_request(query: str) -> bool:
+    """True for a short 'give me another / one more' style follow-up."""
+    q = query or ""
+    if _MORE_REQUEST_RE.search(q):
+        return True
+    return any(tok in q for tok in _MORE_REQUEST_DEV)
+
+
+def _last_assistant_had_verse(history: list[dict]) -> bool:
+    """True when the deity's most recent reply contained a verse (a '>' blockquote).
+    Used to disambiguate a bare 'one more' follow-up as 'one more VERSE'."""
+    for m in reversed(history or []):
+        if m.get("role") == "user":
+            continue  # walk back to the latest deity (assistant/model) turn
+        content = m.get("content") or ""
+        return any(line.lstrip().startswith(">") for line in content.split("\n"))
+    return False
+
+
+def _wants_scripture_content(query: str, history: list[dict]) -> bool:
+    """Should the deity deliver scripture content this turn? True when the user
+    explicitly asked (a verse/shloka/quote word) OR asked for 'one more' right
+    after the deity had just quoted a verse."""
+    if _is_explicit_content_request(query):
+        return True
+    return _is_more_request(query) and _last_assistant_had_verse(history)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # FALLBACK PROMPTS — V6 bundle (used ONLY if Firestore is unreachable)
 #
 # The live prompt is the Firestore production profile (runtime_config/active_profile
@@ -441,7 +514,10 @@ class LLMService:
         # stored prompt template injects nothing rather than a dangling header.
         if not chunks:
             return ""
-        parts: list[str] = ["CONTEXT FROM SCRIPTURES:\n"]
+        parts: list[str] = [
+            "CONTEXT FROM SCRIPTURES (reference for GROUNDING a quote IF/when one "
+            "is warranted — NOT a cue to quote now):\n"
+        ]
         for i, chunk in enumerate(chunks, 1):
             title = chunk.metadata.get("title", "Scripture")
             chapter = chunk.metadata.get("chapter", "")
@@ -451,8 +527,11 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
-            # Mark the top-ranked chunk so the LLM knows which one to prioritise.
-            label = "★ BEST MATCH — prioritise this for quoting" if i == 1 else f"[{i}]"
+            # Mark the top-ranked passage as MOST RELEVANT (for grounding a quote
+            # when one is actually warranted) — deliberately NOT "prioritise this
+            # for quoting", which nudged the model to quote prematurely during the
+            # understanding phase now that retrieval runs on every turn.
+            label = "MOST RELEVANT" if i == 1 else f"[{i}]"
             parts.append(f"[{i}] {label} {ref}:\n{chunk.text}\n")
         return "\n".join(parts)
 
@@ -902,13 +981,45 @@ class LLMService:
                     return True  # a long teaching response happened
             return False
 
-        if not is_greeting_only and _wisdom_already_given(history):
+        # Suppress the "return to listening" nudge ONLY when the user is not
+        # asking for scripture content. When they ARE — either an explicit "give
+        # me a verse" OR a bare "ek aur / one more" right after the deity just
+        # quoted a verse — we inject nothing and let the model manage delivery
+        # from the conversation history + its persona. The earlier hardcoded
+        # counter-instruction ("Do NOT add a new verse") was the sole reason it
+        # kept deflecting. No positive command needed; just stop fighting.
+        if (
+            not is_greeting_only
+            and _wisdom_already_given(history)
+            and not _wants_scripture_content(query, history)
+        ):
             augmented_query += (
                 "\n\n[HIGH PRIORITY — WISDOM ALREADY GIVEN EARLIER IN THIS CHAT: "
                 "Return to listening mode now. Keep this reply short (about 35 words): "
                 "a brief warm reflection on what they just said + ONE question that draws "
                 "them deeper. Do NOT add a new verse, teaching, or long explanation unless "
                 "the user explicitly asks for it. The user should be talking more than you.]"
+            )
+
+        # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
+        # context. Biases the deity to quote/teach from the RETRIEVED passages
+        # rather than its own memory, and to NOT fabricate a verse when the corpus
+        # has no relevant passage — without hard-refusing every request. Injected
+        # per-turn (not baked into the base prompt) so it appears only when there
+        # are chunks to ground on; LLM-only turns (retrieval empty/failed) are
+        # unaffected and keep working from the model's own canon knowledge.
+        if context_chunks and not is_greeting_only:
+            augmented_query += (
+                "\n\n[GROUNDING — IMPORTANT: The CONTEXT passages above are the "
+                "scriptures actually available to you, provided for GROUNDING — their "
+                "presence is NOT a cue to quote now. Follow the conversation's natural "
+                "pacing: understand the person first, and quote only when the moment "
+                "(or the user) genuinely calls for it. WHEN you do quote a verse or give "
+                "a scripture-based teaching, take it FROM those CONTEXT passages — do not "
+                "recite from memory a verse that is not present there, and never quote a "
+                "scripture outside your own canon. If NONE of the CONTEXT passages fits "
+                "what the user needs, do NOT invent or recall a verse — speak instead "
+                "from your own presence, story, and wisdom, without a scripture quote.]"
             )
 
         messages = self._build_history(history)

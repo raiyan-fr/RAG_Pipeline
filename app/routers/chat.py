@@ -39,7 +39,9 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.dependencies import (
     get_chat_history_service,
+    get_firestore_client,
     get_llm_service,
+    get_retrieval_service,
 )
 from app.middleware.auth import validate_ws_api_key
 from app.models.schemas import (
@@ -51,11 +53,13 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
+from app.services import chat_settings_service
 from app.services.llm import (
     _sanitize_response_citations,
     _strip_citation_verse_numbers,
     build_allowed_citation_titles,
 )
+from app.services.retrieval import build_contextual_query
 from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
@@ -117,6 +121,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service()
+    retrieval_svc = get_retrieval_service()
 
     # ── Step 2+: Query loop ───────────────────────────────────────────────
     try:
@@ -166,15 +171,49 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     language=language,
                 )
 
-                # LLM-DIRECT MODE: retrieval (RAG) is disabled. The model answers
-                # from its own knowledge — no scripture chunks are fetched and no
-                # context is injected. chunks stays empty so the downstream LLM
-                # call, the sources frame, and the citation sanitizer all become
-                # no-ops without any further code changes.
-                chunks: list = []
-
-                # Load conversation history
+                # Load conversation history FIRST — it feeds both the LLM turn and
+                # the retrieval query below.
                 history = await history_svc.get_history(session_id)
+
+                # RAG MODE: fetch top-k scripture chunks for this deity via the
+                # Firestore KNN retriever (deity_mappings resolves the corpus_god
+                # alias + allowed books). The embedding query is built from the
+                # recent conversation, not just the current message — so a thin
+                # request like "give me a verse" still retrieves chunks that fit
+                # what the person has been talking about (see build_contextual_query).
+                # Retrieval is failure-safe: on ANY error (missing vector index,
+                # KNN failure, no corpus for this deity) we fall back to chunks=[]
+                # — the exact LLM-direct behaviour — so the reply never breaks, and
+                # the persona's own scripture guards still hold. When chunks come
+                # back, the downstream sources frame and the citation sanitizer
+                # activate automatically.
+                chunks: list = []
+                try:
+                    rag_enabled = await chat_settings_service.resolve_rag_enabled(
+                        get_firestore_client(), scope="live"
+                    )
+                    if rag_enabled:
+                        retrieval_query = build_contextual_query(query, history)
+                        chunks = await retrieval_svc.retrieve(retrieval_query, god=god)
+                        logger.info(
+                            "ws_retrieval_done",
+                            session_id=session_id,
+                            god=god,
+                            chunks=len(chunks),
+                        )
+                    else:
+                        # Master RAG switch OFF → pure LLM-direct. Every RAG
+                        # behaviour downstream keys off chunks, so leaving it empty
+                        # cleanly disables the whole pipeline.
+                        logger.info("ws_retrieval_skipped_rag_disabled", session_id=session_id)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "ws_retrieval_failed_llm_direct",
+                        session_id=session_id,
+                        god=god,
+                        error=str(exc),
+                    )
+                    chunks = []
 
                 # Stream LLM response
                 full_response = []
@@ -213,9 +252,16 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # automatically — no per-deity configuration required.
                 allowed_titles = build_allowed_citation_titles(chunks)
                 sanitized = _sanitize_response_citations(answer, allowed_titles)
-                # Drop unreliable verse numbers (our translation is misaligned to
-                # the Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
-                if chunks:
+                # Verse-number display is a RUNTIME toggle (runtime_config/
+                # chat_settings.show_verse_numbers), flippable from the admin panel
+                # with no redeploy. Default ON = keep the model's chapter.verse
+                # number. Flip OFF to strip it instantly if the corpus numbering
+                # (issue #14) surfaces a wrong reference in production. Only touches
+                # corpus-cited turns; LLM-only turns already have nothing to strip.
+                show_verse_numbers = await chat_settings_service.resolve_show_verse_numbers(
+                    get_firestore_client(), scope="live"
+                )
+                if chunks and not show_verse_numbers:
                     sanitized = _strip_citation_verse_numbers(sanitized)
                 if sanitized != answer:
                     logger.warning(

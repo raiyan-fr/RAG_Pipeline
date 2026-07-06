@@ -56,6 +56,7 @@ from app.services import (
     api_key_service,
     archive_service,
     chat_model_service,
+    chat_settings_service,
     config_profile_service,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
@@ -1523,7 +1524,11 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
       data: {"type": "done"}                          (once)
       data: {"type": "error",   "message": "..."}    (on failure)
     """
-    from app.dependencies import get_chat_history_service, get_llm_service  # noqa: PLC0415
+    from app.dependencies import (  # noqa: PLC0415
+        get_chat_history_service,
+        get_llm_service,
+        get_retrieval_service,
+    )
 
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
@@ -1623,10 +1628,24 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
         god = (req.god or "").strip().lower() or None
 
-        # LLM-DIRECT MODE: retrieval (RAG) is disabled. Admin Live Preview now
-        # answers from the model's own knowledge, mirroring production. No chunks
-        # are fetched, so the sources frame reports 0 and the sanitizer is a no-op.
+        # RAG MODE: fetch top-k scripture chunks for this deity so the Live
+        # Preview exercises the SAME retrieval the production /ws/chat path does.
+        # Failure-safe: any retrieval error (missing vector index, no corpus for
+        # this deity) falls back to chunks=[] — i.e. LLM-direct — so the preview
+        # never breaks. The sources frame then reports the real chunk count, which
+        # is what tells you whether retrieval actually returned anything.
         chunks: list = []
+        try:
+            if await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="test"):
+                from app.services.retrieval import build_contextual_query  # noqa: PLC0415
+                retrieval_query = build_contextual_query(req.query, history)
+                chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
+                logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
+            else:
+                logger.info("prompt_test_retrieval_skipped_rag_disabled", god=god)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("prompt_test_retrieval_failed_llm_direct", god=god, error=str(exc))
+            chunks = []
 
         yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
 
@@ -1686,12 +1705,19 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             )
             _allowed_titles = build_allowed_citation_titles(chunks)
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
-            # Drop unreliable verse numbers (our translation is misaligned to the
-            # Sanskrit). Only for corpus-cited turns; leave LLM-only turns.
-            # TEST-ONLY ESCAPE HATCH: keep verse numbers when any verse-test mode is
-            # on (show #, LLM-from-knowledge, or web lookup) so different models can be
-            # compared on how well they pin a verse (issue #14). Production always strips.
-            _keep_numbers = req.show_verse_numbers or req.verse_from_knowledge or req.web_search
+            # Verse numbers in the panel are governed by the TEST scope of the live
+            # settings (independent of the live app's scope), so you can tune the
+            # panel separately and later flip the app. The per-request test flags
+            # still FORCE-keep for issue-14 experiments even if the test scope is off.
+            _test_show_numbers = await chat_settings_service.resolve_show_verse_numbers(
+                get_firestore_client(), scope="test"
+            )
+            _keep_numbers = (
+                _test_show_numbers
+                or req.show_verse_numbers
+                or req.verse_from_knowledge
+                or req.web_search
+            )
             if chunks and not _keep_numbers:
                 _sanitized = _strip_citation_verse_numbers(_sanitized)
             if _sanitized != answer:
@@ -1859,6 +1885,40 @@ async def set_chat_model(req: ChatModelSelect, request: Request) -> dict[str, An
     db = get_firestore_client()
     try:
         return await chat_model_service.set_active(db, req.model_id, by=_actor_label(identity))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ── Chat settings — two scopes: "test" (this panel) and "live" (app chat) ────
+class ChatScopeSettings(BaseModel):
+    # Which scope to change: "test" = RAG panel preview, "live" = real app chat.
+    scope: str = "live"
+    # Both optional: send only the flag(s) you want to change; the rest are left
+    # untouched. rag_enabled is the master retrieval switch (RAG on/off in one flip).
+    rag_enabled: Optional[bool] = None
+    show_verse_numbers: Optional[bool] = None
+
+
+@router.get("/chat-settings")
+async def get_chat_settings() -> dict[str, Any]:
+    """Both scopes of the live settings: {"test": {...}, "live": {...}, ...}."""
+    db = get_firestore_client()
+    return await chat_settings_service.get_settings(db)
+
+
+@router.put("/chat-settings")
+async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[str, Any]:
+    """Flip a chat setting for one scope (test panel or live app) — no redeploy."""
+    identity = await _resolve_identity(request)
+    db = get_firestore_client()
+    try:
+        return await chat_settings_service.update_settings(
+            db,
+            req.scope,
+            rag_enabled=req.rag_enabled,
+            show_verse_numbers=req.show_verse_numbers,
+            by=_actor_label(identity),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
