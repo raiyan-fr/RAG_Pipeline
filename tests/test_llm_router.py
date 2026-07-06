@@ -187,6 +187,52 @@ async def test_test_path_ignores_production_when_no_test_model():
 
 
 @pytest.mark.asyncio
+async def test_vertex_override_routes_to_gemini_with_stripped_slug():
+    # A registry model marked provider="vertex" runs natively on the Gemini
+    # provider, and the "google/" gateway prefix is stripped to a bare Vertex id.
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    override = {
+        "id": "flash3", "slug": "google/gemini-flash-3-preview",
+        "provider": "vertex", "supports_cache": False, "reasoning": "low",
+    }
+    svc = _service_with_override([gemini, glm, openrouter], override)
+    # English would normally route to glm; the vertex override sends it to gemini.
+    await _run(svc, "I feel lost")
+    assert gemini.calls == 1 and openrouter.calls == 0 and glm.calls == 0
+    assert gemini.last_model == "gemini-flash-3-preview"
+
+
+@pytest.mark.asyncio
+async def test_vertex_override_falls_back_to_openrouter_when_gemini_absent():
+    # Vertex provider missing → the override still runs, on OpenRouter, using the
+    # original (unstripped) slug as a safety net.
+    glm = FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    override = {
+        "id": "flash3", "slug": "google/gemini-flash-3-preview",
+        "provider": "vertex", "supports_cache": False, "reasoning": "low",
+    }
+    svc = _service_with_override([glm, openrouter], override)
+    await _run(svc, "I feel lost")
+    assert openrouter.calls == 1 and glm.calls == 0
+    assert openrouter.last_model == "google/gemini-flash-3-preview"
+
+
+@pytest.mark.asyncio
+async def test_openrouter_override_unaffected_by_provider_default():
+    # No provider key (or provider="openrouter") keeps the OpenRouter path.
+    gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
+    openrouter = FakeProvider("openrouter")
+    override = {"id": "gpt", "slug": "openai/gpt-4o", "provider": "openrouter",
+                "supports_cache": True, "reasoning": "low"}
+    svc = _service_with_override([gemini, glm, openrouter], override)
+    await _run(svc, "I feel lost")
+    assert openrouter.calls == 1 and gemini.calls == 0
+    assert openrouter.last_model == "openai/gpt-4o"
+
+
+@pytest.mark.asyncio
 async def test_override_ignored_when_openrouter_absent():
     # Override set but no openrouter provider registered → fail safe to language routing.
     gemini, glm = FakeProvider("gemini"), FakeProvider("glm")
@@ -194,3 +240,56 @@ async def test_override_ignored_when_openrouter_absent():
     svc = _service_with_override([gemini, glm], override)
     await _run(svc, "నాకు మనశ్శాంతి కావాలి", language="te")  # → gemini fallback
     assert gemini.calls == 1
+
+
+# ── suggestions provider routing ──────────────────────────────────────────────
+
+class FakeCompleteProvider(FakeProvider):
+    """FakeProvider that also answers complete() — for the suggestions path."""
+    def __init__(self, name):
+        super().__init__(name)
+        self.complete_calls = 0
+        self.complete_model = None
+
+    async def complete(self, *, messages, model=None, timeout=None):
+        self.complete_calls += 1
+        self.complete_model = model
+        return '["Q1?", "Q2?"]'
+
+
+def _suggestions_service(providers, *, suggestions_provider, suggestions_model):
+    return LLMService(
+        providers={p.name: p for p in providers},
+        language_config=FakeLangConfig(),
+        suggestions_model_slug=suggestions_model,
+        default_provider="gemini",
+        glm_languages=("hi", "hinglish", "en"),
+        suggestions_provider=suggestions_provider,
+    )
+
+
+@pytest.mark.asyncio
+async def test_suggestions_route_to_vertex():
+    gemini = FakeCompleteProvider("gemini")
+    openrouter = FakeCompleteProvider("openrouter")
+    svc = _suggestions_service(
+        [gemini, openrouter],
+        suggestions_provider="vertex", suggestions_model="gemini-2.5-flash-lite",
+    )
+    out = await svc.generate_suggestions("kya karu", "some answer", "en")
+    assert gemini.complete_calls == 1 and openrouter.complete_calls == 0
+    assert gemini.complete_model == "gemini-2.5-flash-lite"
+    assert out == ["Q1?", "Q2?"]
+
+
+@pytest.mark.asyncio
+async def test_suggestions_default_to_openrouter():
+    gemini = FakeCompleteProvider("gemini")
+    openrouter = FakeCompleteProvider("openrouter")
+    svc = _suggestions_service(
+        [gemini, openrouter],
+        suggestions_provider="openrouter", suggestions_model="google/gemini-2.5-flash-lite",
+    )
+    await svc.generate_suggestions("kya karu", "some answer", "en")
+    assert openrouter.complete_calls == 1 and gemini.complete_calls == 0
+    assert openrouter.complete_model == "google/gemini-2.5-flash-lite"

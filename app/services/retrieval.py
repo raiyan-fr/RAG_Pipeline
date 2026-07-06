@@ -45,11 +45,70 @@ _CORPUS_GOD_ALIASES: dict[str, str] = {
     "khatoo_shyam_ji": "khatushaam",
     "ganesha":         "ganesh",
     "parvati":         "devi",
-    "durga":           "devi",
+    "durga":           "ambe",
+    # Kali's corpus is canonical "kali" (migrated from the old "kaali"). god="kali"
+    # resolves via its deity_mappings doc; these aliases just catch stray "kaali"/
+    # "maa kali" spellings and send them to the canonical "kali" corpus.
+    "kaali":           "kali",
     "kali_maa":        "kali",
     "maa_kali":        "kali",
-    "kaali":           "kali",
 }
+
+
+def build_contextual_query(
+    query: str,
+    history: list[dict] | None = None,
+    *,
+    max_user_turns: int = 3,
+    max_chars: int = 1000,
+) -> str:
+    """Compose the embedding query for retrieval from the CURRENT message plus the
+    recent user turns.
+
+    Why: a thin request like "give me a verse" / "ek shlok sunao" carries no
+    topical signal on its own, so KNN would surface generic chunks instead of
+    ones that fit what the person has actually been talking about (grief, a job
+    loss, fear). Folding in the last few user messages biases retrieval toward
+    the live conversation, so the verse the model is grounded on SUITS the chat.
+
+    Only the user's own turns are used (the deity's replies would feed its prior
+    answers back into the query and drift the topic). The current query is placed
+    last so a clear NEW topic still carries weight. Length is capped so the
+    embedding call stays cheap.
+    """
+    if not history:
+        return query
+    recent = [
+        (m.get("content") or "").strip()
+        for m in history
+        if m.get("role") == "user" and (m.get("content") or "").strip()
+    ][-max_user_turns:]
+    combined = "\n".join([*recent, query]).strip()
+    if len(combined) > max_chars:
+        combined = combined[-max_chars:]
+    return combined or query
+
+
+def _dedup_by_text(chunks: list[DocumentChunk], limit: int) -> list[DocumentChunk]:
+    """Keep the first (highest-ranked) chunk of each DISTINCT text, up to `limit`.
+
+    The corpus contains passages ingested more than once, so KNN can return
+    identical text in several slots (e.g. slots [1]≡[2]). Those duplicates waste
+    the top-k budget and weaken grounding — collapse them, comparing on
+    whitespace-normalised, case-folded text so only truly identical passages
+    merge (two distinct verses are never combined).
+    """
+    seen: set[str] = set()
+    out: list[DocumentChunk] = []
+    for c in chunks:
+        key = " ".join((c.text or "").split()).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _doc_to_chunk(data: dict) -> DocumentChunk:
@@ -207,11 +266,14 @@ class RetrievalService:
                 score = sum(q * c for q, c in zip(query_embedding, chunk_emb)) if chunk_emb else 0.0
                 scored.append((score, data))
             scored.sort(key=lambda x: x[0], reverse=True)
-            results = [_doc_to_chunk(data) for _, data in scored[:top_k]]
+            # Dedup across the ranked candidate pool BEFORE slicing so duplicates
+            # don't eat top_k slots.
+            results = _dedup_by_text([_doc_to_chunk(data) for _, data in scored], top_k)
         else:
             # Single KNN result: Firestore already returns docs in cosine-similarity
-            # order (unit-normalized vectors, COSINE distance measure). Take top_k directly.
-            results = [_doc_to_chunk(doc.to_dict()) for doc in docs[:top_k]]
+            # order (unit-normalized vectors, COSINE distance measure). Dedup the
+            # full candidate pool by text, then take the first top_k distinct.
+            results = _dedup_by_text([_doc_to_chunk(doc.to_dict()) for doc in docs], top_k)
 
         latency_ms = (time.monotonic() - start) * 1000
         logger.info(

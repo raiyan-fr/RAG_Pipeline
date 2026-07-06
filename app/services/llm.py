@@ -329,6 +329,79 @@ def _strip_citation_verse_numbers(text: str) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# EXPLICIT SCRIPTURE-CONTENT REQUEST DETECTOR
+#
+# The "return to listening" brevity guard (see generate_stream) stops the deity
+# from lecturing unprompted once wisdom has already been given in this chat. But
+# it must NOT fire when the user is DIRECTLY asking for a verse/shloka/story —
+# otherwise a legitimate request becomes a deflection loop ("give me a verse" →
+# "what are you searching for today?"). This detector spots explicit content
+# requests so the guard stands down and the deity actually delivers.
+# ─────────────────────────────────────────────────────────────────────────────
+_EXPLICIT_CONTENT_REQUEST_RE = re.compile(
+    r"\b(verse|verses|shlok\w*|slok\w*|quote|quotation|scriptur\w*|"
+    r"gita|geeta|chapter|mantra|teaching|lesson|"
+    r"story|stories|katha|prasang|leela|lila|updesh\w*|upadesh\w*)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_CONTENT_REQUEST_DEV: tuple[str, ...] = (
+    "श्लोक", "गीता", "मंत्र", "कथा", "प्रसंग", "उपदेश", "वचन", "लीला",
+)
+
+
+def _is_explicit_content_request(query: str) -> bool:
+    """True when the user is explicitly asking for scripture content (a verse,
+    shloka, quote, mantra, or story) — the one case where the listening-mode
+    brevity guard must stand down and let the deity deliver."""
+    q = query or ""
+    if _EXPLICIT_CONTENT_REQUEST_RE.search(q):
+        return True
+    return any(tok in q for tok in _EXPLICIT_CONTENT_REQUEST_DEV)
+
+
+# A short "give me another / one more" follow-up. On its own this is ambiguous
+# ("ek aur" = "one more" of WHAT?), so it is only treated as a content request
+# when the deity's LAST turn was itself a verse (see _last_assistant_had_verse) —
+# i.e. "one more" clearly means "one more verse". This catches the real-world
+# case "ek or mil skta h?" / "aur ek" / "one more" that carries no scripture noun.
+_MORE_REQUEST_RE = re.compile(
+    r"\b(ek\s*(aur|or)|(aur|or)\s*ek|one\s*more|another|next|dobara|phir\s*se|"
+    r"aur\s*(do|sunao|batao|dikha\w*|milega|de\s*do)|"
+    r"mil\s*(sak\w*|sk\w*|ja\w*|ega)|milega|aur\s+chahiye|and\s+one|more)\b",
+    re.IGNORECASE,
+)
+_MORE_REQUEST_DEV: tuple[str, ...] = ("एक और", "और एक", "दोबारा", "और सुनाओ", "और चाहिए")
+
+
+def _is_more_request(query: str) -> bool:
+    """True for a short 'give me another / one more' style follow-up."""
+    q = query or ""
+    if _MORE_REQUEST_RE.search(q):
+        return True
+    return any(tok in q for tok in _MORE_REQUEST_DEV)
+
+
+def _last_assistant_had_verse(history: list[dict]) -> bool:
+    """True when the deity's most recent reply contained a verse (a '>' blockquote).
+    Used to disambiguate a bare 'one more' follow-up as 'one more VERSE'."""
+    for m in reversed(history or []):
+        if m.get("role") == "user":
+            continue  # walk back to the latest deity (assistant/model) turn
+        content = m.get("content") or ""
+        return any(line.lstrip().startswith(">") for line in content.split("\n"))
+    return False
+
+
+def _wants_scripture_content(query: str, history: list[dict]) -> bool:
+    """Should the deity deliver scripture content this turn? True when the user
+    explicitly asked (a verse/shloka/quote word) OR asked for 'one more' right
+    after the deity had just quoted a verse."""
+    if _is_explicit_content_request(query):
+        return True
+    return _is_more_request(query) and _last_assistant_had_verse(history)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # FALLBACK PROMPTS — V6 bundle (used ONLY if Firestore is unreachable)
 #
 # The live prompt is the Firestore production profile (runtime_config/active_profile
@@ -406,6 +479,8 @@ class LLMService:
         reasoning_effort: str = "low",
         glm_languages: tuple[str, ...] = ("hi", "hinglish", "en"),
         openrouter_provider: str = "openrouter",
+        vertex_provider: str = "gemini",
+        suggestions_provider: str = "openrouter",
         model_override_resolver: Optional[Callable[[], Awaitable[Optional[dict]]]] = None,
     ) -> None:
         self._providers = providers
@@ -417,6 +492,14 @@ class LLMService:
         # a specific model (the global test override). When None/absent, routing
         # stays per-language.
         self._openrouter_provider = openrouter_provider
+        # Name of the native Vertex (Gemini) provider. A model override marked
+        # provider="vertex" is routed here instead of OpenRouter — Google models
+        # run natively on Vertex for lower latency (must exist in the Vertex region).
+        self._vertex_provider = vertex_provider
+        # Which provider generates the follow-up suggestion chips: "openrouter"
+        # (default) or "vertex". The suggestions model slug is given for whichever
+        # provider is chosen (already stripped of any "google/" prefix for Vertex).
+        self._suggestions_provider = suggestions_provider
         # Async callable returning the active model override (or None for
         # automatic per-language routing). Injected by dependencies.py so the
         # service itself stays decoupled from Firestore; left None in unit tests.
@@ -441,7 +524,10 @@ class LLMService:
         # stored prompt template injects nothing rather than a dangling header.
         if not chunks:
             return ""
-        parts: list[str] = ["CONTEXT FROM SCRIPTURES:\n"]
+        parts: list[str] = [
+            "CONTEXT FROM SCRIPTURES (reference for GROUNDING a quote IF/when one "
+            "is warranted — NOT a cue to quote now):\n"
+        ]
         for i, chunk in enumerate(chunks, 1):
             title = chunk.metadata.get("title", "Scripture")
             chapter = chunk.metadata.get("chapter", "")
@@ -451,8 +537,11 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
-            # Mark the top-ranked chunk so the LLM knows which one to prioritise.
-            label = "★ BEST MATCH — prioritise this for quoting" if i == 1 else f"[{i}]"
+            # Mark the top-ranked passage as MOST RELEVANT (for grounding a quote
+            # when one is actually warranted) — deliberately NOT "prioritise this
+            # for quoting", which nudged the model to quote prematurely during the
+            # understanding phase now that retrieval runs on every turn.
+            label = "MOST RELEVANT" if i == 1 else f"[{i}]"
             parts.append(f"[{i}] {label} {ref}:\n{chunk.text}\n")
         return "\n".join(parts)
 
@@ -553,10 +642,18 @@ class LLMService:
         language: str = "en",
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language."""
-        provider = self._providers.get(self._openrouter_provider)
+        # Suggestions run on the configured provider: native Vertex (Google flash
+        # model, lower latency) or OpenRouter. `_suggestions_provider` is a kind
+        # ("vertex"/"openrouter") → map it to the registered provider name. Fall
+        # back to OpenRouter if the chosen provider isn't registered, then give up
+        # — chips are a nice-to-have, never a hard dependency for the reply itself.
+        name = (
+            self._vertex_provider
+            if self._suggestions_provider == "vertex"
+            else self._openrouter_provider
+        )
+        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
         if provider is None:
-            # No OpenRouter key configured — chips are a nice-to-have, never a
-            # hard dependency for the reply itself.
             return []
 
         # Script is derived from the QUERY (not the answer) — the query is always
@@ -582,11 +679,17 @@ class LLMService:
             f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
         )
         try:
-            raw = await provider.complete(
+            call = provider.complete(
                 messages=[{"role": "user", "content": prompt}],
                 model=self._suggestions_model_slug,
                 timeout=5.0,
             )
+            # Vertex's complete() ignores `timeout` (sync SDK run in an executor),
+            # so enforce a ceiling here; OpenRouter already honours it internally.
+            if provider.name == self._vertex_provider:
+                raw = await asyncio.wait_for(call, timeout=6.0)
+            else:
+                raw = await call
             raw = raw.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
@@ -635,11 +738,25 @@ class LLMService:
         Returns (provider, tag, model, cache, reasoning_effort).
 
         If `override` is set (admin panel forced a specific model), ALL languages
-        go to the OpenRouter provider with that model — bypassing per-language
-        routing. Otherwise routing keys on the detected language tag exactly as
-        before (GLM for hi/hinglish/en, default/Gemini for everything else).
+        go to that model — bypassing per-language routing. It runs on OpenRouter,
+        or on native Vertex when the override is marked provider="vertex" (Google
+        models, lower latency). Otherwise routing keys on the detected language tag
+        exactly as before (GLM for hi/hinglish/en, default/Gemini for everything else).
         """
         if override:
+            slug = override["slug"]
+            reasoning = override.get("reasoning", self._reasoning_effort)
+            # Vertex-routed override → native Gemini. Strip any "google/" gateway
+            # prefix so the slug is a bare Vertex model id (google/gemini-x → gemini-x).
+            if override.get("provider") == "vertex":
+                provider = self._providers.get(self._vertex_provider)
+                if provider is not None:
+                    vertex_model = slug.split("/", 1)[-1]
+                    # Vertex ignores cache/reasoning; caching is implicit.
+                    return provider, f"override:{slug}", vertex_model, False, reasoning
+                logger.warning("model_override_vertex_unavailable_falling_back", slug=slug)
+                # Fall through: try OpenRouter with the original slug as a safety net.
+
             provider = (
                 self._providers.get(self._openrouter_provider)
                 or self._providers.get(self._default_provider)
@@ -654,12 +771,12 @@ class LLMService:
             if provider.name == self._openrouter_provider:
                 return (
                     provider,
-                    f"override:{override['slug']}",
-                    override["slug"],
+                    f"override:{slug}",
+                    slug,
                     bool(override.get("supports_cache", False)),
-                    override.get("reasoning", self._reasoning_effort),
+                    reasoning,
                 )
-            logger.warning("model_override_ignored_no_openrouter", slug=override.get("slug"))
+            logger.warning("model_override_ignored_no_openrouter", slug=slug)
 
         tag = self._detect_lang_tag(query, language)
         name = "glm" if tag in self._glm_languages else self._default_provider
@@ -902,13 +1019,45 @@ class LLMService:
                     return True  # a long teaching response happened
             return False
 
-        if not is_greeting_only and _wisdom_already_given(history):
+        # Suppress the "return to listening" nudge ONLY when the user is not
+        # asking for scripture content. When they ARE — either an explicit "give
+        # me a verse" OR a bare "ek aur / one more" right after the deity just
+        # quoted a verse — we inject nothing and let the model manage delivery
+        # from the conversation history + its persona. The earlier hardcoded
+        # counter-instruction ("Do NOT add a new verse") was the sole reason it
+        # kept deflecting. No positive command needed; just stop fighting.
+        if (
+            not is_greeting_only
+            and _wisdom_already_given(history)
+            and not _wants_scripture_content(query, history)
+        ):
             augmented_query += (
                 "\n\n[HIGH PRIORITY — WISDOM ALREADY GIVEN EARLIER IN THIS CHAT: "
                 "Return to listening mode now. Keep this reply short (about 35 words): "
                 "a brief warm reflection on what they just said + ONE question that draws "
                 "them deeper. Do NOT add a new verse, teaching, or long explanation unless "
                 "the user explicitly asks for it. The user should be talking more than you.]"
+            )
+
+        # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
+        # context. Biases the deity to quote/teach from the RETRIEVED passages
+        # rather than its own memory, and to NOT fabricate a verse when the corpus
+        # has no relevant passage — without hard-refusing every request. Injected
+        # per-turn (not baked into the base prompt) so it appears only when there
+        # are chunks to ground on; LLM-only turns (retrieval empty/failed) are
+        # unaffected and keep working from the model's own canon knowledge.
+        if context_chunks and not is_greeting_only:
+            augmented_query += (
+                "\n\n[GROUNDING — IMPORTANT: The CONTEXT passages above are the "
+                "scriptures actually available to you, provided for GROUNDING — their "
+                "presence is NOT a cue to quote now. Follow the conversation's natural "
+                "pacing: understand the person first, and quote only when the moment "
+                "(or the user) genuinely calls for it. WHEN you do quote a verse or give "
+                "a scripture-based teaching, take it FROM those CONTEXT passages — do not "
+                "recite from memory a verse that is not present there, and never quote a "
+                "scripture outside your own canon. If NONE of the CONTEXT passages fits "
+                "what the user needs, do NOT invent or recall a verse — speak instead "
+                "from your own presence, story, and wisdom, without a scripture quote.]"
             )
 
         messages = self._build_history(history)

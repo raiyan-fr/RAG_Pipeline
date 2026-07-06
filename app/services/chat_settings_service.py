@@ -1,0 +1,157 @@
+# app/services/chat_settings_service.py
+#
+# Runtime chat settings — flags that control chat behaviour, flippable from the
+# admin panel WITHOUT a redeploy.
+#
+# TWO INDEPENDENT SCOPES:
+#   "test" — governs the admin RAG panel preview (/admin/api/profiles/test).
+#   "live" — governs the real app chat (/ws/chat).
+# Each scope carries its own copy of every flag, so you can tune + verify a
+# setting in the panel (test scope) and, once happy, flip it for real users
+# (live scope) — independently, never coupled.
+#
+# Firestore location:
+#   runtime_config/chat_settings   — one doc, shape:
+#     { "test": {rag_enabled, show_verse_numbers},
+#       "live": {rag_enabled, show_verse_numbers},
+#       updated_at, updated_by }
+#
+# Flags (per scope):
+#   rag_enabled (bool, default True) — MASTER retrieval switch. False → the chat
+#       path skips retrieval and passes chunks=[] (pure LLM-direct). Everything
+#       downstream (grounding, sanitizer, sources) is gated on chunks, so this one
+#       field cleanly switches the whole pipeline for that scope.
+#   show_verse_numbers (bool, default True) — False → strip the chapter.verse
+#       number from citation lines before display.
+#
+# resolve_*(db, scope) — selectors called on each chat turn, cached in-process for
+#   _CACHE_TTL_SECONDS; any write busts the cache. Fails safe to defaults on any
+#   Firestore error so a settings hiccup can never take chat offline.
+
+"""Runtime chat settings service — independent test/live scopes."""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from google.cloud.firestore_v1 import AsyncClient
+
+from app.utils.logging import get_logger
+
+logger = get_logger(__name__)
+
+RUNTIME_COLLECTION = "runtime_config"
+SETTINGS_DOC = "chat_settings"
+
+SCOPES = ("test", "live")
+_DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True}
+
+# Short TTL: changes rarely (manual panel action) but is read on every chat turn.
+_CACHE_TTL_SECONDS = 5.0
+_cache: dict[str, Any] = {"value": None, "expires_at": 0.0}
+
+
+def _invalidate_cache() -> None:
+    _cache["value"] = None
+    _cache["expires_at"] = 0.0
+
+
+def _iso(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.isoformat()
+    return str(val)
+
+
+def _coerce_scope(raw: Any, legacy: Optional[dict] = None) -> dict[str, bool]:
+    """Normalise one scope's stored map into the full flag set, filling defaults.
+    `legacy` supplies pre-scope flat fields (older doc shape) as a fallback."""
+    raw = raw if isinstance(raw, dict) else {}
+    legacy = legacy or {}
+    out: dict[str, bool] = {}
+    for key, default in _DEFAULTS.items():
+        if key in raw:
+            out[key] = bool(raw[key])
+        elif key in legacy:  # migrate a flat legacy field into this scope
+            out[key] = bool(legacy[key])
+        else:
+            out[key] = default
+    return out
+
+
+async def get_settings(db: AsyncClient) -> dict[str, Any]:
+    """Full settings record (both scopes + metadata), for the admin panel."""
+    doc = await db.collection(RUNTIME_COLLECTION).document(SETTINGS_DOC).get()
+    data = (doc.to_dict() or {}) if doc.exists else {}
+    # Legacy flat fields (pre-scope doc) seed the LIVE scope so an old doc keeps
+    # controlling real users; the test scope just starts at defaults.
+    legacy = {k: data[k] for k in _DEFAULTS if k in data}
+    return {
+        "test": _coerce_scope(data.get("test")),
+        "live": _coerce_scope(data.get("live"), legacy=legacy),
+        "updated_at": _iso(data.get("updated_at")),
+        "updated_by": data.get("updated_by"),
+    }
+
+
+async def update_settings(
+    db: AsyncClient,
+    scope: str,
+    *,
+    rag_enabled: Optional[bool] = None,
+    show_verse_numbers: Optional[bool] = None,
+    by: str = "unknown",
+) -> dict[str, Any]:
+    """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
+    (not merge) so the other scope is never clobbered. Only fields passed change."""
+    if scope not in SCOPES:
+        raise ValueError(f"scope must be one of {SCOPES}, got {scope!r}")
+
+    # Start from current full settings so we preserve the other scope exactly.
+    current = await get_settings(db)
+    doc_data: dict[str, Any] = {s: current[s] for s in SCOPES}
+    if rag_enabled is not None:
+        doc_data[scope]["rag_enabled"] = bool(rag_enabled)
+    if show_verse_numbers is not None:
+        doc_data[scope]["show_verse_numbers"] = bool(show_verse_numbers)
+    doc_data["updated_at"] = datetime.now(timezone.utc)
+    doc_data["updated_by"] = by
+
+    await db.collection(RUNTIME_COLLECTION).document(SETTINGS_DOC).set(doc_data)
+    _invalidate_cache()
+    logger.info(
+        "chat_settings_updated",
+        scope=scope,
+        rag_enabled=rag_enabled,
+        show_verse_numbers=show_verse_numbers,
+        by=by,
+    )
+    return await get_settings(db)
+
+
+async def resolve_settings(db: AsyncClient, scope: str) -> dict[str, bool]:
+    """Resolved flags for ONE scope. Cached; fails safe to defaults."""
+    if scope not in SCOPES:
+        scope = "live"
+    now = time.monotonic()
+    if _cache["value"] is None or now >= _cache["expires_at"]:
+        try:
+            s = await get_settings(db)
+            value = {sc: _coerce_scope(s.get(sc)) for sc in SCOPES}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("chat_settings_resolve_failed_using_defaults", error=str(exc))
+            value = {sc: dict(_DEFAULTS) for sc in SCOPES}
+        _cache["value"] = value
+        _cache["expires_at"] = now + _CACHE_TTL_SECONDS
+    return _cache["value"][scope]
+
+
+async def resolve_rag_enabled(db: AsyncClient, scope: str = "live") -> bool:
+    """Master retrieval switch for a scope ("live" app or "test" panel)."""
+    return (await resolve_settings(db, scope))["rag_enabled"]
+
+
+async def resolve_show_verse_numbers(db: AsyncClient, scope: str = "live") -> bool:
+    return (await resolve_settings(db, scope))["show_verse_numbers"]

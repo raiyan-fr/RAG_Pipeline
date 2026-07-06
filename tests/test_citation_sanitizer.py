@@ -543,10 +543,12 @@ def _mock_llm_svc(tokens):
 
 class TestSSECorrectionEvent:
 
-    def test_no_correction_event_in_llm_direct_mode(self):
-        """LLM-DIRECT MODE: retrieval is disabled, so allowed_titles is empty and
-        the sanitizer is a no-op. Any citation the model produces is kept — no
-        'correction' event is emitted and the tokens stream through verbatim."""
+    def test_correction_event_when_model_cites_scripture_not_retrieved(self):
+        """RAG MODE: retrieval returns only the Skanda Purana chunk, so the allowed
+        titles are {skanda purana}. When the model (as Khatu Shyam) cites the
+        Bhagavad Gita — which was NOT retrieved — the sanitizer removes that
+        blockquote and emits a 'correction' event carrying the cleaned text.
+        (The empty-context / RAG-off no-correction path is covered separately.)"""
         app = _make_admin_app()
         chunks = [_chunk("Skanda Purana", "Barbarika's story")]
         tokens = [
@@ -573,11 +575,11 @@ class TestSSECorrectionEvent:
         events = _parse_sse(r.text)
         types = [e["type"] for e in events]
 
-        assert "correction" not in types, f"Did not expect correction; got: {types}"
+        assert "correction" in types, f"Expected a correction; got: {types}"
         assert "done" in types
-        # The model's citation streams through unchanged.
-        streamed = "".join(e["content"] for e in events if e["type"] == "token")
-        assert "Bhagavad Gita" in streamed
+        # The correction carries the cleaned text with the forbidden Gita block removed.
+        correction = next(e for e in events if e["type"] == "correction")
+        assert "Bhagavad Gita" not in correction["text"]
 
     def test_verse_numbers_kept_in_llm_direct_mode(self):
         """LLM-DIRECT MODE: with no retrieved context, the verse-number stripper

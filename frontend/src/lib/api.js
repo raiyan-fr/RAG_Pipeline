@@ -204,6 +204,12 @@ export const api = {
     method: "PUT", body: JSON.stringify({ model_id: modelId }),
   }),
 
+  // Chat settings — RAG on/off + verse-number on/off, per scope ("test" panel, "live" app)
+  getChatSettings: () => request("/admin/api/chat-settings"),
+  setChatSettings: (scope, patch) => request("/admin/api/chat-settings", {
+    method: "PUT", body: JSON.stringify({ scope, ...patch }),
+  }),
+
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
 

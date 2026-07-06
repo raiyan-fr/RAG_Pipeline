@@ -145,13 +145,26 @@ def get_llm_service() -> LLMService:
         """Read the live admin-panel model selection (None ⇒ per-language auto)."""
         return await chat_model_service.resolve_active_model(get_firestore_client())
 
+    # Suggestion chips: run natively on Vertex when configured (lower latency), else
+    # via OpenRouter. Pick the right model slug for the chosen provider — Vertex
+    # wants a bare model id, OpenRouter wants the "google/…" gateway slug. If Vertex
+    # is requested it is always available (the "gemini" provider is always present).
+    suggestions_provider = settings.suggestions_provider.strip().lower()
+    if suggestions_provider == "vertex":
+        suggestions_model_slug = settings.vertex_suggestions_model
+    else:
+        suggestions_provider = "openrouter"
+        suggestions_model_slug = settings.openrouter_suggestions_model
+
     return LLMService(
         providers=providers,
         language_config=get_language_config_service(),
-        suggestions_model_slug=settings.openrouter_suggestions_model,
+        suggestions_model_slug=suggestions_model_slug,
         default_provider=settings.default_chat_provider,
         reasoning_effort=settings.llm_reasoning_effort,
         glm_languages=glm_languages,
+        vertex_provider="gemini",
+        suggestions_provider=suggestions_provider,
         model_override_resolver=_resolve_model_override,
     )
 

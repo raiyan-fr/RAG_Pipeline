@@ -111,10 +111,10 @@ def test_prompt_test_streams_tokens_and_done():
     assert "token" in types
     assert types[-1] == "done"
 
-    # LLM-DIRECT MODE: retrieval is disabled, so the sources count is always 0
-    # regardless of what the (now-unused) retrieval mock would have returned.
+    # RAG MODE: retrieval runs and returns the mock chunk, so the sources frame
+    # reports its count.
     sources_evt = next(e for e in events if e["type"] == "sources")
-    assert sources_evt["count"] == 0
+    assert sources_evt["count"] == 1
 
     # all tokens are present in order
     token_contents = [e["content"] for e in events if e["type"] == "token"]
