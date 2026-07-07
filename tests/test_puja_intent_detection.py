@@ -26,11 +26,13 @@ class TestFallbackPromptContent:
         assert "NEVER" in sp          # forbidden third-person markers
 
     def test_system_prompt_understanding_before_wisdom(self):
-        """V11 stage machine: UNDERSTAND precedes WISDOM; WISDOM withholds practice."""
+        """V12 stage machine: UNDERSTAND precedes WISDOM behind the two-check
+        gate (EVENT + WEIGHT both known); WISDOM withholds the practice."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "UNDERSTAND" in sp and "WISDOM" in sp
-        assert "HEART OF IT" in sp        # the 4th understanding check
-        assert "No practice here" in sp   # wisdom stage withholds the practice
+        assert sp.index("UNDERSTAND") < sp.index("WISDOM")
+        assert "EVENT" in sp and "WEIGHT" in sp   # the v12 two-check gate
+        assert "No practice here" in sp           # wisdom stage withholds the practice
 
     def test_system_prompt_scripture_quote_format(self):
         """Scripture blockquote format must be described."""
