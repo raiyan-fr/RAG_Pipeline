@@ -6,8 +6,8 @@
 #   1. _load_active_profile() fetches the live prompt from Firestore via
 #      resolve_live_prompt(): production BASE pointer + active FESTIVAL overlay
 #      (festival system_prompt appended on top of the base).
-#   2. Resolved system_prompt is injected into GenerativeModel.
-#      Model is recreated only when system_prompt changes string-for-string.
+#   2. Resolved system_prompt is passed to the chat provider as the system
+#      instruction for the turn.
 #   3. Language instruction is built from LanguageConfigService.get_language_name(code)
 #      and injected into the augmented query template.
 #   4. Greeting detection: simple greeting → greeting_template (no scripture context).
@@ -412,9 +412,9 @@ def _wants_scripture_content(query: str, history: list[dict]) -> bool:
 # are shared between the seed and this fallback.
 # ─────────────────────────────────────────────────────────────────────────────
 from app.services.prompt_defaults import (  # noqa: E402
-    V11_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
-    V11_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
-    V11_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
+    V12_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
+    V12_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
+    V12_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
 )
 
 
@@ -684,8 +684,8 @@ class LLMService:
                 model=self._suggestions_model_slug,
                 timeout=5.0,
             )
-            # Vertex's complete() ignores `timeout` (sync SDK run in an executor),
-            # so enforce a ceiling here; OpenRouter already honours it internally.
+            # Vertex's complete() treats `timeout` as advisory, so enforce a
+            # ceiling here; OpenRouter already honours it internally.
             if provider.name == self._vertex_provider:
                 raw = await asyncio.wait_for(call, timeout=6.0)
             else:
@@ -806,6 +806,7 @@ class LLMService:
         model: Optional[str] = None,
         cache: bool = False,
         reasoning_effort: Optional[str] = None,
+        served: Optional[dict] = None,
     ) -> AsyncGenerator[str, None]:
         """Stream from the chosen provider; on early failure (e.g. GLM throttle/
         error) fall back to the default provider — but only if nothing was emitted
@@ -813,9 +814,18 @@ class LLMService:
 
         The fallback always uses the default provider's own model with caching off
         (it serves one fixed model and need not honour the override).
+
+        `served`, when given, is updated in place with the provider/model that
+        ACTUALLY streamed the reply — the caller's log must reflect a fallback,
+        not the intended selection (a silent 12-30 s 2.5-pro fallback once hid
+        behind the override tag for days).
         """
         effort = reasoning_effort or self._reasoning_effort
         emitted = False
+        if served is not None:
+            served["provider"] = primary.name
+            served["model"] = model or primary.default_model
+            served["fell_back"] = False
         try:
             async for delta in primary.stream(
                 system_prompt=system_prompt,
@@ -833,6 +843,10 @@ class LLMService:
                     "llm_provider_fallback",
                     primary=primary.name, fallback=fallback.name, error=str(exc),
                 )
+                if served is not None:
+                    served["provider"] = fallback.name
+                    served["model"] = fallback.default_model
+                    served["fell_back"] = True
                 async for delta in fallback.stream(
                     system_prompt=system_prompt,
                     messages=messages,
@@ -1097,12 +1111,14 @@ class LLMService:
         supp_buf = ""   # accumulates text while we haven't decided to suppress
         suppressing = False
 
+        served: dict = {}
         try:
             draining = False
             drain_buf = ""
             async for delta in self._provider_stream_with_fallback(
                 provider, system_prompt, messages,
                 model=model_id, cache=use_cache, reasoning_effort=reasoning,
+                served=served,
             ):
                 if not delta:
                     continue
@@ -1212,8 +1228,13 @@ class LLMService:
                 "llm_stream_complete",
                 tokens_yielded=token_count,
                 latency_ms=round(latency_ms, 2),
+                # provider/model = what routing INTENDED; served_* = what actually
+                # answered (differs when the in-stream fallback fired).
                 provider=provider.name,
                 model=model_id,
+                served_provider=served.get("provider"),
+                served_model=served.get("model"),
+                fell_back=served.get("fell_back"),
                 cache=use_cache,
                 language=language,
                 lang_tag=lang_tag,

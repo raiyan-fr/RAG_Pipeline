@@ -56,6 +56,7 @@ class OpenRouterProvider(ChatProvider):
         # Default model — used only when a call doesn't pass an explicit `model`
         # (e.g. the per-language "glm" route). The admin override always passes one.
         self._model = model
+        self.default_model = model or None
         self._referer = referer
         self._title = title
         # Reused across requests — do NOT create a client per call under load.

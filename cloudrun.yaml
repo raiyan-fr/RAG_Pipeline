@@ -65,6 +65,15 @@ spec:
             # Set the GLM_API_KEY GitHub secret to activate GLM for hi/hinglish/en.
             - name: GLM_API_KEY
               value: "${GLM_API_KEY}"
+            # Where suggestion chips are generated: "vertex" (native, default) or
+            # "openrouter". Comes from the SUGGESTIONS_PROVIDER GitHub secret;
+            # blank falls back to the code default (vertex) via the config validator.
+            - name: SUGGESTIONS_PROVIDER
+              value: "${SUGGESTIONS_PROVIDER}"
+            # Bare Vertex model id for the chips (no "google/" prefix); must exist
+            # at vertex_chat_location. Blank → code default (gemini-2.5-flash-lite).
+            - name: VERTEX_SUGGESTIONS_MODEL
+              value: "${VERTEX_SUGGESTIONS_MODEL}"
           ports:
             - containerPort: 8080
           startupProbe:

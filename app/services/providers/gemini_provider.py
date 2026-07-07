@@ -1,58 +1,92 @@
 """Gemini (Vertex AI) chat provider.
 
-Wraps the Vertex `GenerativeModel` streaming call that previously lived inline
-in LLMService. Vertex has no reasoning-effort knob, so that hint is ignored.
+Runs on the google-genai client instead of the legacy vertexai SDK so the chat
+path can use its OWN Vertex location, independent of the regional
+vertexai.init() that embeddings/vector search need (asia-south1). Gemini 3
+preview models are served only from the "global" endpoint — regional endpoints
+404 them — so the chat location defaults to "global" (see config).
+
+The registry `reasoning` value maps to Gemini 3's thinking_level; "minimal"
+disables thinking entirely, which is what keeps a chat turn at ~2.5 s instead
+of 10+ s of hidden reasoning. Gemini 2.5-era models reject thinking_level, so
+the config is only attached for gemini-3* model ids.
 
 Serves any Vertex Gemini model per-request: `stream()`/`complete()` take a
-`model` id (None → the startup default), so the admin panel can route a specific
-Google model (e.g. a Flash preview) here for lower latency instead of OpenRouter.
-Models must exist in the configured Vertex region or the call 404s — LLMService's
-provider fallback then covers it.
+`model` id (None → the startup default). Models must exist at the configured
+location or the call 404s — LLMService's provider fallback then covers it.
 """
 from __future__ import annotations
 
-import asyncio
-from typing import TYPE_CHECKING, AsyncGenerator
+from typing import TYPE_CHECKING, AsyncGenerator, Optional
 
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from vertexai.generative_models import GenerativeModel
+    from google import genai
 
 logger = get_logger(__name__)
 
+# Registry/env reasoning effort → Gemini 3 thinking_level. Unknown values fall
+# back to "low" (cheap but not thought-free) rather than erroring a live turn.
+_THINKING_LEVELS = {
+    "minimal": "MINIMAL",
+    "low": "LOW",
+    "medium": "MEDIUM",
+    "high": "HIGH",
+}
+
+
+def _supports_thinking_level(model_name: str) -> bool:
+    """Only Gemini 3.x accepts thinking_level; 2.5-era models reject it."""
+    return model_name.startswith("gemini-3")
+
 
 class GeminiProvider(ChatProvider):
-    """Streams from Gemini via Vertex AI."""
+    """Streams from Gemini via Vertex AI (google-genai client)."""
 
     name = "gemini"
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, *, project: str, location: str) -> None:
         self._default_model_name = model_name
-        # Built lazily on first use: vertexai.init() must run at startup first.
-        # One GenerativeModel is cached per (model_name); it is rebuilt only when
-        # the system prompt for that model changes. The provider now serves any
-        # Vertex Gemini model per-request (the admin panel can route a specific
-        # Google model here), not just the single startup default.
-        self._cache: dict[str, tuple[GenerativeModel, str | None]] = {}
-        logger.info("gemini_provider_initialized", default_model=model_name)
+        self.default_model = model_name
+        self._project = project
+        self._location = location
+        # Built lazily: client creation reads ADC credentials, keep it off
+        # import time. One client serves every model at this location.
+        self._client: Optional["genai.Client"] = None
+        logger.info(
+            "gemini_provider_initialized",
+            default_model=model_name, location=location,
+        )
 
-    def _get_model(self, model_name: str, system_prompt: str | None) -> GenerativeModel:
-        from vertexai.generative_models import GenerativeModel  # noqa: PLC0415
+    def _get_client(self) -> "genai.Client":
+        if self._client is None:
+            from google import genai  # noqa: PLC0415
 
-        # Empty/None system prompt (e.g. the suggestions call) → pass None so
-        # Vertex isn't handed a blank system_instruction.
-        system_instruction = system_prompt or None
-        cached = self._cache.get(model_name)
-        if cached is None or cached[1] != system_instruction:
-            model = GenerativeModel(
-                model_name=model_name,
-                system_instruction=system_instruction,
+            self._client = genai.Client(
+                vertexai=True, project=self._project, location=self._location,
             )
-            self._cache[model_name] = (model, system_instruction)
-            return model
-        return cached[0]
+        return self._client
+
+    def _build_config(
+        self,
+        model_name: str,
+        system_prompt: str | None,
+        reasoning_effort: str | None,
+    ):
+        from google.genai import types  # noqa: PLC0415
+
+        thinking = None
+        if reasoning_effort and _supports_thinking_level(model_name):
+            level = _THINKING_LEVELS.get(reasoning_effort, "LOW")
+            thinking = types.ThinkingConfig(thinking_level=level)
+        return types.GenerateContentConfig(
+            # Empty/None system prompt (e.g. the suggestions call) → None so
+            # the API isn't handed a blank system_instruction.
+            system_instruction=system_prompt or None,
+            thinking_config=thinking,
+        )
 
     @staticmethod
     def _to_contents(messages: list[dict[str, str]]) -> list[dict]:
@@ -71,20 +105,31 @@ class GeminiProvider(ChatProvider):
         model: str | None = None,
         cache: bool = False,
     ) -> AsyncGenerator[str, None]:
-        # `cache` is ignored (Vertex caches implicitly). `model` selects the Vertex
-        # Gemini model for this turn; None → the startup default. `reasoning_effort`
-        # has no Vertex knob and is ignored.
-        gen_model = self._get_model(model or self._default_model_name, system_prompt)
-        contents = self._to_contents(messages)
-
-        # Vertex's streaming generator is sync; run the kickoff off the loop.
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: gen_model.generate_content(contents, stream=True),
+        # `cache` is ignored (Vertex caches implicitly). `model` selects the
+        # Vertex Gemini model for this turn; None → the startup default.
+        model_name = model or self._default_model_name
+        client = self._get_client()
+        response = await client.aio.models.generate_content_stream(
+            model=model_name,
+            contents=self._to_contents(messages),
+            config=self._build_config(model_name, system_prompt, reasoning_effort),
         )
-        for chunk in response:
+        usage = None
+        async for chunk in response:
+            # usage_metadata arrives on the final chunk; keep the last one seen.
+            usage = getattr(chunk, "usage_metadata", None) or usage
             if chunk.text:
                 yield chunk.text
+        # Mirror of openrouter_usage — the per-call record of the model that
+        # actually served and what it billed (thoughts_tokens = hidden reasoning,
+        # the latency tax; should be 0/None with thinking_level MINIMAL).
+        logger.info(
+            "vertex_usage",
+            model=model_name,
+            prompt_tokens=getattr(usage, "prompt_token_count", None),
+            completion_tokens=getattr(usage, "candidates_token_count", None),
+            thoughts_tokens=getattr(usage, "thoughts_token_count", None),
+        )
 
     async def complete(
         self,
@@ -95,14 +140,24 @@ class GeminiProvider(ChatProvider):
     ) -> str:
         """Non-streaming completion — mirrors OpenRouterProvider.complete so the
         suggestion-chip path can run on Vertex too. No system prompt (the caller
-        passes a self-contained user turn). `timeout` is advisory: Vertex's SDK
-        call is sync and runs in an executor, so the caller (generate_suggestions)
-        wraps this in its own asyncio timeout rather than relying on it here.
+        passes a self-contained user turn). Thinking is forced to minimal on
+        Gemini 3 models: chips are a tiny JSON call, reasoning is pure latency.
+        `timeout` is advisory: the caller (generate_suggestions) wraps this in
+        its own asyncio timeout.
         """
-        gen_model = self._get_model(model or self._default_model_name, None)
-        contents = self._to_contents(messages)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: gen_model.generate_content(contents, stream=False),
+        model_name = model or self._default_model_name
+        client = self._get_client()
+        response = await client.aio.models.generate_content(
+            model=model_name,
+            contents=self._to_contents(messages),
+            config=self._build_config(model_name, None, "minimal"),
+        )
+        usage = getattr(response, "usage_metadata", None)
+        logger.info(
+            "vertex_usage",
+            model=model_name,
+            prompt_tokens=getattr(usage, "prompt_token_count", None),
+            completion_tokens=getattr(usage, "candidates_token_count", None),
+            thoughts_tokens=getattr(usage, "thoughts_token_count", None),
         )
         return response.text or ""

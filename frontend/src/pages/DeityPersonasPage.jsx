@@ -77,10 +77,10 @@ function Section({ t, id, title, badge, desc, preview, open, onToggle, children 
   );
 }
 
-const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples"];
+const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "practice_source"];
 
 // Order of the collapsible sections (display_name stays pinned outside).
-const SECTION_IDS = ["identity", "personality", "allowed", "forbidden", "format_example", "behavior_overrides", "examples"];
+const SECTION_IDS = ["identity", "personality", "allowed", "forbidden", "practice_source", "format_example", "behavior_overrides", "examples"];
 
 function previewText(s, n = 64) {
   const clean = (s || "").replace(/\s+/g, " ").trim();
@@ -91,7 +91,7 @@ function emptyPersona() {
   return {
     display_name: "", identity: "", personality: "",
     allowed_scriptures: [], forbidden_scriptures: [],
-    format_example: "", behavior_overrides: "", examples: "",
+    format_example: "", behavior_overrides: "", examples: "", practice_source: "",
   };
 }
 
@@ -108,6 +108,7 @@ function clonePersona(p) {
     format_example: p.format_example || "",
     behavior_overrides: p.behavior_overrides || "",
     examples: p.examples || "",
+    practice_source: p.practice_source || "",
   };
 }
 
@@ -401,6 +402,13 @@ export default function DeityPersonasPage() {
                     ))}
                   </div>
                   <button onClick={addForbidden} style={{ marginTop: 6, background: "transparent", border: `1px dashed ${t.border}`, borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: t.textMuted, fontSize: "0.72rem", fontFamily: "inherit" }}>+ Add forbidden scripture</button>
+                </Section>
+
+                {/* Puja & practice */}
+                <Section t={t} id="practice_source" title="Puja & practice (optional)" badge={overBadge("practice_source")}
+                  open={expanded.has("practice_source")} onToggle={toggleSection} preview={previewText(draft?.practice_source)}
+                  desc="This deity's practice/puja source for the PRACTICE stage — which chant or puja to give, and whether to lead with a chant or a puja (e.g. Shiva: lead with jalabhishek). Rendered inside the deity identity block. Leave empty for the engine's generic practice guidance.">
+                  <AutoTextarea value={draft?.practice_source || ""} onChange={e => patchDraft({ practice_source: e.target.value })} minRows={4} style={areaStyle} />
                 </Section>
 
                 {/* Format example */}

@@ -42,7 +42,10 @@ ACTIVE_DOC = "active_model"
 MODELS_COLLECTION = "chat_models"
 
 AUTO = "auto"
-VALID_REASONING = ("low", "medium", "high")
+# "minimal" disables thinking outright (Gemini 3 thinking_level / OpenRouter
+# reasoning effort) — the fast setting for live chat; the rest trade latency
+# for reasoning depth.
+VALID_REASONING = ("minimal", "low", "medium", "high")
 # Where the model is actually served. "openrouter" (default) → the OpenRouter
 # gateway with the stored slug; "vertex" → Vertex AI native (Gemini), which gives
 # lower latency for Google models but only serves models available in the

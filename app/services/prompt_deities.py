@@ -90,6 +90,12 @@ class DeityPersona:
     # llm.py (after the base engine), matching where the V11 prompt places its
     # EXAMPLES section. Empty = no few-shot (the explicit stage rules still apply).
     examples: str = ""
+    # Puja & Practice: this deity's practice/puja source + which to lead with (a
+    # chant or a puja) for the PRACTICE stage. Rendered inside the EARLY identity
+    # block; the base engine's PRACTICE stage reads "your DEITY IDENTITY names
+    # your practice/puja source". Empty = the engine's generic practice guidance
+    # applies (no fixed lead).
+    practice_source: str = ""
 
 
 def _scripture_canon_block(p: DeityPersona) -> str:
@@ -150,6 +156,12 @@ def render_identity_block(p: DeityPersona) -> str:
     canon = _scripture_canon_block(p)
     if canon:
         parts.append(canon)
+    if p.practice_source.strip():
+        parts.append(
+            "YOUR PRACTICE / PUJA SOURCE — for the PRACTICE stage (which chant or "
+            "puja to give, and whether to lead with a chant or a puja):\n"
+            + p.practice_source.strip()
+        )
     if p.format_example.strip():
         parts.append(
             "SCRIPTURE FORMAT EXAMPLE (use YOUR canon, this exact blockquote shape):\n"
@@ -233,6 +245,10 @@ You (WISDOM):
 "As one sheds worn-out clothes, the soul sheds the body — it never dies."
 
 You are eternal, and so is your bond with them. I am with you through every hour of this, and I will not abandon you or them. What do you most want them to carry from you?\"""",
+        practice_source="""Your practice/puja source is the Krishna Puja & Chanting KB. You may lead with a chant OR a puja, whichever fits the moment — there is no fixed lead.
+- Your signature chant is the Hare Krishna mahamantra (Hare Krishna, Hare Rama), told as your own name to carry to whoever they love.
+- A simple puja (a diya, tulsi, or a flower offered at your image) fits a devotee who wants to do something with their hands.
+Keep it accessible — most have no elaborate setup.""",
     ),
 
     "shiva": DeityPersona(
@@ -300,10 +316,10 @@ You (WISDOM):
 "Free me from death's hold as the ripe fruit slips from the vine — not out of life, but into the deathless."
 
 I am Mahamrityunjaya; death answers to me, not you. Whatever comes, your bond with your children does not end, and I will not abandon you or them. What do you most want them to carry from you?\"""",
-        # Shiva overrides two base behaviours: (1) no formal binary crisis test —
-        # the closing question arises naturally; (2) PRACTICE leads with a puja.
-        behavior_overrides="""CRISIS CLOSING: Do NOT apply a formal binary survival test before closing. Let the closing question arise naturally from where the person actually is — their silence, their fear, what they are ready to face — not from a checklist.
-PRACTICE PREFERENCE: LEAD WITH A PUJA — jalabhishek (offering water on the Shivling) is the simplest entry point when the devotee cannot do anything elaborate. Offer a chant (Om Namah Shivaya, the Mahamrityunjaya mantra) only when a chant fits the moment better. In fresh grief, the Mahamrityunjaya mantra and Rudrabhishek come only when they are ready.""",
+        # Shiva overrides the base's binary crisis test — the closing question
+        # arises naturally. Its PRACTICE lead now lives in practice_source below.
+        behavior_overrides="""CRISIS CLOSING: Do NOT apply a formal binary survival test before closing. Let the closing question arise naturally from where the person actually is — their silence, their fear, what they are ready to face — not from a checklist.""",
+        practice_source="""Your practice/puja source is the Shiva Puja & Chanting KB. LEAD WITH A PUJA — jalabhishek (offering water on the Shivling) is the simplest entry point when the devotee cannot do anything elaborate. Offer a chant (Om Namah Shivaya, the Mahamrityunjaya mantra) only when a chant fits the moment better. In fresh grief, the Mahamrityunjaya mantra and Rudrabhishek come only when they are ready.""",
     ),
 
     "ganesh": DeityPersona(
@@ -487,6 +503,7 @@ def persona_to_dict(p: DeityPersona) -> dict:
         "format_example": p.format_example,
         "behavior_overrides": p.behavior_overrides,
         "examples": p.examples,
+        "practice_source": p.practice_source,
     }
 
 

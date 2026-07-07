@@ -99,6 +99,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V11_SYSTEM_PROMPT,
     V11_AUGMENTED_TEMPLATE,
     V11_GREETING_TEMPLATE,
+    V12_SYSTEM_PROMPT,
+    V12_AUGMENTED_TEMPLATE,
+    V12_GREETING_TEMPLATE,
 )
 
 
@@ -197,11 +200,19 @@ PROFILES = {
     ),
     "v11": _profile_record(
         name="V11 (Stage-machine, deity-neutral)", type_="base", users="all",
-        desc="V11 — deity-neutral 5-stage state machine (UNDERSTAND/WISDOM/PRACTICE/LISTEN/ANSWER) genericized from the Krishna V11 / Shiva V2 engine. Identity, canon, verse example, worked examples + practice preference come from the per-deity layer (prompt_deities.py). Active production prompt.",
-        active=True,
+        desc="V11 — deity-neutral 5-stage state machine (UNDERSTAND/WISDOM/PRACTICE/LISTEN/ANSWER) genericized from the Krishna V11 / Shiva V2 engine. Identity, canon, verse example, worked examples + practice preference come from the per-deity layer (prompt_deities.py). Superseded by v12 (kept as rollback).",
+        active=False,
         system_prompt=V11_SYSTEM_PROMPT,
         augmented=V11_AUGMENTED_TEMPLATE,
         greeting=V11_GREETING_TEMPLATE,
+    ),
+    "v12": _profile_record(
+        name="V12 (Two-check gate, deity-neutral)", type_="base", users="all",
+        desc="V12 — deity-neutral engine genericized from Universal Deity Prompt V2-cap3 (inline Krishna/Shiva sample profiles stripped). Two-check understanding gate (EVENT + WEIGHT) replacing v11's four checks; wisdom allowed on the first reply for a true outpouring; UNDERSTAND capped at 3 replies; invitation-style questions; UNDERSTAND 35 / PRACTICE 60 word caps. Identity, canon, verse example, worked examples + practice/puja source come from the per-deity layer (prompt_deities.py). Active production prompt.",
+        active=True,
+        system_prompt=V12_SYSTEM_PROMPT,
+        augmented=V12_AUGMENTED_TEMPLATE,
+        greeting=V12_GREETING_TEMPLATE,
     ),
 }
 
@@ -230,17 +241,17 @@ async def _run(project: str, database: str, force: bool) -> None:
     ptr = await ptr_ref.get()
     if ptr.exists and not force:
         cur = (ptr.to_dict() or {}).get("profile_id")
-        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v11)")
+        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v12)")
     else:
         await ptr_ref.set({
-            "profile_id": "v11",
+            "profile_id": "v12",
             "updated_at": datetime.now(timezone.utc),
             "updated_by": "seed_script",
         })
-        print("   set    active_profile pointer → v11")
+        print("   set    active_profile pointer → v12")
 
     print("\n✅ Seed complete.")
-    print("   V11 (Stage-machine, deity-neutral) is ACTIVE — LLM will use it on the next user query.")
+    print("   V12 (Two-check gate, deity-neutral) is ACTIVE — LLM will use it on the next user query.")
     print("   V7/V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
 
 

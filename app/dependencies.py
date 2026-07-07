@@ -96,15 +96,22 @@ def get_llm_service() -> LLMService:
     # Gemini is always available. OpenRouter is registered only when a key is
     # present, so until the key lands routing stays on Gemini even if a language
     # is configured for "glm" or a model override is selected in the panel.
+    # Chat runs at vertex_chat_location ("global" — the only endpoint serving
+    # Gemini 3 previews), decoupled from the regional vertexai.init() below.
     providers: dict[str, ChatProvider] = {
-        "gemini": GeminiProvider(settings.vertex_chat_model),
+        "gemini": GeminiProvider(
+            settings.vertex_chat_model,
+            project=settings.google_cloud_project,
+            location=settings.vertex_chat_location,
+        ),
     }
     if settings.openrouter_api_key:
         # One OpenRouter client serves any model. Registered twice:
         #   "openrouter" — the generic instance. Drives BOTH the admin override
         #                  (model supplied per request) AND the "auto" default
         #                  route, where it falls back to its default model
-        #                  (openrouter_chat_model = google/gemini-2.5-pro).
+        #                  (openrouter_chat_model = google/gemini-3-flash-preview,
+        #                  deliberately the same fast model as the Vertex path).
         #   "glm"        — the same client pinned to the GLM slug for the
         #                  per-language route (used when no override is active).
         openrouter = OpenRouterProvider(
@@ -131,8 +138,7 @@ def get_llm_service() -> LLMService:
 
     # The configured default provider ("openrouter") needs OpenRouter to be
     # registered; if the key is absent, fall back to the always-present Vertex
-    # "gemini" provider so chat never has a dangling default. (Vertex 2.5-pro is
-    # unavailable in asia-south1, but this only bites when no OpenRouter key is set.)
+    # "gemini" provider so chat never has a dangling default.
     default_provider = settings.default_chat_provider
     if default_provider not in providers:
         logger.warning(
