@@ -104,7 +104,12 @@ def test_examples_are_not_in_the_prepended_identity_block():
 
 
 def test_shiva_practice_preference_is_puja_first():
-    assert "LEAD WITH A PUJA" in DEITY_PERSONAS["shiva"].behavior_overrides
+    # The puja-lead now lives in the dedicated practice_source field (not
+    # behavior_overrides), and must surface in the rendered identity block.
+    from app.services.prompt_deities import render_identity_block
+    assert "LEAD WITH A PUJA" in DEITY_PERSONAS["shiva"].practice_source
+    assert "LEAD WITH A PUJA" not in DEITY_PERSONAS["shiva"].behavior_overrides
+    assert "PRACTICE / PUJA SOURCE" in render_identity_block(DEITY_PERSONAS["shiva"])
 
 
 def test_deity_without_examples_is_empty_not_missing():
