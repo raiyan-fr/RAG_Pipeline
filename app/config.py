@@ -137,22 +137,33 @@ class Settings(BaseSettings):
         default="google/gemini-2.5-flash-lite",
         validation_alias=AliasChoices("OPENROUTER_SUGGESTIONS_MODEL"),
     )
-    # Where the suggestion chips are generated: "openrouter" (default) or "vertex".
-    # Set to "vertex" to run the Google flash model natively on Vertex AI (lower
-    # latency, no OpenRouter round-trip). This is a plain env var — no secret — so
+    # Where the suggestion chips are generated: "vertex" (default) or "openrouter".
+    # Vertex runs the Google flash model natively (no OpenRouter round-trip) on
+    # the vertex_chat_location endpoint. This is a plain env var — no secret — so
     # it adds no GitHub Actions / Cloud Run secret; Vertex auth uses the service
     # account the rag-engine already has.
     suggestions_provider: str = Field(
-        default="openrouter",
+        default="vertex",
         validation_alias=AliasChoices("SUGGESTIONS_PROVIDER"),
     )
     # Vertex model id used for suggestion chips when suggestions_provider="vertex".
-    # Must be a bare Vertex model name (no "google/" prefix) available in the
-    # configured Vertex region.
+    # Must be a bare Vertex model name (no "google/" prefix) available at
+    # vertex_chat_location ("global" serves the 2.5 + 3.x flash families).
     vertex_suggestions_model: str = Field(
         default="gemini-2.5-flash-lite",
         validation_alias=AliasChoices("VERTEX_SUGGESTIONS_MODEL"),
     )
+
+    @field_validator("suggestions_provider", "vertex_suggestions_model", mode="before")
+    @classmethod
+    def _coerce_blank_suggestions_env(cls, value: object, info) -> object:
+        """Blank env (unset GitHub secret → envsubst writes "") must mean the
+        field's default, not a literal empty string — an empty provider name
+        silently coerces to openrouter in dependencies, and an empty model name
+        would make the chips call fall through to the main chat model."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return cls.model_fields[info.field_name].default
+        return value
 
     @field_validator("app_version", mode="before")
     @classmethod

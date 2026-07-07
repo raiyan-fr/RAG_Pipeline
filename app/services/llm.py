@@ -806,6 +806,7 @@ class LLMService:
         model: Optional[str] = None,
         cache: bool = False,
         reasoning_effort: Optional[str] = None,
+        served: Optional[dict] = None,
     ) -> AsyncGenerator[str, None]:
         """Stream from the chosen provider; on early failure (e.g. GLM throttle/
         error) fall back to the default provider — but only if nothing was emitted
@@ -813,9 +814,18 @@ class LLMService:
 
         The fallback always uses the default provider's own model with caching off
         (it serves one fixed model and need not honour the override).
+
+        `served`, when given, is updated in place with the provider/model that
+        ACTUALLY streamed the reply — the caller's log must reflect a fallback,
+        not the intended selection (a silent 12-30 s 2.5-pro fallback once hid
+        behind the override tag for days).
         """
         effort = reasoning_effort or self._reasoning_effort
         emitted = False
+        if served is not None:
+            served["provider"] = primary.name
+            served["model"] = model or primary.default_model
+            served["fell_back"] = False
         try:
             async for delta in primary.stream(
                 system_prompt=system_prompt,
@@ -833,6 +843,10 @@ class LLMService:
                     "llm_provider_fallback",
                     primary=primary.name, fallback=fallback.name, error=str(exc),
                 )
+                if served is not None:
+                    served["provider"] = fallback.name
+                    served["model"] = fallback.default_model
+                    served["fell_back"] = True
                 async for delta in fallback.stream(
                     system_prompt=system_prompt,
                     messages=messages,
@@ -1097,12 +1111,14 @@ class LLMService:
         supp_buf = ""   # accumulates text while we haven't decided to suppress
         suppressing = False
 
+        served: dict = {}
         try:
             draining = False
             drain_buf = ""
             async for delta in self._provider_stream_with_fallback(
                 provider, system_prompt, messages,
                 model=model_id, cache=use_cache, reasoning_effort=reasoning,
+                served=served,
             ):
                 if not delta:
                     continue
@@ -1212,8 +1228,13 @@ class LLMService:
                 "llm_stream_complete",
                 tokens_yielded=token_count,
                 latency_ms=round(latency_ms, 2),
+                # provider/model = what routing INTENDED; served_* = what actually
+                # answered (differs when the in-stream fallback fired).
                 provider=provider.name,
                 model=model_id,
+                served_provider=served.get("provider"),
+                served_model=served.get("model"),
+                fell_back=served.get("fell_back"),
                 cache=use_cache,
                 language=language,
                 lang_tag=lang_tag,

@@ -49,6 +49,7 @@ class GeminiProvider(ChatProvider):
 
     def __init__(self, model_name: str, *, project: str, location: str) -> None:
         self._default_model_name = model_name
+        self.default_model = model_name
         self._project = project
         self._location = location
         # Built lazily: client creation reads ADC credentials, keep it off
@@ -113,9 +114,22 @@ class GeminiProvider(ChatProvider):
             contents=self._to_contents(messages),
             config=self._build_config(model_name, system_prompt, reasoning_effort),
         )
+        usage = None
         async for chunk in response:
+            # usage_metadata arrives on the final chunk; keep the last one seen.
+            usage = getattr(chunk, "usage_metadata", None) or usage
             if chunk.text:
                 yield chunk.text
+        # Mirror of openrouter_usage — the per-call record of the model that
+        # actually served and what it billed (thoughts_tokens = hidden reasoning,
+        # the latency tax; should be 0/None with thinking_level MINIMAL).
+        logger.info(
+            "vertex_usage",
+            model=model_name,
+            prompt_tokens=getattr(usage, "prompt_token_count", None),
+            completion_tokens=getattr(usage, "candidates_token_count", None),
+            thoughts_tokens=getattr(usage, "thoughts_token_count", None),
+        )
 
     async def complete(
         self,
@@ -137,5 +151,13 @@ class GeminiProvider(ChatProvider):
             model=model_name,
             contents=self._to_contents(messages),
             config=self._build_config(model_name, None, "minimal"),
+        )
+        usage = getattr(response, "usage_metadata", None)
+        logger.info(
+            "vertex_usage",
+            model=model_name,
+            prompt_tokens=getattr(usage, "prompt_token_count", None),
+            completion_tokens=getattr(usage, "candidates_token_count", None),
+            thoughts_tokens=getattr(usage, "thoughts_token_count", None),
         )
         return response.text or ""

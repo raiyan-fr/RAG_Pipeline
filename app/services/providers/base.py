@@ -17,6 +17,11 @@ class ChatProvider(ABC):
     #: short, stable id used for routing + logging (e.g. "gemini", "glm").
     name: str = "base"
 
+    #: model id served when a call passes model=None — exposed so LLMService can
+    #: log the model that ACTUALLY answered (a fallback path uses this default,
+    #: and logging the intended override there would lie).
+    default_model: str | None = None
+
     @abstractmethod
     def stream(
         self,
