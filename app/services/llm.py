@@ -6,8 +6,8 @@
 #   1. _load_active_profile() fetches the live prompt from Firestore via
 #      resolve_live_prompt(): production BASE pointer + active FESTIVAL overlay
 #      (festival system_prompt appended on top of the base).
-#   2. Resolved system_prompt is injected into GenerativeModel.
-#      Model is recreated only when system_prompt changes string-for-string.
+#   2. Resolved system_prompt is passed to the chat provider as the system
+#      instruction for the turn.
 #   3. Language instruction is built from LanguageConfigService.get_language_name(code)
 #      and injected into the augmented query template.
 #   4. Greeting detection: simple greeting → greeting_template (no scripture context).
@@ -684,8 +684,8 @@ class LLMService:
                 model=self._suggestions_model_slug,
                 timeout=5.0,
             )
-            # Vertex's complete() ignores `timeout` (sync SDK run in an executor),
-            # so enforce a ceiling here; OpenRouter already honours it internally.
+            # Vertex's complete() treats `timeout` as advisory, so enforce a
+            # ceiling here; OpenRouter already honours it internally.
             if provider.name == self._vertex_provider:
                 raw = await asyncio.wait_for(call, timeout=6.0)
             else:
