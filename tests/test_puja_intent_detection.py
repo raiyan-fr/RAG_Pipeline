@@ -44,14 +44,14 @@ class TestFallbackPromptContent:
     def test_system_prompt_practice_followon_rule(self):
         """Repeat 'what to do' requests must reuse the same practice, not a new one."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
-        assert "once per session" in sp
+        assert "per problem" in sp          # v13: ONE practice per problem
         assert "same practice" in sp
 
     def test_system_prompt_pooja_recommendation_rules(self):
         """PRACTICE stage present, incl. the no-sales-words brand guardrail."""
         sp = llm._FALLBACK_SYSTEM_PROMPT
         assert "PRACTICE" in sp
-        assert "once per session" in sp
+        assert "per problem" in sp          # v13: one practice per problem
         assert "product" in sp.lower() and "purchase" in sp.lower()
 
     def test_system_prompt_language_rule(self):

@@ -412,9 +412,9 @@ def _wants_scripture_content(query: str, history: list[dict]) -> bool:
 # are shared between the seed and this fallback.
 # ─────────────────────────────────────────────────────────────────────────────
 from app.services.prompt_defaults import (  # noqa: E402
-    V12_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
-    V12_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
-    V12_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
+    V13_AUGMENTED_TEMPLATE as _FALLBACK_AUGMENTED_TEMPLATE,
+    V13_GREETING_TEMPLATE as _FALLBACK_GREETING_TEMPLATE,
+    V13_FALLBACK_SYSTEM_PROMPT as _FALLBACK_SYSTEM_PROMPT,
 )
 
 
