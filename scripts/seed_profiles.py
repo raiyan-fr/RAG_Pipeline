@@ -102,6 +102,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V12_SYSTEM_PROMPT,
     V12_AUGMENTED_TEMPLATE,
     V12_GREETING_TEMPLATE,
+    V13_SYSTEM_PROMPT,
+    V13_AUGMENTED_TEMPLATE,
+    V13_GREETING_TEMPLATE,
 )
 
 
@@ -208,11 +211,19 @@ PROFILES = {
     ),
     "v12": _profile_record(
         name="V12 (Two-check gate, deity-neutral)", type_="base", users="all",
-        desc="V12 — deity-neutral engine genericized from Universal Deity Prompt V2-cap3 (inline Krishna/Shiva sample profiles stripped). Two-check understanding gate (EVENT + WEIGHT) replacing v11's four checks; wisdom allowed on the first reply for a true outpouring; UNDERSTAND capped at 3 replies; invitation-style questions; UNDERSTAND 35 / PRACTICE 60 word caps. Identity, canon, verse example, worked examples + practice/puja source come from the per-deity layer (prompt_deities.py). Active production prompt.",
-        active=True,
+        desc="V12 — deity-neutral engine genericized from Universal Deity Prompt V2-cap3 (inline Krishna/Shiva sample profiles stripped). Two-check understanding gate (EVENT + WEIGHT) replacing v11's four checks; wisdom allowed on the first reply for a true outpouring; UNDERSTAND capped at 3 replies; invitation-style questions; UNDERSTAND 35 / PRACTICE 60 word caps. Identity, canon, verse example, worked examples + practice/puja source come from the per-deity layer (prompt_deities.py). Superseded by v13 (kept as rollback).",
+        active=False,
         system_prompt=V12_SYSTEM_PROMPT,
         augmented=V12_AUGMENTED_TEMPLATE,
         greeting=V12_GREETING_TEMPLATE,
+    ),
+    "v13": _profile_record(
+        name="V13 (Practice-Map, auto-fire practice)", type_="base", users="all",
+        desc="V13 — deity-neutral engine genericized from Universal Deity Prompt V2-cap4. Derived from v12; understanding gate unchanged. THE SEED removed — after wisdom the practice AUTO-FIRES (wisdom → follow-up 1 → follow-up 2 → practice). PRACTICE is sourced from the deity's embedded PRACTICE MAP (per-deity layer), not a generic instruction. Two puja guardrails: ACCESSIBILITY (lead with the accessible form, no priest/setup) + THE DEVOTEE WHO WANTS MORE (repeated asking → give the high-effort puja/vrat). Whole session treated as one problem (new-problem detector not built). Active production prompt.",
+        active=True,
+        system_prompt=V13_SYSTEM_PROMPT,
+        augmented=V13_AUGMENTED_TEMPLATE,
+        greeting=V13_GREETING_TEMPLATE,
     ),
 }
 
@@ -241,18 +252,18 @@ async def _run(project: str, database: str, force: bool) -> None:
     ptr = await ptr_ref.get()
     if ptr.exists and not force:
         cur = (ptr.to_dict() or {}).get("profile_id")
-        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v12)")
+        print(f"   skip  active_profile pointer (already → {cur}; use --force to reset to v13)")
     else:
         await ptr_ref.set({
-            "profile_id": "v12",
+            "profile_id": "v13",
             "updated_at": datetime.now(timezone.utc),
             "updated_by": "seed_script",
         })
-        print("   set    active_profile pointer → v12")
+        print("   set    active_profile pointer → v13")
 
     print("\n✅ Seed complete.")
-    print("   V12 (Two-check gate, deity-neutral) is ACTIVE — LLM will use it on the next user query.")
-    print("   V7/V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
+    print("   V13 (Practice-Map, auto-fire practice) is ACTIVE — LLM will use it on the next user query.")
+    print("   V12/V11/V7/V6/V4 are kept as INACTIVE rollbacks. Default/Diwali/Navratri/Premium are INACTIVE.\n")
 
 
 def main() -> None:
