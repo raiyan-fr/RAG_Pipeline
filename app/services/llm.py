@@ -401,6 +401,14 @@ def _wants_scripture_content(query: str, history: list[dict]) -> bool:
     return _is_more_request(query) and _last_assistant_had_verse(history)
 
 
+def _assistant_reply_count(history: list[dict]) -> int:
+    """How many replies the deity has already given in this chat (any non-user
+    turn, greeting included). Used to hard-cap the UNDERSTAND phase: a fast model
+    is unreliable at self-counting its own turns, so wisdom is forced by the 3rd
+    reply in code rather than trusting the prompt's 'never a fourth question'."""
+    return sum(1 for m in (history or []) if m.get("role") != "user")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # FALLBACK PROMPTS — V6 bundle (used ONLY if Firestore is unreachable)
 #
@@ -1051,6 +1059,26 @@ class LLMService:
                 "a brief warm reflection on what they just said + ONE question that draws "
                 "them deeper. Do NOT add a new verse, teaching, or long explanation unless "
                 "the user explicitly asks for it. The user should be talking more than you.]"
+            )
+
+        # WISDOM HARD-CAP (code-enforced stage control): the prompt says "never a
+        # fourth question", but a fast model self-counting its UNDERSTAND turns is
+        # unreliable and can keep asking. Enforce it here — once the deity has
+        # already replied twice without giving wisdom, force this (the 3rd) reply
+        # to BE the wisdom. Mutually exclusive with the block above (that one only
+        # fires after wisdom was given; this one only before).
+        elif (
+            not is_greeting_only
+            and not _wisdom_already_given(history)
+            and _assistant_reply_count(history) >= 2
+        ):
+            augmented_query += (
+                "\n\n[HIGH PRIORITY — ENOUGH UNDERSTANDING: you have already replied "
+                "twice without teaching. This reply MUST be WISDOM, not another question. "
+                "Name one specific thing they told you, give ONE verse from YOUR scripture "
+                "in the '> ' blockquote format, one or two lines on what it means for their "
+                "life now, a promise in your voice, and ONE closing question. Do NOT send a "
+                "question-only reply, and do NOT give a practice yet.]"
             )
 
         # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
