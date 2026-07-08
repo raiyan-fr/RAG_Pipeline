@@ -434,7 +434,6 @@ export default function SettingsPage() {
                   <option value="vertex">Vertex (Google)</option>
                 </select>
                 <select value={newModel.reasoning} onChange={e => setNewModel({ ...newModel, reasoning: e.target.value })} style={{ ...inp, padding: "8px 10px" }}>
-                  <option value="minimal">minimal (no thinking)</option>
                   <option value="low">low</option>
                   <option value="medium">medium</option>
                   <option value="high">high</option>
@@ -446,7 +445,7 @@ export default function SettingsPage() {
                 <Btn variant="primary" onClick={saveChatModel}><I.Plus size={11}/> Add</Btn>
               </div>
               <p style={{ fontSize: "0.64rem", color: t.textFaint, marginTop: 6 }}>
-                <strong>Provider:</strong> pick <strong>Vertex (Google)</strong> to run a Gemini model natively on Vertex AI for lower latency (the <code>google/</code> prefix is stripped automatically; chat uses the <strong>global</strong> Vertex endpoint, which is the only one serving Gemini 3 preview models). All other models use <strong>OpenRouter</strong>. Reasoning <strong>minimal</strong> disables thinking — use it for live chat; every level above it adds hidden reasoning tokens the user waits for.<br/>
+                <strong>Provider:</strong> pick <strong>Vertex (Google)</strong> to run a Gemini model natively on Vertex AI for lower latency (the <code>google/</code> prefix is stripped automatically; chat uses the <strong>global</strong> Vertex endpoint, which is the only one serving Gemini 3 preview models). All other models use <strong>OpenRouter</strong>. Reasoning <strong>low</strong> is the floor for live chat (no-thinking mode was removed — it hurt reply quality); each level above adds hidden reasoning tokens the user waits for.<br/>
                 Enable <strong>cache</strong> only for Anthropic / Qwen models on OpenRouter (they need an explicit breakpoint). OpenAI, Gemini, DeepSeek, Grok, Groq &amp; Moonshot cache automatically. (Vertex caches implicitly — the flag is ignored there.)
               </p>
             </div>

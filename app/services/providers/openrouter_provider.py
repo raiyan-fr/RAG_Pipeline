@@ -118,8 +118,8 @@ class OpenRouterProvider(ChatProvider):
             "model": model_id,
             "stream": True,
             "messages": [self._system_message(system_prompt, cache), *messages],
-            # Keep replies fast: minimal reasoning for a live chat UX. Non-reasoning
-            # models ignore this field.
+            # Effort comes from the registry/config ("low" floor for a live chat
+            # UX). Non-reasoning models ignore this field.
             "reasoning": {"effort": reasoning_effort},
             # Ask OpenRouter to append a usage block on the final SSE chunk so we
             # can log cache hits without a second request.
