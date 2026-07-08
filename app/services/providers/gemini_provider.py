@@ -6,10 +6,10 @@ vertexai.init() that embeddings/vector search need (asia-south1). Gemini 3
 preview models are served only from the "global" endpoint — regional endpoints
 404 them — so the chat location defaults to "global" (see config).
 
-The registry `reasoning` value maps to Gemini 3's thinking_level; "minimal"
-disables thinking entirely, which is what keeps a chat turn at ~2.5 s instead
-of 10+ s of hidden reasoning. Gemini 2.5-era models reject thinking_level, so
-the config is only attached for gemini-3* model ids.
+The registry `reasoning` value maps to Gemini 3's thinking_level; "low" is the
+floor (disabling thinking entirely via "minimal" was removed — it hurt reply
+quality). Gemini 2.5-era models reject thinking_level, so the config is only
+attached for gemini-3* model ids.
 
 Serves any Vertex Gemini model per-request: `stream()`/`complete()` take a
 `model` id (None → the startup default). Models must exist at the configured
@@ -27,10 +27,10 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Registry/env reasoning effort → Gemini 3 thinking_level. Unknown values fall
-# back to "low" (cheap but not thought-free) rather than erroring a live turn.
+# Registry/env reasoning effort → Gemini 3 thinking_level. Unknown values —
+# including stale "minimal" entries still in Firestore — fall back to "low"
+# (cheap but not thought-free) rather than erroring a live turn.
 _THINKING_LEVELS = {
-    "minimal": "MINIMAL",
     "low": "LOW",
     "medium": "MEDIUM",
     "high": "HIGH",
@@ -122,7 +122,8 @@ class GeminiProvider(ChatProvider):
                 yield chunk.text
         # Mirror of openrouter_usage — the per-call record of the model that
         # actually served and what it billed (thoughts_tokens = hidden reasoning,
-        # the latency tax; should be 0/None with thinking_level MINIMAL).
+        # the latency tax; may be 0/None when the model skips thinking on a
+        # simple turn even at thinking_level LOW).
         logger.info(
             "vertex_usage",
             model=model_name,
@@ -140,8 +141,8 @@ class GeminiProvider(ChatProvider):
     ) -> str:
         """Non-streaming completion — mirrors OpenRouterProvider.complete so the
         suggestion-chip path can run on Vertex too. No system prompt (the caller
-        passes a self-contained user turn). Thinking is forced to minimal on
-        Gemini 3 models: chips are a tiny JSON call, reasoning is pure latency.
+        passes a self-contained user turn). Thinking is pinned to low on
+        Gemini 3 models: chips are a tiny JSON call, deep reasoning is pure latency.
         `timeout` is advisory: the caller (generate_suggestions) wraps this in
         its own asyncio timeout.
         """
@@ -150,7 +151,7 @@ class GeminiProvider(ChatProvider):
         response = await client.aio.models.generate_content(
             model=model_name,
             contents=self._to_contents(messages),
-            config=self._build_config(model_name, None, "minimal"),
+            config=self._build_config(model_name, None, "low"),
         )
         usage = getattr(response, "usage_metadata", None)
         logger.info(

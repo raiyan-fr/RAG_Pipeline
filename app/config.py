@@ -50,8 +50,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("VERTEX_CHAT_LOCATION"),
     )
     # Live chat reply model (the Gemini provider). Gemini 3 Flash preview:
-    # fast non-pro model; with thinking "minimal" it streams a full reply in
-    # ~2.5 s (vs 12-30 s for the thinking-heavy 2.5-pro it replaces).
+    # fast non-pro model, thinking kept at "low" (see llm_reasoning_effort).
     vertex_chat_model: str = "gemini-3-flash-preview"
     # Model for the tiny follow-up suggestion chips only — kept on fast/cheap flash.
     vertex_llm_model: str = "gemini-2.5-flash"
@@ -87,11 +86,10 @@ class Settings(BaseSettings):
     # provider (see dependencies.py).
     default_chat_provider: str = "openrouter"
     glm_languages: str = ""
-    # Keep replies snappy: "minimal" turns thinking OFF for a live chat
-    # (Gemini 3 thinking_level MINIMAL / OpenRouter reasoning effort minimal).
-    # Hidden reasoning tokens are pure wait time for the user — a persona chat
-    # doesn't need them; raise per-model via the registry entry if ever needed.
-    llm_reasoning_effort: str = "minimal"
+    # "low" is the floor for reply quality. Disabling thinking entirely was
+    # tried for latency on 2026-07-07 and measurably hurt persona-chat
+    # responses — it has been removed as an option; never reintroduce it.
+    llm_reasoning_effort: str = "low"
 
     # OpenRouter (OpenAI-compatible) — single gateway for every chat model. The
     # same key powers both the per-language GLM route and the admin model-toggle
