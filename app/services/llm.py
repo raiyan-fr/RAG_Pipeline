@@ -401,12 +401,51 @@ def _wants_scripture_content(query: str, history: list[dict]) -> bool:
     return _is_more_request(query) and _last_assistant_had_verse(history)
 
 
-def _assistant_reply_count(history: list[dict]) -> int:
-    """How many replies the deity has already given in this chat (any non-user
-    turn, greeting included). Used to hard-cap the UNDERSTAND phase: a fast model
-    is unreliable at self-counting its own turns, so wisdom is forced by the 3rd
-    reply in code rather than trusting the prompt's 'never a fourth question'."""
-    return sum(1 for m in (history or []) if m.get("role") != "user")
+from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
+
+
+# One directive per flow stage, injected per-turn so the model executes exactly
+# the stage the machine chose (see chat_flow.decide_stage). Each defers to the
+# SAFETY rule (Rule 8), which stays a prompt-level override.
+_STAGE_DIRECTIVES: dict[str, str] = {
+    chat_flow.UNDERSTAND: (
+        "\n\n[STAGE — UNDERSTAND: Do NOT quote a verse or give any teaching, advice, "
+        "or practice yet. Reply with ONE warm invitation that helps them open up about "
+        "their situation — what happened, or what it means to them. Under ~35 words. "
+        "EXCEPTION: if the message shows self-harm or hopelessness, ignore this and "
+        "follow the SAFETY rule.]"
+    ),
+    chat_flow.WISDOM: (
+        "\n\n[STAGE — WISDOM: This reply MUST be the teaching, not another question. "
+        "Name one specific thing they told you, give ONE verse from YOUR scripture in "
+        "the '> ' blockquote format, one or two lines on what it means for their life "
+        "now, a promise in your voice, and ONE closing question. Do NOT give a practice "
+        "yet. EXCEPTION: if a self-harm/hopelessness signal is present, follow the "
+        "SAFETY rule instead.]"
+    ),
+    chat_flow.LISTEN: (
+        "\n\n[STAGE — LISTEN (wisdom already given): Return to listening. Keep it short "
+        "(~35 words): a brief warm reflection or a bit of insight + ONE question that "
+        "draws them deeper. Do NOT add a new verse, teaching, or a practice. The user "
+        "should be talking more than you.]"
+    ),
+    chat_flow.PRACTICE: (
+        "\n\n[STAGE — PRACTICE: Give the ONE practice from your Practice Map that fits "
+        "their problem, in its own paragraph — copy its wording, add a promise in your "
+        "voice, and close with a return invitation ('come back tomorrow and tell me what "
+        "you felt'). No new verse. Under ~60 words. If they clearly want a bigger or "
+        "harder ritual, give the high-effort form.]"
+    ),
+}
+
+
+def _flow_deity_replies(history: list[dict]) -> list[str]:
+    """The deity's prior replies for the stage machine. The greeting reply DOES
+    count as the first UNDERSTAND turn — it asks the opening question ("what is
+    weighing on your heart today?"), so a user answering it has begun the
+    understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=3 therefore
+    means greeting + 2 more understand replies, then WISDOM on the 4th reply."""
+    return [m.get("content") or "" for m in (history or []) if m.get("role") != "user"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1025,61 +1064,23 @@ class LLMService:
         # Deterministic post-guidance brevity guard. The "return to listening" rule
         # in the (very long) base prompt is followed only probabilistically, so the
         # model often keeps lecturing after it has already taught. Detect in code
-        # whether wisdom was already given earlier in THIS conversation — a prior
-        # deity turn that quoted a verse (">" blockquote) or ran long (>60 words) —
-        # and, if so, inject ONE high-salience instruction at the very end of the
-        # user turn to force a short listening reply. Far more reliable than relying
-        # on the buried prompt rule alone.
-        def _wisdom_already_given(hist: list[dict]) -> bool:
-            for m in hist:
-                if m.get("role") == "user":
-                    continue  # only the deity's own (assistant/model) turns count
-                content = m.get("content") or ""
-                if any(line.lstrip().startswith(">") for line in content.split("\n")):
-                    return True  # quoted a verse → a wisdom turn happened
-                if len(re.findall(r"\S+", content)) > 60:
-                    return True  # a long teaching response happened
-            return False
-
-        # Suppress the "return to listening" nudge ONLY when the user is not
-        # asking for scripture content. When they ARE — either an explicit "give
-        # me a verse" OR a bare "ek aur / one more" right after the deity just
-        # quoted a verse — we inject nothing and let the model manage delivery
-        # from the conversation history + its persona. The earlier hardcoded
-        # counter-instruction ("Do NOT add a new verse") was the sole reason it
-        # kept deflecting. No positive command needed; just stop fighting.
+        # CODE-ENFORCED STAGE (chat_flow): a fast model can't reliably self-count
+        # its UNDERSTAND/WISDOM/LISTEN/PRACTICE turns, so we compute the stage for
+        # THIS reply from the deity's prior replies and inject one directive. The
+        # model still writes the words; code owns the cadence (3 understand → 1
+        # wisdom → 2 listen → 1 practice → repeat). We skip forcing a stage when
+        # the user explicitly asked for scripture (let them have it) or on the
+        # greeting turn. CRISIS PRE-CHECK: if the message carries a self-harm /
+        # hopelessness signal, we inject NO stage directive — the prompt's SAFETY
+        # rule (Rule 8) must own the reply, and we must never force WISDOM/PRACTICE
+        # over a crisis. (A false positive just skips one turn's directive.)
         if (
             not is_greeting_only
-            and _wisdom_already_given(history)
             and not _wants_scripture_content(query, history)
+            and not chat_flow.is_safety_signal(query)
         ):
-            augmented_query += (
-                "\n\n[HIGH PRIORITY — WISDOM ALREADY GIVEN EARLIER IN THIS CHAT: "
-                "Return to listening mode now. Keep this reply short (about 35 words): "
-                "a brief warm reflection on what they just said + ONE question that draws "
-                "them deeper. Do NOT add a new verse, teaching, or long explanation unless "
-                "the user explicitly asks for it. The user should be talking more than you.]"
-            )
-
-        # WISDOM HARD-CAP (code-enforced stage control): the prompt says "never a
-        # fourth question", but a fast model self-counting its UNDERSTAND turns is
-        # unreliable and can keep asking. Enforce it here — once the deity has
-        # already replied twice without giving wisdom, force this (the 3rd) reply
-        # to BE the wisdom. Mutually exclusive with the block above (that one only
-        # fires after wisdom was given; this one only before).
-        elif (
-            not is_greeting_only
-            and not _wisdom_already_given(history)
-            and _assistant_reply_count(history) >= 2
-        ):
-            augmented_query += (
-                "\n\n[HIGH PRIORITY — ENOUGH UNDERSTANDING: you have already replied "
-                "twice without teaching. This reply MUST be WISDOM, not another question. "
-                "Name one specific thing they told you, give ONE verse from YOUR scripture "
-                "in the '> ' blockquote format, one or two lines on what it means for their "
-                "life now, a promise in your voice, and ONE closing question. Do NOT send a "
-                "question-only reply, and do NOT give a practice yet.]"
-            )
+            deity_replies = _flow_deity_replies(history)
+            augmented_query += _STAGE_DIRECTIVES[chat_flow.decide_stage(deity_replies)]
 
         # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
         # context. Biases the deity to quote/teach from the RETRIEVED passages
