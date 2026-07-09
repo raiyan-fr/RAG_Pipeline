@@ -1712,7 +1712,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 _strip_citation_verse_numbers,
                 build_allowed_citation_titles,
             )
-            _allowed_titles = build_allowed_citation_titles(chunks)
+            _allowed_titles = build_allowed_citation_titles(chunks, god=god)
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
             # Verse numbers in the panel are governed by the TEST scope of the live
             # settings (independent of the live app's scope), so you can tune the

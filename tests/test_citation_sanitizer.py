@@ -340,6 +340,57 @@ class TestCompoundTitleRegression:
         assert "Shiva Purana" not in result
 
 
+class TestPersonaNameBridgesCorpusSpelling:
+    """Regression: the same disappearing-verse bug, recurring for Shiv Puran.
+
+    Shiva chunks carry the ingested corpus spelling (title='Shiva Purana',
+    book='shivpurana'), but the persona instructs the model to cite it as
+    'Shiv Puran'. Neither corpus token substring-matches 'shiv puran', so the
+    metadata-only allow-set drops the deity's OWN Sanskrit verse (only the
+    attribution-less translation blockquote survived — exactly the reported bug).
+    Folding the persona's allowed_scripture NAMES into the allow-set (when a god
+    is given) bridges the spelling gap for every deity + book automatically.
+    """
+
+    def _shiv_chunk(self) -> DocumentChunk:
+        # Mirrors live Shiv Puran chunks: corpus spelling differs from persona.
+        return _chunk_tb("Shiva - Shiva Purana", "shivpurana", god="shiva")
+
+    def test_persona_name_added_when_god_given(self):
+        allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
+        assert "shiv puran" in allowed  # persona's exact citation name
+
+    def test_persona_names_not_added_without_god(self):
+        """Back-compat: no god → metadata-only (unchanged old behaviour)."""
+        allowed = build_allowed_citation_titles([self._shiv_chunk()])
+        assert "shiv puran" not in allowed
+
+    def test_persona_names_not_added_without_chunks(self):
+        """LLM-direct mode (no retrieval) stays inert — empty allow-set."""
+        allowed = build_allowed_citation_titles([], god="shiva")
+        assert allowed == set()
+
+    def test_shiv_puran_sanskrit_verse_survives(self):
+        """The exact reported failure: Sanskrit block attributed 'Shiv Puran' kept."""
+        allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
+        text = (
+            "I told the sages —\n\n"
+            "> अहमेव परं ब्रह्म अहमेव परं तपः\n"
+            "> aham eva param brahma, aham eva param tapah\n"
+            "> — Shiv Puran, Vidyeshvara Samhita\n\n"
+            "\"I alone am the supreme reality.\""
+        )
+        result = _sanitize_response_citations(text, allowed)
+        assert result == text  # unchanged — Sanskrit verse survives
+
+    def test_shiva_still_drops_cross_deity_gita_citation(self):
+        """Cross-deity protection intact: Shiva must NOT keep a Bhagavad Gita quote."""
+        allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
+        text = "Sunो —\n\n> verse\n> — Bhagavad Gita 2.47\n\nEnd."
+        result = _sanitize_response_citations(text, allowed)
+        assert "Bhagavad Gita" not in result
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Schema: WSCorrectionMessage
 # ─────────────────────────────────────────────────────────────────────────────

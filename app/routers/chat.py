@@ -250,7 +250,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # does NOT match one of these titles is a hallucinated cross-
                 # deity citation and is silently removed.  Works for every deity
                 # automatically — no per-deity configuration required.
-                allowed_titles = build_allowed_citation_titles(chunks)
+                allowed_titles = build_allowed_citation_titles(chunks, god=god)
                 sanitized = _sanitize_response_citations(answer, allowed_titles)
                 # Verse-number display is a RUNTIME toggle (runtime_config/
                 # chat_settings.show_verse_numbers), flippable from the admin panel
