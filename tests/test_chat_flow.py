@@ -1,5 +1,29 @@
 """Deterministic stage machine: UNDERSTAND ×3 → WISDOM → LISTEN ×2 → PRACTICE, repeat."""
-from app.services.chat_flow import decide_stage, UNDERSTAND, WISDOM, LISTEN, PRACTICE
+from app.services.chat_flow import (
+    decide_stage, is_safety_signal, UNDERSTAND, WISDOM, LISTEN, PRACTICE,
+)
+
+
+def test_safety_signals_are_detected():
+    for msg in [
+        "I don't want to be here anymore",
+        "sometimes I just want to die",
+        "what's the point of living",
+        "I keep thinking about hurting myself",
+        "mujhe marna chahta hoon",
+        "मैं जीना नहीं चाहता",
+    ]:
+        assert is_safety_signal(msg), msg
+
+
+def test_ordinary_messages_are_not_safety_signals():
+    for msg in [
+        "my father died last week and I feel alone",
+        "I lost my job today, what should I do",
+        "I want to do a puja for my family",
+        "work has been really stressful lately",
+    ]:
+        assert not is_safety_signal(msg), msg
 
 VERSE = "The soul is eternal. I told Arjun —\n> na jayate\nmeaning here"   # a wisdom reply
 Q = "Tell me — what has changed between you?"                              # a non-verse reply

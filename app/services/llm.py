@@ -1071,8 +1071,15 @@ class LLMService:
         # model still writes the words; code owns the cadence (3 understand → 1
         # wisdom → 2 listen → 1 practice → repeat). We skip forcing a stage when
         # the user explicitly asked for scripture (let them have it) or on the
-        # greeting turn. SAFETY stays a prompt override (each directive defers to it).
-        if not is_greeting_only and not _wants_scripture_content(query, history):
+        # greeting turn. CRISIS PRE-CHECK: if the message carries a self-harm /
+        # hopelessness signal, we inject NO stage directive — the prompt's SAFETY
+        # rule (Rule 8) must own the reply, and we must never force WISDOM/PRACTICE
+        # over a crisis. (A false positive just skips one turn's directive.)
+        if (
+            not is_greeting_only
+            and not _wants_scripture_content(query, history)
+            and not chat_flow.is_safety_signal(query)
+        ):
             deity_replies = _flow_deity_replies(history, self._is_simple_greeting)
             augmented_query += _STAGE_DIRECTIVES[chat_flow.decide_stage(deity_replies)]
 

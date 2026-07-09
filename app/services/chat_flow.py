@@ -37,6 +37,35 @@ UNDERSTAND_TURNS = 3
 LISTEN_TURNS = 2
 
 
+# Crisis / self-harm phrases. If any appears in the user's message we do NOT
+# force a conversation stage this turn — the prompt's SAFETY rule (Rule 8) must
+# own the reply. Kept deliberately broad: a false positive only means "skip the
+# stage directive for one turn", which is harmless; a miss is not. Matched as
+# substrings on lowercased text, so word fragments are intentional.
+_SAFETY_PHRASES: tuple[str, ...] = (
+    # English
+    "kill myself", "killing myself", "end my life", "ending my life", "end it all",
+    "take my life", "want to die", "wanna die", "better off dead", "rather be dead",
+    "hurt myself", "harm myself", "hurting myself", "cut myself", "self harm",
+    "self-harm", "suicid", "don't want to be here", "dont want to be here",
+    "don't want to live", "dont want to live", "no reason to live", "no reason to go on",
+    "what's the point of living", "whats the point of living", "point of living",
+    "should not exist", "shouldn't exist", "shouldnt exist", "no point in living",
+    "not want to live", "give up on life", "end myself",
+    # Hindi / Hinglish (romanized + Devanagari)
+    "marna chahta", "marna chahti", "mar jau", "mar jaun", "mar jana", "jeena nahi",
+    "jeene ka mann nahi", "khudkushi", "atmahatya", "khatam kar", "मरना चाहता",
+    "मरना चाहती", "जीना नहीं", "आत्महत्या", "खुदकुशी",
+)
+
+
+def is_safety_signal(text: str) -> bool:
+    """True if the message carries a self-harm / suicidal / hopelessness signal.
+    Used to SUPPRESS the stage machine so the prompt's SAFETY rule takes over."""
+    t = (text or "").lower()
+    return any(p in t for p in _SAFETY_PHRASES)
+
+
 def _has_verse(text: str) -> bool:
     """True if a reply contains a scripture verse (a '>' blockquote line) — the
     reliable marker that a WISDOM turn actually happened."""
