@@ -203,7 +203,7 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def build_allowed_citation_titles(chunks) -> set[str]:
+def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
     """Collect every scripture token a valid citation may reference.
 
     Pulls BOTH the `title` and `book` metadata off each retrieved chunk (e.g.
@@ -211,6 +211,20 @@ def build_allowed_citation_titles(chunks) -> set[str]:
     spelling/script aliases.  Passed to `_sanitize_response_citations` so a
     legitimate citation survives regardless of how the model spells the
     scripture name (Gita / Geeta / Devanagari).
+
+    When `god` is given AND retrieval is active (chunks present), also fold in
+    the exact scripture NAMES this deity is instructed to cite — its persona's
+    `allowed_scriptures`. The model writes those names verbatim in its
+    attribution line (e.g. "— Shiv Puran, Vidyeshvara Samhita"), but the
+    ingested corpus stores a different spelling ("Shiva Purana" / book id
+    "shivpurana"), so a substring match on chunk metadata alone fails and the
+    sanitizer wrongly deletes the deity's OWN verse. RG-H22 patched this for the
+    Gita with one-off aliases; folding in the persona names fixes it for EVERY
+    deity + book at once — add a book to a persona's `allowed_scriptures` and its
+    citations survive automatically, no sanitizer change needed. Cross-deity
+    hallucinations are still stripped: another deity's scripture appears neither
+    in these names nor in the retrieved chunks. Gated on `chunks` so LLM-direct
+    mode (no retrieval) keeps the sanitizer inert exactly as before.
 
     Shared by the WebSocket chat path and the admin profile-test path so the
     two can never drift out of sync.
@@ -224,6 +238,13 @@ def build_allowed_citation_titles(chunks) -> set[str]:
             if token:
                 allowed.add(token)
                 allowed.update(_CITATION_ALIASES.get(token, ()))
+    if chunks and god:
+        persona, _known = _resolve_persona(god)
+        for scripture in getattr(persona, "allowed_scriptures", ()):
+            name = (getattr(scripture, "name", "") or "").strip().lower()
+            if name:
+                allowed.add(name)
+                allowed.update(_CITATION_ALIASES.get(name, ()))
     return allowed
 
 

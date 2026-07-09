@@ -153,6 +153,21 @@ def render_identity_block(p: DeityPersona) -> str:
     rest of the system (and the existing tests) consume as the deity personality.
     """
     parts = [p.identity.rstrip(), p.personality.rstrip()]
+    # BLOCKQUOTE DISCIPLINE — applies to every deity. The "> " blockquote is the
+    # code-level marker of a WISDOM (verse) turn: the citation sanitizer keys on
+    # it, and chat_flow._has_verse() counts it to advance the UNDERSTAND→WISDOM→
+    # LISTEN→PRACTICE cadence. If the deity wraps its OWN consolation/emotion in a
+    # blockquote (seen with Shiva: "> I am sad that because of me..."), it both
+    # reads as a stray "verse message" every turn AND falsely trips the cadence
+    # machine. Reserve the blockquote strictly for quoted scripture.
+    parts.append(
+        "BLOCKQUOTE DISCIPLINE: Reserve the \"> \" blockquote for a QUOTED "
+        "SCRIPTURE verse only — its Sanskrit line(s), transliteration, "
+        "attribution, and that verse's own translation. NEVER wrap your OWN words "
+        "in a blockquote: your consolation, reflection, emotion, promises, and "
+        "questions are ordinary paragraph text, not blockquotes. On any turn where "
+        "you are not quoting a scripture verse, use NO \"> \" blockquote at all."
+    )
     canon = _scripture_canon_block(p)
     if canon:
         parts.append(canon)
