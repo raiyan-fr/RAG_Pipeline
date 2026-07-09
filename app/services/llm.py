@@ -439,14 +439,13 @@ _STAGE_DIRECTIVES: dict[str, str] = {
 }
 
 
-def _flow_deity_replies(history: list[dict], is_greeting: "callable") -> list[dict]:
-    """The deity's prior replies for the stage machine, with a leading greeting
-    reply excluded (the greeting does NOT count as an UNDERSTAND turn)."""
-    replies = [m.get("content") or "" for m in (history or []) if m.get("role") != "user"]
-    first_user = next((m for m in (history or []) if m.get("role") == "user"), None)
-    if first_user and is_greeting(first_user.get("content") or "") and replies:
-        replies = replies[1:]  # drop the greeting reply
-    return replies
+def _flow_deity_replies(history: list[dict]) -> list[str]:
+    """The deity's prior replies for the stage machine. The greeting reply DOES
+    count as the first UNDERSTAND turn — it asks the opening question ("what is
+    weighing on your heart today?"), so a user answering it has begun the
+    understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=3 therefore
+    means greeting + 2 more understand replies, then WISDOM on the 4th reply."""
+    return [m.get("content") or "" for m in (history or []) if m.get("role") != "user"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1080,7 +1079,7 @@ class LLMService:
             and not _wants_scripture_content(query, history)
             and not chat_flow.is_safety_signal(query)
         ):
-            deity_replies = _flow_deity_replies(history, self._is_simple_greeting)
+            deity_replies = _flow_deity_replies(history)
             augmented_query += _STAGE_DIRECTIVES[chat_flow.decide_stage(deity_replies)]
 
         # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned

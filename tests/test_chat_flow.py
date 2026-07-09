@@ -58,6 +58,15 @@ def test_first_reply_is_understand():
     assert decide_stage([]) == UNDERSTAND
 
 
+def test_greeting_counts_as_first_understand_turn():
+    # Sequence: greeting(Q) → understand(Q) → understand(Q) → the 4th reply is WISDOM.
+    # (The caller passes the greeting reply in, so it is one of these Q entries.)
+    greeting = "Hello! I am right here with you. What is weighing on your heart today?"
+    assert decide_stage([greeting]) == UNDERSTAND          # 2nd reply
+    assert decide_stage([greeting, Q]) == UNDERSTAND       # 3rd reply
+    assert decide_stage([greeting, Q, Q]) == WISDOM        # 4th reply → wisdom
+
+
 def test_wisdom_forced_after_three_understands():
     assert decide_stage([Q, Q, Q]) == WISDOM
 

@@ -33,6 +33,10 @@ PRACTICE = "practice"
 
 # Cadence per the product spec: 3 understanding replies, then 1 wisdom, then 2
 # listening, then 1 practice — then repeat from understanding.
+# NOTE: the opening GREETING reply (which asks "what is weighing on you?") counts
+# as the FIRST understanding reply, so in practice this is greeting + 2 more
+# understand turns → WISDOM on the 4th reply (the user answers 3 questions). The
+# caller (llm.py) passes the greeting reply in, so it is included in this count.
 UNDERSTAND_TURNS = 3
 LISTEN_TURNS = 2
 
