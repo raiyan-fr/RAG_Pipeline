@@ -486,6 +486,54 @@ from app.services.prompt_defaults import (  # noqa: E402
 )
 
 
+# ── Source-of-truth wording (retrieval-aware) ─────────────────────────────────
+# RAG is a runtime toggle (chat_settings.resolve_rag_enabled) + failure-safe
+# empty, so the base prompt cannot hardcode either mode: on a retrieval turn the
+# "nothing external is supplied" wording actively fights the injected CONTEXT
+# passages; on an LLM-direct turn "use the retrieved sources" points at nothing.
+# We resolve it per turn from whether chunks were actually retrieved.
+#
+# Two carriers are swapped:
+#   • {source_of_truth}         — RULE 12 line in the system prompt
+#   • {source_of_truth_header}  — the header line above {context_text} in the footer
+# The helper also rewrites the LEGACY baked-in wording so the swap takes effect on
+# the live Firestore prompt immediately, before it is re-seeded with the tokens.
+_SOT_TOKEN = "{source_of_truth}"
+_SOT_HEADER_TOKEN = "{source_of_truth_header}"
+
+_SOT_RAG = ("Your source of truth this turn is the RETRIEVED CONTEXT passages "
+            "supplied in the user turn — quote and teach from them (see the grounding "
+            "note). Do NOT recite from memory a verse that is not among them.")
+_SOT_DIRECT = ("Draw on your OWN deep knowledge as your source of truth — there is "
+               "no external text supplied to you.")
+_SOT_HEADER_RAG = "RETRIEVED CONTEXT (take any verse or scripture teaching from these passages)"
+_SOT_HEADER_DIRECT = "YOUR OWN KNOWLEDGE (draw on this — nothing external is supplied)"
+
+# Legacy literals baked into prompts seeded before the tokens existed.
+_SOT_LEGACY_LINE = ("Draw on your OWN deep knowledge as your source of truth — "
+                    "there is no external text supplied to you.")
+_SOT_LEGACY_HEADER = "YOUR OWN KNOWLEDGE (draw on this — nothing external is supplied)"
+
+
+def _resolve_source_of_truth(text: str, has_context: bool) -> str:
+    """Swap the source-of-truth wording to match whether retrieval supplied
+    CONTEXT this turn. Handles the {source_of_truth}/{source_of_truth_header}
+    tokens (post-reseed prompts) AND the legacy baked-in wording (current live
+    prompts), so it works with or without a re-seed. On LLM-direct turns the
+    own-knowledge wording is already correct, so we only rewrite when we actually
+    have context."""
+    if has_context:
+        text = text.replace(_SOT_TOKEN, _SOT_RAG)
+        text = text.replace(_SOT_HEADER_TOKEN, _SOT_HEADER_RAG)
+        text = text.replace(_SOT_LEGACY_LINE, _SOT_RAG)
+        text = text.replace(_SOT_LEGACY_HEADER, _SOT_HEADER_RAG)
+    else:
+        text = text.replace(_SOT_TOKEN, _SOT_DIRECT)
+        text = text.replace(_SOT_HEADER_TOKEN, _SOT_HEADER_DIRECT)
+        # legacy wording is already correct for LLM-direct — leave it untouched.
+    return text
+
+
 async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
     """Fetch currently-active profile. Silent fallback on any failure."""
     try:
@@ -1045,6 +1093,13 @@ class LLMService:
             )
         system_prompt += lang_override_block
 
+        # Retrieval-aware source-of-truth wording (RULE 12). Swap to the RAG
+        # phrasing when chunks were retrieved this turn, the LLM-direct phrasing
+        # when not — so the system prompt never contradicts what actually got
+        # injected into {context_text} below. See _resolve_source_of_truth.
+        has_context = bool(context_chunks)
+        system_prompt = _resolve_source_of_truth(system_prompt, has_context)
+
         # Route to a provider. Precedence:
         #   1. per-call test override (panel preview)  → forced, never touches prod
         #   2. live production selection               → unless this is a test call
@@ -1077,6 +1132,11 @@ class LLMService:
                 .replace("{lang_instruction}", lang_instruction)
                 .replace("{greeting_rule}", greeting_rule)
                 .replace("{query}", query))
+
+        # Retrieval-aware footer header ({source_of_truth_header}) — RETRIEVED
+        # CONTEXT wording on a retrieval turn, own-knowledge wording otherwise, so
+        # the header never contradicts the {context_text} it sits above.
+        augmented_query = _resolve_source_of_truth(augmented_query, has_context)
 
         # Also prepend detected language tag in user turn as belt-and-suspenders
         if lang_prepend:
