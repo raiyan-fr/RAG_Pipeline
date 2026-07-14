@@ -391,6 +391,63 @@ class TestPersonaNameBridgesCorpusSpelling:
         assert "Bhagavad Gita" not in result
 
 
+class TestKhatuShyamSkandaPuranaSurvives:
+    """Regression (recurrence of RG-H22 / RG-H32): Khatu Shyam's Skanda Purāṇa
+    verse was stripped from the FINAL response while the stream showed it fine.
+
+    His KB chunks carry title='Khatu Shyam — Knowledge Base v3' / book='wisdomkb'
+    (neither names the scripture), and the model attributes the verse in three
+    scripts: 'Skanda Purāṇa' (diacritics), 'Skanda Purana' (romanized), and
+    'स्कन्द पुराण' (Devanagari). Exact-substring matching missed all three, so the
+    sanitizer dropped his OWN verse. Fixed by folding diacritics + the core
+    'Skanda Purāṇa' canon name + a Devanagari alias.
+    """
+
+    def _kb_chunk(self) -> DocumentChunk:
+        return _chunk_tb("Khatu Shyam — Knowledge Base v3", "wisdomkb", god="khatushaam")
+
+    def _allowed(self):
+        return build_allowed_citation_titles([self._kb_chunk()], god="khatoo_shyam")
+
+    def test_canon_name_and_aliases_in_allowset(self):
+        allowed = self._allowed()
+        assert "skanda purāṇa" in allowed          # persona canon name
+        assert "skanda purana" in allowed          # romanized alias
+        assert "स्कन्द पुराण" in allowed            # Devanagari alias
+
+    def test_english_diacritic_citation_survives(self):
+        text = (
+            "Krishna declared over me —\n"
+            "> shiras te poojayishyanti devyaah poojyo bhavishyati\n"
+            "> — Skanda Purāṇa, Kaumārikā Khaṇḍa 66.67\n\n"
+            "\"People will worship your head.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_romanized_hinglish_citation_survives(self):
+        text = (
+            "Krishna ne mere vishay mein kaha —\n"
+            "> shiras te poojayishyanti devyaah poojyo bhavishyati\n"
+            "> — Skanda Purana, Kaumarika Khand 66.67\n\n"
+            "\"Log tumhare sheesh ki pooja karenge.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_devanagari_citation_survives(self):
+        text = (
+            "कृष्ण ने मेरे विषय में कहा —\n"
+            "> शिरस्ते पूजयिष्यन्ति देव्याः पूज्यो भविष्यति\n"
+            "> — स्कन्द पुराण, कौमारिका खण्ड 66.67\n\n"
+            "\"लोग तुम्हारे शीश की पूजा करेंगे।\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_khatu_shyam_still_drops_the_gita(self):
+        """Guard intact: Khatu Shyam must never keep a Bhagavad Gita quote."""
+        text = "Maine kaha —\n\n> verse\n> — Bhagavad Gita 2.47\n\nEnd."
+        assert "Bhagavad Gita" not in _sanitize_response_citations(text, self._allowed())
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Schema: WSCorrectionMessage
 # ─────────────────────────────────────────────────────────────────────────────
@@ -427,8 +484,8 @@ class _FakeHistoryService:
     async def get_history(self, session_id):
         return []
 
-    async def add_message(self, session_id, role, content):
-        self.saved.append({"role": role, "content": content})
+    async def add_message(self, session_id, role, content, stage=None):
+        self.saved.append({"role": role, "content": content, "stage": stage})
 
 
 @contextmanager

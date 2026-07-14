@@ -33,10 +33,13 @@ changes string-for-string. No overhead when nothing changed.
 from __future__ import annotations
 
 import asyncio
+import datetime as _dt
+import hashlib
 import json
 import pathlib
 import re
 import time
+import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
@@ -45,6 +48,25 @@ from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _compute_variant(uid: str | None) -> int:
+    """Rotate 1..3 for the Khatu Shyam KB's {variant} slot.
+
+    The KB carries three variants ([V1]/[V2]/[V3]) per problem block and the
+    persona instruction outputs [V{variant}]; {variant} is a NUMBER the model
+    cannot compute, so we inject it here. Formula matches the KB's documented one
+    — (dayOfYear + userID) % 3 + 1 — so a daily user does not get the same reply
+    two days running, and two users on the same day usually differ. Deterministic
+    and stable within a day for a given uid. When uid is absent (e.g. admin
+    preview) it degrades to a day-only rotation. This is a no-op for every other
+    deity, whose prompts contain no "{variant}" token."""
+    doy = _dt.date.today().timetuple().tm_yday
+    uid_num = 0
+    if uid:
+        uid_num = int(hashlib.sha1(uid.encode("utf-8")).hexdigest(), 16)
+    return (doy + uid_num) % 3 + 1
+
 
 # Non-Devanagari Indic scripts → used to route regional languages (which the
 # Hindi/Hinglish/English detector below does not cover) to their provider.
@@ -200,7 +222,28 @@ _DEITY_BEHAVIOR_OVERRIDES: dict[str, str] = {
 _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     "gita": ("geeta", "गीता"),
     "bhagwat_gita": ("gita", "geeta", "bhagavad gita", "गीता"),
+    # Khatu Shyam's verses are the Skanda Purāṇa (ch. 66). The model writes the
+    # attribution in three scripts — "Skanda Purāṇa" (diacritics), "Skanda Purana"
+    # (romanized), "स्कन्द पुराण" (Devanagari). Diacritic folding (below) collapses
+    # the first two; the Devanagari form is unreachable by folding so it is listed
+    # here explicitly.
+    "skanda purāṇa": ("skanda purana", "स्कन्द पुराण"),
 }
+
+
+def _fold_diacritics(s: str) -> str:
+    """Lowercase-agnostic diacritic fold for citation matching.
+
+    NFKD-decompose then drop combining marks so a Latin scripture name survives
+    romanization: "purāṇa" → "purana", "khaṇḍa" → "khanda". Applied to BOTH the
+    allowed titles and the response block, so an attribution the model romanized
+    (no diacritics) still matches a persona canon name written with diacritics —
+    the RG-H22 / RG-H32 "valid verse stripped by the sanitizer" class of bug.
+    Devanagari vowel signs are not combining marks (class 0) so Hindi text is left
+    intact; matching Devanagari relies on the explicit aliases above instead."""
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
+    )
 
 
 def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
@@ -263,6 +306,11 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
     if not allowed_titles:
         return text  # no context → can't validate → don't touch
 
+    # Fold diacritics on the allowed titles ONCE up front; the block text is
+    # folded per-block below. This lets a romanized attribution ("Skanda Purana")
+    # match a diacritic'd persona canon name ("Skanda Purāṇa") and vice-versa.
+    allowed_folded = [_fold_diacritics(t) for t in allowed_titles]
+
     lines = text.split("\n")
     result_lines: list[str] = []
     i = 0
@@ -284,9 +332,9 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
                 for bl in block
             )
             if has_attribution:
-                block_text_lower = " ".join(block).lower()
+                block_text_lower = _fold_diacritics(" ".join(block).lower())
                 # Block is valid if at least one allowed title appears in it
-                is_allowed = any(title in block_text_lower for title in allowed_titles)
+                is_allowed = any(title in block_text_lower for title in allowed_folded)
                 if not is_allowed:
                     dropped_any = True
                     logger.warning(
@@ -460,13 +508,21 @@ _STAGE_DIRECTIVES: dict[str, str] = {
 }
 
 
-def _flow_deity_replies(history: list[dict]) -> list[str]:
+def _flow_deity_replies(history: list[dict]) -> list[dict]:
     """The deity's prior replies for the stage machine. The greeting reply DOES
     count as the first UNDERSTAND turn — it asks the opening question ("what is
     weighing on your heart today?"), so a user answering it has begun the
     understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=3 therefore
-    means greeting + 2 more understand replies, then WISDOM on the 4th reply."""
-    return [m.get("content") or "" for m in (history or []) if m.get("role") != "user"]
+    means greeting + 2 more understand replies, then WISDOM on the 4th reply.
+
+    Each entry carries the "stage" that was recorded when the reply was
+    persisted (None for history rows saved before stage persistence existed —
+    chat_flow.decide_stage() falls back to verse detection for those)."""
+    return [
+        {"content": m.get("content") or "", "stage": m.get("stage")}
+        for m in (history or [])
+        if m.get("role") != "user"
+    ]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -985,11 +1041,13 @@ class LLMService:
         language: str = "en",
         user_tier: str = "all",
         god: str | None = None,
+        uid: str | None = None,
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
         chat_model_override: dict | None = None,
         apply_production_model: bool = True,
+        stage_result: dict | None = None,
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -1093,6 +1151,15 @@ class LLMService:
             )
         system_prompt += lang_override_block
 
+        # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
+        # a concrete number (1/2/3) the model can match against the retrieved
+        # block's [V1]/[V2]/[V3] labels. No-op for every other deity — their
+        # composed prompts contain no "{variant}" token. Done AFTER the persona
+        # blocks (identity/examples/behaviour) are assembled so it covers them all.
+        # {name}/{question} are deliberately left for the model to fill per turn.
+        if "{variant}" in system_prompt:
+            system_prompt = system_prompt.replace("{variant}", str(_compute_variant(uid)))
+
         # Retrieval-aware source-of-truth wording (RULE 12). Swap to the RAG
         # phrasing when chunks were retrieved this turn, the LLM-direct phrasing
         # when not — so the system prompt never contradicts what actually got
@@ -1155,13 +1222,21 @@ class LLMService:
         # hopelessness signal, we inject NO stage directive — the prompt's SAFETY
         # rule (Rule 8) must own the reply, and we must never force WISDOM/PRACTICE
         # over a crisis. (A false positive just skips one turn's directive.)
+        # stage_result: an optional mutable dict the caller (chat.py) passes in
+        # so it can learn, AFTER the stream completes, which stage actually
+        # produced this reply — needed to persist it alongside the message in
+        # chat history (chat_flow.decide_stage reads that recorded stage on the
+        # next turn instead of re-parsing the reply text; see RG-H53).
         if (
             not is_greeting_only
             and not _wants_scripture_content(query, history)
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            augmented_query += _STAGE_DIRECTIVES[chat_flow.decide_stage(deity_replies)]
+            stage_used = chat_flow.decide_stage(deity_replies)
+            augmented_query += _STAGE_DIRECTIVES[stage_used]
+            if stage_result is not None:
+                stage_result["stage"] = stage_used
 
         # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
         # context. Biases the deity to quote/teach from the RETRIEVED passages

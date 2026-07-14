@@ -215,9 +215,18 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                     chunks = []
 
-                # Stream LLM response
+                # Stream LLM response. stage_result is filled in by
+                # generate_stream with the chat_flow stage (understand/wisdom/
+                # listen/practice) that produced this reply, if any — persisted
+                # below alongside the message so the NEXT turn's decide_stage()
+                # can read it directly instead of re-parsing the reply text
+                # (see RG-H53: verse-less Khatu Shyam wisdom blocks used to
+                # never register as "wisdom delivered").
+                stage_result: dict = {}
                 full_response = []
-                async for token in llm_svc.generate_stream(query, chunks, history, language, god=god):
+                async for token in llm_svc.generate_stream(
+                    query, chunks, history, language, god=god, uid=uid, stage_result=stage_result
+                ):
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
                     )
@@ -286,7 +295,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # so concurrent writes risk an inverted/duplicate timestamp and
                 # a role-order flip on reconstruction.
                 await history_svc.add_message(session_id, "user", query)
-                await history_svc.add_message(session_id, "assistant", answer)
+                await history_svc.add_message(
+                    session_id, "assistant", answer, stage=stage_result.get("stage")
+                )
 
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is
