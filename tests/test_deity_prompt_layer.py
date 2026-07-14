@@ -238,11 +238,26 @@ def test_default_persona_has_no_canon_and_renders():
 
 # ── Format example integrity: only where an authentic verse exists ───────────
 
-def test_only_krishna_and_shiva_ship_a_format_example():
+def test_format_examples_only_where_a_verse_is_authentic():
     """Format examples embed a concrete shloka — provide only where authentic,
-    never fabricate one just to fill the field."""
+    never fabricate one just to fill the field. Krishna (Gita) + Shiva (Shiv
+    Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) ship
+    one; the rest fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {"krishna", "shiva"}
+    assert with_example == {"krishna", "shiva", "khatoo_shyam"}
+
+
+def test_khatu_shyam_ships_full_v3_layer():
+    """Khatu Shyam V3 is a full deity like Krishna/Shiva: identity, worked
+    examples, a behaviour override that executes the retrieved KB (with the
+    {variant} slot), and a PRACTICE MAP in practice_source."""
+    p = DEITY_PERSONAS["khatoo_shyam"]
+    assert "Haare ka Sahara" in p.identity
+    assert p.examples.strip()
+    assert "{variant}" in p.behavior_overrides           # wired by llm._compute_variant
+    assert "WISDOM IS PRE-WRITTEN" in p.behavior_overrides
+    assert "MANNAT" in p.practice_source.upper()
+    assert "Bhagavad Gita" in p.forbidden_scriptures
 
 
 # ── Alias resolution + unknown-god fallback (god-id contract) ────────────────

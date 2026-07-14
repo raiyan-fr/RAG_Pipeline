@@ -33,6 +33,8 @@ changes string-for-string. No overhead when nothing changed.
 from __future__ import annotations
 
 import asyncio
+import datetime as _dt
+import hashlib
 import json
 import pathlib
 import re
@@ -45,6 +47,25 @@ from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _compute_variant(uid: str | None) -> int:
+    """Rotate 1..3 for the Khatu Shyam KB's {variant} slot.
+
+    The KB carries three variants ([V1]/[V2]/[V3]) per problem block and the
+    persona instruction outputs [V{variant}]; {variant} is a NUMBER the model
+    cannot compute, so we inject it here. Formula matches the KB's documented one
+    — (dayOfYear + userID) % 3 + 1 — so a daily user does not get the same reply
+    two days running, and two users on the same day usually differ. Deterministic
+    and stable within a day for a given uid. When uid is absent (e.g. admin
+    preview) it degrades to a day-only rotation. This is a no-op for every other
+    deity, whose prompts contain no "{variant}" token."""
+    doy = _dt.date.today().timetuple().tm_yday
+    uid_num = 0
+    if uid:
+        uid_num = int(hashlib.sha1(uid.encode("utf-8")).hexdigest(), 16)
+    return (doy + uid_num) % 3 + 1
+
 
 # Non-Devanagari Indic scripts → used to route regional languages (which the
 # Hindi/Hinglish/English detector below does not cover) to their provider.
@@ -985,6 +1006,7 @@ class LLMService:
         language: str = "en",
         user_tier: str = "all",
         god: str | None = None,
+        uid: str | None = None,
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
@@ -1092,6 +1114,15 @@ class LLMService:
                 "overrides the matching base rule):\n" + persona.behavior_overrides
             )
         system_prompt += lang_override_block
+
+        # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
+        # a concrete number (1/2/3) the model can match against the retrieved
+        # block's [V1]/[V2]/[V3] labels. No-op for every other deity — their
+        # composed prompts contain no "{variant}" token. Done AFTER the persona
+        # blocks (identity/examples/behaviour) are assembled so it covers them all.
+        # {name}/{question} are deliberately left for the model to fill per turn.
+        if "{variant}" in system_prompt:
+            system_prompt = system_prompt.replace("{variant}", str(_compute_variant(uid)))
 
         # Retrieval-aware source-of-truth wording (RULE 12). Swap to the RAG
         # phrasing when chunks were retrieved this turn, the LLM-direct phrasing
