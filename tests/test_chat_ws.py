@@ -54,8 +54,10 @@ class FakeChatHistoryService:
     async def get_history(self, session_id):
         return []
 
-    async def add_message(self, session_id, role, content):
-        self.messages.append({"session_id": session_id, "role": role, "content": content})
+    async def add_message(self, session_id, role, content, stage=None):
+        self.messages.append(
+            {"session_id": session_id, "role": role, "content": content, "stage": stage}
+        )
 
 
 # ─── App factory ─────────────────────────────────────────────────────────────

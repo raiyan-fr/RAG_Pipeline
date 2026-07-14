@@ -3,7 +3,13 @@
 # Per-session conversation history stored in Firestore.
 #
 # Firestore path: chat_sessions/{session_id}/messages/{auto_id}
-# Each message doc: { role: "user"|"assistant", content: str, timestamp: datetime }
+# Each message doc: { role: "user"|"assistant", content: str, timestamp: datetime,
+#                      stage: str|None }
+# "stage" (assistant messages only) records which chat_flow stage
+# (understand/wisdom/listen/practice) produced that reply, so the next turn's
+# chat_flow.decide_stage() can read it directly instead of re-parsing the
+# reply text for a verse. None on user messages and on rows written before
+# this field existed — decide_stage() falls back to verse detection for those.
 #
 # get_history(session_id): returns the last max_history_turns*2 messages, ordered by timestamp.
 # add_message(session_id, role, content): appends a new message doc (auto-ID).
@@ -59,9 +65,11 @@ class ChatHistoryService:
             return []
 
     async def add_message(
-        self, session_id: str, role: str, content: str
+        self, session_id: str, role: str, content: str, stage: str | None = None
     ) -> None:
-        """Append a message to the session history."""
+        """Append a message to the session history. `stage` is the chat_flow
+        stage that produced this reply (assistant messages only; see module
+        docstring)."""
         try:
             msgs_ref = (
                 self._session_ref(session_id).collection("messages")
@@ -71,6 +79,7 @@ class ChatHistoryService:
                     "role": role,
                     "content": content,
                     "timestamp": datetime.utcnow(),
+                    "stage": stage,
                 }
             )
         except Exception as exc:

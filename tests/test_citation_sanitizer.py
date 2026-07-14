@@ -484,8 +484,8 @@ class _FakeHistoryService:
     async def get_history(self, session_id):
         return []
 
-    async def add_message(self, session_id, role, content):
-        self.saved.append({"role": role, "content": content})
+    async def add_message(self, session_id, role, content, stage=None):
+        self.saved.append({"role": role, "content": content, "stage": stage})
 
 
 @contextmanager

@@ -508,13 +508,21 @@ _STAGE_DIRECTIVES: dict[str, str] = {
 }
 
 
-def _flow_deity_replies(history: list[dict]) -> list[str]:
+def _flow_deity_replies(history: list[dict]) -> list[dict]:
     """The deity's prior replies for the stage machine. The greeting reply DOES
     count as the first UNDERSTAND turn — it asks the opening question ("what is
     weighing on your heart today?"), so a user answering it has begun the
     understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=3 therefore
-    means greeting + 2 more understand replies, then WISDOM on the 4th reply."""
-    return [m.get("content") or "" for m in (history or []) if m.get("role") != "user"]
+    means greeting + 2 more understand replies, then WISDOM on the 4th reply.
+
+    Each entry carries the "stage" that was recorded when the reply was
+    persisted (None for history rows saved before stage persistence existed —
+    chat_flow.decide_stage() falls back to verse detection for those)."""
+    return [
+        {"content": m.get("content") or "", "stage": m.get("stage")}
+        for m in (history or [])
+        if m.get("role") != "user"
+    ]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1039,6 +1047,7 @@ class LLMService:
         greeting_template_override: str | None = None,
         chat_model_override: dict | None = None,
         apply_production_model: bool = True,
+        stage_result: dict | None = None,
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -1213,13 +1222,21 @@ class LLMService:
         # hopelessness signal, we inject NO stage directive — the prompt's SAFETY
         # rule (Rule 8) must own the reply, and we must never force WISDOM/PRACTICE
         # over a crisis. (A false positive just skips one turn's directive.)
+        # stage_result: an optional mutable dict the caller (chat.py) passes in
+        # so it can learn, AFTER the stream completes, which stage actually
+        # produced this reply — needed to persist it alongside the message in
+        # chat history (chat_flow.decide_stage reads that recorded stage on the
+        # next turn instead of re-parsing the reply text; see RG-H53).
         if (
             not is_greeting_only
             and not _wants_scripture_content(query, history)
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            augmented_query += _STAGE_DIRECTIVES[chat_flow.decide_stage(deity_replies)]
+            stage_used = chat_flow.decide_stage(deity_replies)
+            augmented_query += _STAGE_DIRECTIVES[stage_used]
+            if stage_result is not None:
+                stage_result["stage"] = stage_used
 
         # GROUNDING POLICY (strong-prefer) — only when retrieval actually returned
         # context. Biases the deity to quote/teach from the RETRIEVED passages

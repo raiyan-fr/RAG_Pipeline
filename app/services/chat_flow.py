@@ -18,10 +18,18 @@
 # "is this a true outpouring?" judgement, question-vs-vent. Each injected
 # directive explicitly defers to the SAFETY rule.
 #
-# SELF-CORRECTING: the wisdom transition is anchored on an actual verse ("> "
-# blockquote) in a prior reply, not on our own directive. So if the model ignored
-# a WISDOM directive and asked another question, no verse appears and we stay in
-# the understanding phase and re-issue WISDOM next turn, instead of desyncing.
+# SELF-CORRECTING: the wisdom transition is anchored on the CODE-RECORDED stage
+# that actually produced each reply (persisted alongside it in chat history), not
+# on re-parsing the reply text. Older history rows written before stage
+# persistence existed have no recorded stage; for those we fall back to
+# detecting an actual verse ("> " blockquote) so in-flight conversations don't
+# desync mid-cycle. See _wisdom_landed().
+#
+# Why not keep verse-detection as the primary signal? Khatu Shyam's KB
+# deliberately has "STORY-ONLY" wisdom blocks with no verse at all (see
+# prompt_deities.py) — for him, verse-presence never fires, so the machine got
+# permanently stuck re-issuing WISDOM every turn (RG-H53). The recorded stage is
+# the reliable signal for every deity, verse or not.
 """Deterministic UNDERSTAND→WISDOM→LISTEN→PRACTICE stage machine (see llm.py)."""
 from __future__ import annotations
 
@@ -71,26 +79,42 @@ def is_safety_signal(text: str) -> bool:
 
 
 def _has_verse(text: str) -> bool:
-    """True if a reply contains a scripture verse (a '>' blockquote line) — the
-    reliable marker that a WISDOM turn actually happened."""
+    """True if a reply contains a scripture verse (a '>' blockquote line).
+    Legacy-row fallback only — see _wisdom_landed()."""
     return any(line.lstrip().startswith(">") for line in (text or "").split("\n"))
 
 
-def decide_stage(deity_replies: list[str]) -> str:
+def _wisdom_landed(reply: dict) -> bool:
+    """True if this reply actually delivered the WISDOM stage.
+
+    Trusts the code-recorded `stage` persisted alongside the reply when present
+    (reliable for every deity, including Khatu Shyam's verse-less STORY-ONLY
+    blocks). Falls back to verse detection only for older rows saved before
+    stage persistence existed.
+    """
+    stage = reply.get("stage")
+    if stage is not None:
+        return stage == WISDOM
+    return _has_verse(reply.get("content") or "")
+
+
+def decide_stage(deity_replies: list[dict]) -> str:
     """Return the stage for the NEXT reply, given the deity's PRIOR replies in
     order (the greeting reply must already be excluded by the caller).
 
+    Each reply is a dict with "content" and "stage" (the stage that produced
+    it, or None — see chat_history.py / llm.py's _flow_deity_replies).
+
     The arc is UNDERSTAND ×UNDERSTAND_TURNS → WISDOM → LISTEN ×LISTEN_TURNS →
-    PRACTICE, then it repeats. Verse-anchored, so it self-corrects if the model
-    disobeyed a WISDOM directive.
+    PRACTICE, then it repeats.
     """
     phase = "understand"   # "understand" (pre-wisdom) or "post_wisdom"
     u = 0                  # understanding replies given in the current cycle
-    post = 0               # replies given since this cycle's wisdom verse
+    post = 0               # replies given since this cycle's wisdom landed
 
     for reply in deity_replies:
         if phase == "understand":
-            if _has_verse(reply):
+            if _wisdom_landed(reply):
                 phase, post = "post_wisdom", 0   # wisdom actually landed
             else:
                 u += 1

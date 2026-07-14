@@ -25,14 +25,35 @@ def test_ordinary_messages_are_not_safety_signals():
     ]:
         assert not is_safety_signal(msg), msg
 
-VERSE = "The soul is eternal. I told Arjun —\n> na jayate\nmeaning here"   # a wisdom reply
-Q = "Tell me — what has changed between you?"                              # a non-verse reply
+
+def _reply(content: str = "", stage: str | None = None) -> dict:
+    return {"content": content, "stage": stage}
+
+
+# Legacy-row helpers: no recorded "stage" (rows saved before stage persistence
+# existed, or turns where the stage machine was skipped) — decide_stage() must
+# fall back to verse detection for these.
+VERSE = _reply("The soul is eternal. I told Arjun —\n> na jayate\nmeaning here")
+Q = _reply("Tell me — what has changed between you?")
+
+# Tagged replies: the stage that was actually injected/recorded for that turn,
+# regardless of whether the content happens to contain a verse. This is how
+# every reply is recorded going forward (see chat.py / chat_history.py).
+TAGGED_WISDOM_WITH_VERSE = _reply(
+    "The soul is eternal. I told Arjun —\n> na jayate\nmeaning here", stage=WISDOM
+)
+TAGGED_WISDOM_NO_VERSE = _reply(
+    "Khatu Shyam's own story of surrender, no scripture verse at all.", stage=WISDOM
+)
+TAGGED_UNDERSTAND = _reply("What happened between you two?", stage=UNDERSTAND)
+TAGGED_LISTEN = _reply("That sounds heavy. What did you feel after?", stage=LISTEN)
+TAGGED_PRACTICE = _reply("Light a lamp tonight and tell me how it felt.", stage=PRACTICE)
 
 
 def _stages_over_full_cycle():
-    """Simulate an obedient model and collect the stage decided at each turn for
-    two full cycles (14 replies)."""
-    replies: list[str] = []
+    """Simulate an obedient model with NO recorded stage (legacy rows) and
+    collect the stage decided at each turn for two full cycles (14 replies)."""
+    replies: list[dict] = []
     seen: list[str] = []
     for _ in range(14):
         stage = decide_stage(replies)
@@ -61,7 +82,7 @@ def test_first_reply_is_understand():
 def test_greeting_counts_as_first_understand_turn():
     # Sequence: greeting(Q) → understand(Q) → understand(Q) → the 4th reply is WISDOM.
     # (The caller passes the greeting reply in, so it is one of these Q entries.)
-    greeting = "Hello! I am right here with you. What is weighing on your heart today?"
+    greeting = _reply("Hello! I am right here with you. What is weighing on your heart today?")
     assert decide_stage([greeting]) == UNDERSTAND          # 2nd reply
     assert decide_stage([greeting, Q]) == UNDERSTAND       # 3rd reply
     assert decide_stage([greeting, Q, Q]) == WISDOM        # 4th reply → wisdom
@@ -71,8 +92,9 @@ def test_wisdom_forced_after_three_understands():
     assert decide_stage([Q, Q, Q]) == WISDOM
 
 
-def test_self_corrects_when_model_ignores_wisdom_directive():
-    # We told it WISDOM but it produced another question (no verse) → stay forcing WISDOM.
+def test_legacy_rows_self_correct_when_model_ignores_wisdom_directive():
+    # Legacy rows (no recorded stage): we told it WISDOM but it produced
+    # another question (no verse) → stay forcing WISDOM.
     assert decide_stage([Q, Q, Q, Q]) == WISDOM
     assert decide_stage([Q, Q, Q, Q, Q]) == WISDOM
 
@@ -81,3 +103,30 @@ def test_practice_only_after_two_listens():
     assert decide_stage([Q, Q, Q, VERSE]) == LISTEN          # first follow-up
     assert decide_stage([Q, Q, Q, VERSE, Q]) == LISTEN       # second follow-up
     assert decide_stage([Q, Q, Q, VERSE, Q, Q]) == PRACTICE  # then practice
+
+
+# --- RG-H53 regression: verse-less "STORY-ONLY" wisdom blocks (Khatu Shyam) ---
+
+def test_tagged_wisdom_without_verse_still_advances_the_cycle():
+    # This is the exact bug: a WISDOM-stage reply with NO "> " verse (a Khatu
+    # Shyam STORY-ONLY block) must still be recognised as "wisdom delivered"
+    # because its stage was recorded as WISDOM, not re-derived from the text.
+    replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_NO_VERSE]
+    assert decide_stage(replies) == LISTEN
+    assert decide_stage(replies + [TAGGED_LISTEN]) == LISTEN
+    assert decide_stage(replies + [TAGGED_LISTEN, TAGGED_LISTEN]) == PRACTICE
+
+
+def test_tagged_wisdom_never_loops_forever():
+    # Before the fix this sequence would return WISDOM forever (never seen a
+    # "> " line). It must now progress through a full cycle and repeat.
+    replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_NO_VERSE,
+               TAGGED_LISTEN, TAGGED_LISTEN, TAGGED_PRACTICE]
+    assert decide_stage(replies) == UNDERSTAND
+
+
+def test_tagged_wisdom_with_verse_behaves_same_as_untagged():
+    # Sanity: for deities whose wisdom always has a verse (Krishna/Shiva), the
+    # tagged and legacy paths agree.
+    replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_WITH_VERSE]
+    assert decide_stage(replies) == LISTEN
