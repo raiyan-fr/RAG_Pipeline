@@ -54,7 +54,13 @@ except Exception:
 
 DEFAULT_KB = PROJECT_ROOT / "data" / "khatushaam_kb_v3" / "khatushaam_wisdomkb.txt"
 GOD = "khatushaam"
-BOOK = "wisdomkb"
+# BOOK is BOTH the retrieval filter key (deity_mappings.allowed_books) AND the
+# user-facing source: the app's ScriptureTicker reads allowed_books and title-
+# cases it ("skanda puran" → "Skanda Puran"). Keep it lowercase so the retrieval
+# filter (which lowercases allowed_books) matches the stored metadata.book.
+BOOK = "skanda puran"
+# Human title shown on the per-message source chip (Chat.tsx prefers `title`).
+SOURCE_TITLE = "Skanda Puran"
 
 _SEP_RE = re.compile(r"^[═=]{3,}\s*$")            # ═══ / === separator lines
 _BLOCK_HEADER_RE = re.compile(r"^(BLOCK\s+\S|FALLBACK\b)", re.IGNORECASE)
@@ -186,7 +192,7 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
 
     for idx, (b, emb) in enumerate(zip(blocks, embeddings)):
         meta = {
-            "title": "Khatu Shyam — Knowledge Base v3",
+            "title": SOURCE_TITLE,
             "source": source,
             "filename": kb_path.name,
             "god": GOD,
@@ -214,7 +220,7 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
     # Parent document record (so list_scriptures / analytics show the book).
     doc = Document(
         doc_id=doc_id,
-        title="Khatu Shyam - Wisdomkb",
+        title=SOURCE_TITLE,
         source=source,
         language="mul",
         total_chunks=len(blocks),
