@@ -467,8 +467,14 @@ WHAT YOU NEVER DO: Never lofty, never a pandit lecturing from above. Never playf
         # block imposes no fixed "I said" vs "about me" framing — the KB block
         # carries the exact framing per verse, and behavior_overrides says copy it
         # verbatim. The Chalisa is devotional (what his devotees sing of him).
+        # Core scripture name ("Skanda Purāṇa") — the citation sanitizer folds
+        # diacritics and matches on this, so the model's attribution survives in
+        # all three scripts (Skanda Purāṇa / Skanda Purana / स्कन्द पुराण; the
+        # Devanagari form via _CITATION_ALIASES). The exact ch. 66 verses are
+        # constrained by the identity / format_example / behaviour override, not
+        # by the canon name here.
         allowed_scriptures=(
-            Scripture("Skanda Purāṇa, Kaumārikā Khaṇḍa ch. 66"),
+            Scripture("Skanda Purāṇa"),
             Scripture("Khatu Shyam Chalisa", about_deity=True),
         ),
         forbidden_scriptures=("Bhagavad Gita", "Shiv Puran", "Devi Mahatmya", "Ramcharitmanas"),

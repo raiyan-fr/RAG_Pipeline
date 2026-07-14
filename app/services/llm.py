@@ -39,6 +39,7 @@ import json
 import pathlib
 import re
 import time
+import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
@@ -221,7 +222,28 @@ _DEITY_BEHAVIOR_OVERRIDES: dict[str, str] = {
 _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     "gita": ("geeta", "गीता"),
     "bhagwat_gita": ("gita", "geeta", "bhagavad gita", "गीता"),
+    # Khatu Shyam's verses are the Skanda Purāṇa (ch. 66). The model writes the
+    # attribution in three scripts — "Skanda Purāṇa" (diacritics), "Skanda Purana"
+    # (romanized), "स्कन्द पुराण" (Devanagari). Diacritic folding (below) collapses
+    # the first two; the Devanagari form is unreachable by folding so it is listed
+    # here explicitly.
+    "skanda purāṇa": ("skanda purana", "स्कन्द पुराण"),
 }
+
+
+def _fold_diacritics(s: str) -> str:
+    """Lowercase-agnostic diacritic fold for citation matching.
+
+    NFKD-decompose then drop combining marks so a Latin scripture name survives
+    romanization: "purāṇa" → "purana", "khaṇḍa" → "khanda". Applied to BOTH the
+    allowed titles and the response block, so an attribution the model romanized
+    (no diacritics) still matches a persona canon name written with diacritics —
+    the RG-H22 / RG-H32 "valid verse stripped by the sanitizer" class of bug.
+    Devanagari vowel signs are not combining marks (class 0) so Hindi text is left
+    intact; matching Devanagari relies on the explicit aliases above instead."""
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
+    )
 
 
 def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
@@ -284,6 +306,11 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
     if not allowed_titles:
         return text  # no context → can't validate → don't touch
 
+    # Fold diacritics on the allowed titles ONCE up front; the block text is
+    # folded per-block below. This lets a romanized attribution ("Skanda Purana")
+    # match a diacritic'd persona canon name ("Skanda Purāṇa") and vice-versa.
+    allowed_folded = [_fold_diacritics(t) for t in allowed_titles]
+
     lines = text.split("\n")
     result_lines: list[str] = []
     i = 0
@@ -305,9 +332,9 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
                 for bl in block
             )
             if has_attribution:
-                block_text_lower = " ".join(block).lower()
+                block_text_lower = _fold_diacritics(" ".join(block).lower())
                 # Block is valid if at least one allowed title appears in it
-                is_allowed = any(title in block_text_lower for title in allowed_titles)
+                is_allowed = any(title in block_text_lower for title in allowed_folded)
                 if not is_allowed:
                     dropped_any = True
                     logger.warning(
