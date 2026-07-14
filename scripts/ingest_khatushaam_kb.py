@@ -160,7 +160,6 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
 
     print(f"Parsed {len(blocks)} KB blocks from {kb_path.name}\n")
     for b in blocks:
-        has_verse = "> " in b.text or ">" in b.text and "—" in b.text
         print(f"  block {b.block_id:>8s}  chars={len(b.text):5d}  verse={'Y' if ('> ' in b.text) else 'n'}  {b.title[:60]}")
     if dry_run:
         print("\nDRY RUN — no embedding, no writes. Sample embed-input for first block:\n")
