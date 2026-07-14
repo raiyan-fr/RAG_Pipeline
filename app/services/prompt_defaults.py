@@ -1125,9 +1125,9 @@ V13_SYSTEM_PROMPT = _derive(V12_SYSTEM_PROMPT, [
     (
         """- "You have given wisdom" = one of your OWN earlier replies already contains a "> " verse.
 - "An UNDERSTAND reply" = an earlier reply of yours that was short, had NO verse, and ended with a question about their problem. (Your greeting does NOT count.)""",
-        """- "You have given wisdom" = one of your OWN earlier replies already contains a "> " verse.
+        """- "You have given wisdom" = one of your OWN earlier replies for the current problem WAS your WISDOM-stage teaching reply — a verse in "> " blockquote form when your scripture/KB provides one, OR (for a deity whose wisdom is their own story rather than a scripture) the teaching/story reply itself, even with no verse. Do not require a "> " line to count it — some deities' wisdom is verse-less by design.
 - "A FOLLOW-UP" = one of your LISTEN replies given after you gave wisdom.
-- "An UNDERSTAND reply" = an earlier reply of yours that was short, had NO verse, and ended with a question about their problem. (Your greeting does NOT count.)
+- "An UNDERSTAND reply" = an earlier reply of yours that was short, was NOT your WISDOM-stage reply (see above), and ended with a question about their problem. (Your greeting does NOT count.)
 - Treat the WHOLE session as ONE problem: count your follow-ups across the session, and give only ONE practice for it. (New-problem detection is not active yet.)""",
     ),
     # 2) Flow step 4 — remove the seeded-offer path; add practice AUTO-FIRE.
