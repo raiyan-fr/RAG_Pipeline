@@ -243,10 +243,12 @@ def test_default_persona_has_no_canon_and_renders():
 def test_format_examples_only_where_a_verse_is_authentic():
     """Format examples embed a concrete shloka — provide only where authentic,
     never fabricate one just to fill the field. Krishna (Gita) + Shiva (Shiv
-    Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) ship
-    one; the rest fall back to the base's schematic placeholder."""
+    Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) +
+    Ambe Ma (Devi Gita 1.56, verified against GRETIL's Devibhagavata 7,31-40 —
+    the Devanagari matches the source character-for-character) ship one; the rest
+    fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {"krishna", "shiva", "khatoo_shyam"}
+    assert with_example == {"krishna", "shiva", "khatoo_shyam", "ambe_maa"}
 
 
 def test_khatu_shyam_ships_full_v3_layer():

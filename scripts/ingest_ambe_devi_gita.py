@@ -127,26 +127,25 @@ def parse_blocks(raw: str) -> list[VerseBlock]:
     header has no VERSE line and is therefore dropped)."""
     blocks: list[VerseBlock] = []
     for chunk in _SEP_RE.split(raw):
-        lines = [l for l in chunk.splitlines()]
-        head = next((l for l in lines if _VERSE_RE.match(l.strip())), None)
+        lines = [line for line in chunk.splitlines()]
+        head = next((line for line in lines if _VERSE_RE.match(line.strip())), None)
         if not head:
             continue
         m = _VERSE_RE.match(head.strip())
         ch, vs = int(m.group(1)), int(m.group(2))
         fields: dict[str, str] = {}
         dev: list[str] = []
-        for l in lines:
-            s = l.strip()
+        for line in lines:
+            s = line.strip()
             if s.startswith("> "):
                 dev.append(s[2:].strip())
                 continue
             fm = _FIELD_RE.match(s)
             if fm:
                 fields[fm.group(1).strip()] = fm.group(2).strip()
-        text = "\n".join(l.rstrip() for l in lines).strip()
+        text = "\n".join(line.rstrip() for line in lines).strip()
         blocks.append(VerseBlock(ch, vs, text, fields, dev))
     return blocks
-
 
 async def run(project: str, region: str, database: str, kb_path: Path, dry_run: bool) -> None:
     raw = kb_path.read_text(encoding="utf-8")
