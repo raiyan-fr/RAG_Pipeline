@@ -1709,11 +1709,15 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             # Works for all deities without any per-deity configuration.
             from app.services.llm import (  # noqa: PLC0415
                 _sanitize_response_citations,
+                _sanitize_response_conduct,
                 _strip_citation_verse_numbers,
                 build_allowed_citation_titles,
             )
             _allowed_titles = build_allowed_citation_titles(chunks, god=god)
             _sanitized = _sanitize_response_citations(answer, _allowed_titles)
+            # Conduct guard (RG-H60) — kept identical to the live chat path so the
+            # panel preview shows exactly what a user would get.
+            _sanitized = _sanitize_response_conduct(_sanitized)
             # Verse numbers in the panel are governed by the TEST scope of the live
             # settings (independent of the live app's scope), so you can tune the
             # panel separately and later flip the app. The per-request test flags

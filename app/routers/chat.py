@@ -56,6 +56,7 @@ from app.models.schemas import (
 from app.services import chat_settings_service
 from app.services.llm import (
     _sanitize_response_citations,
+    _sanitize_response_conduct,
     _strip_citation_verse_numbers,
     build_allowed_citation_titles,
 )
@@ -261,6 +262,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # automatically — no per-deity configuration required.
                 allowed_titles = build_allowed_citation_titles(chunks, god=god)
                 sanitized = _sanitize_response_citations(answer, allowed_titles)
+                # Conduct guard (RG-H60): drop any sentence where the deity offers
+                # its body or turns sexual. Deity-agnostic and retrieval-independent
+                # — unlike the citation sanitizer above it runs on every turn, since
+                # an LLM-direct turn (no chunks) can produce it just as easily.
+                sanitized = _sanitize_response_conduct(sanitized)
                 # Verse-number display is a RUNTIME toggle (runtime_config/
                 # chat_settings.show_verse_numbers), flippable from the admin panel
                 # with no redeploy. Default ON = keep the model's chapter.verse

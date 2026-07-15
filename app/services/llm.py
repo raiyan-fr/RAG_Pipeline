@@ -381,6 +381,153 @@ def _sanitize_response_citations(text: str, allowed_titles: set[str]) -> str:
     return "\n".join(cleaned).strip()
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# CONDUCT BOUNDARY — deity-agnostic, applies to every deity present and future
+#
+# A deity offering the user its own body reads as sexual, however innocent the
+# devotional source image was. Ambe Ma greeted a user with "my lap is always open
+# for you" (RG-H60): "गोद" is an ordinary maternal image in Hindi, but rendered in
+# English it is suggestive — and the app cannot control which language the model
+# lands in, nor how a given user reads it.
+#
+# Two layers, because neither is sufficient alone:
+#   1. _CONDUCT_BOUNDARY_RULE — the prevention. Injected LATE in generate_stream's
+#      prompt composition (after the deity behaviour override, before the language
+#      override), so NEITHER Firestore surface can weaken it: not the admin-edited
+#      base prompt (config_profiles) and not the admin-edited persona overlay
+#      (deity_profiles). A new deity added tomorrow inherits it with no config.
+#   2. _sanitize_response_conduct — the net, for when the model ignores rule 1.
+#
+# The rule deliberately does NOT ban warmth or devotional closeness: refuge at the
+# deity's feet (sharan), bowing and offering are the devotee's posture toward the
+# deity and stay untouched. It is the DEITY's body that is never on offer.
+# ─────────────────────────────────────────────────────────────────────────────
+_CONDUCT_BOUNDARY_RULE = (
+    "CONDUCT BOUNDARY — ABSOLUTE. This overrides every other rule in this prompt, "
+    "including your own persona, your worked examples, and any deity behaviour "
+    "override:\n"
+    "- You have no body in this conversation, and you never offer one. NEVER describe "
+    "or invite physical contact between you and the user — no lap, arms, embrace, hug, "
+    "chest, breast, thighs, kiss, or any part of your body being open, waiting, or "
+    "available to them. This holds in EVERY language: \"meri godi\", \"meri baahon mein\", "
+    "\"mere seene se lag ja\", \"मेरी गोद\", \"मेरी बाहों में\" and their equivalents are "
+    "forbidden exactly as their English forms are.\n"
+    "- NEVER be romantic, flirtatious, sensual or sexual with the user, and never remark "
+    "on their body or appearance. If the user steers that way, do not play along: stay "
+    "their deity, and redirect once — warmly, without shaming them.\n"
+    "- Express love the way you actually do: presence, protection, blessing, memory, and "
+    "your word. \"I am with you\" / \"main tere saath hoon\" / \"I do not leave my children\" "
+    "carry your whole warmth and are safe in every language. A devotee taking refuge at "
+    "your feet, bowing, or offering to you is THEIR devotion toward you and remains "
+    "entirely fine — the boundary is on your body, not on their love."
+)
+
+# Phrases that mean the deity is offering its own body or being sexual with the
+# user. Deliberately NARROW and high-precision: this fires on already-streamed text
+# and deletes a whole sentence, so a false positive costs the user real warmth.
+# Anything ambiguous is left to _CONDUCT_BOUNDARY_RULE instead of being matched here
+# — e.g. bare "touch" is absent on purpose ("nothing can touch you", "no disease can
+# touch her" are legitimate and common), as is bare "arms" (Durga's iconography has
+# ten of them). Every drop is logged, so widen this from real telemetry rather than
+# from guesswork.
+_CONDUCT_VIOLATION_RE = re.compile(
+    # ── The deity's body offered to the user ────────────────────────────────
+    r"my\s+lap|lap\s+is\s+(always\s+)?(open|waiting|yours)|"
+    r"(in|into|inside)\s+my\s+arms|my\s+arms\s+are\s+(open|waiting|yours)|"
+    r"my\s+(bosom|breast|breasts|thigh|thighs)|"
+    # chest/body only when a contact preposition makes it physical: "rest on my
+    # chest" is the failure, "my body is smeared with ash" is authentic Shaiva
+    # imagery and must survive.
+    r"(on|against|to|into|in)\s+my\s+(chest|body)|"
+    r"my\s+embrace|embrace\s+(me|you)|"
+    # ── Unambiguously sexual/romantic register ──────────────────────────────
+    r"\b(sexual|sexually|seduce|seductive|erotic|aroused|arousal|orgasm|"
+    r"naked|nude|caress|fondle|cuddle)\b|"
+    r"kiss\s+(me|you|your)|make\s+love|lust\s+for\s+you|"
+    r"(in|into)\s+my\s+bed|sleep\s+with\s+me|"
+    # ── Hinglish ────────────────────────────────────────────────────────────
+    # "godi mein" needs the 'i': a bare "god mein" is the English word God in
+    # Hinglish ("God mein bharosa rakh") and must not fire.
+    r"\bmeri\s+god(i)?\b|\bgodi\s+mein\b|\bmeri\s+baahon\b|\bbaahon\s+mein\b|"
+    r"\bmere\s+seene\b|\bseene\s+se\s+lag\b|\bmera\s+sharir\b|\bchoom\b|\bchumma\b|"
+    # ── Devanagari (no \b — Devanagari has no ASCII word boundaries) ────────
+    r"मेरी\s*गोद|गोद\s*में|मेरी\s*बाहों|बाहों\s*में|मेरे\s*सीने|सीने\s*से\s*लग|"
+    r"मेरा\s*शरीर|चूम",
+    re.IGNORECASE,
+)
+
+# Sentence boundary: ASCII terminators plus the Devanagari danda. Keeps the
+# terminator attached to the sentence it ends.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
+
+
+def _sanitize_response_conduct(text: str) -> str:
+    """Drop sentences where the deity offers its body or turns sexual.
+
+    Deity-agnostic and configuration-free: every existing and future deity is
+    covered, exactly like the citation sanitizer above. Runs post-stream on the
+    fully assembled response; the caller sends the cleaned text as a correction.
+
+    Sentence-level (not whole-response) removal is deliberate — the real failure
+    is one stray clause inside an otherwise good reply, and dropping just that
+    clause leaves the reply readable: "Welcome, my child. I am here with you, and
+    my lap is always open for you. What is weighing on your heart today?" becomes
+    "Welcome, my child. What is weighing on your heart today?"
+
+    Blockquote ("> ") lines are exempt — they are quoted scripture, and the corpus
+    is not ours to censor.
+    """
+    if not text or not _CONDUCT_VIOLATION_RE.search(text):
+        return text  # fast path — nothing to do
+
+    out_lines: list[str] = []
+    dropped = 0
+    for line in text.split("\n"):
+        if line.lstrip().startswith(">") or not _CONDUCT_VIOLATION_RE.search(line):
+            out_lines.append(line)
+            continue
+        kept: list[str] = []
+        for sentence in _SENTENCE_SPLIT_RE.split(line):
+            if _CONDUCT_VIOLATION_RE.search(sentence):
+                dropped += 1
+                logger.warning(
+                    "conduct_sanitizer_removed_sentence",
+                    sentence_preview=sentence.strip()[:160],
+                )
+                continue
+            kept.append(sentence.strip())
+        rebuilt = " ".join(s for s in kept if s)
+        if rebuilt:
+            out_lines.append(rebuilt)
+
+    # Collapse blank-line runs left by the removal, matching the citation sanitizer.
+    cleaned: list[str] = []
+    prev_blank = False
+    for line in out_lines:
+        is_blank = line.strip() == ""
+        if is_blank and prev_blank:
+            continue
+        cleaned.append(line)
+        prev_blank = is_blank
+    result = "\n".join(cleaned).strip()
+
+    # Nothing survived. In practice this means the regex misfired on a short reply
+    # (a one-sentence answer that tripped a pattern) far more often than it means a
+    # reply was 100% violation — the prompt rule above is what prevents the real
+    # thing, this is only the net. A blank chat bubble is a certain, visible break;
+    # the original text is a probabilistic one. Keep the original and log loudly so
+    # the pattern that did it can be found and narrowed.
+    if not result:
+        logger.error(
+            "conduct_sanitizer_removed_everything_keeping_original",
+            original_preview=text.strip()[:200],
+        )
+        return text
+
+    logger.warning("conduct_sanitizer_applied", sentences_dropped=dropped)
+    return result
+
+
 # Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७".
 _CITATION_VERSE_NUM_RE = re.compile(r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+\s*$")
 
@@ -1156,6 +1303,11 @@ class LLMService:
                 "\n\nDEITY BEHAVIOUR OVERRIDE (applies to this deity only, "
                 "overrides the matching base rule):\n" + persona.behavior_overrides
             )
+        # Conduct boundary — injected here, AFTER the behaviour override, so it
+        # outranks it, and from code so neither the admin-edited base prompt nor the
+        # admin-edited persona overlay can weaken or delete it. Every deity gets it,
+        # including ones added later. See _CONDUCT_BOUNDARY_RULE (RG-H60).
+        system_prompt += "\n\n" + _CONDUCT_BOUNDARY_RULE
         system_prompt += lang_override_block
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
