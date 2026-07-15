@@ -62,6 +62,22 @@ GOD = "ambe"
 BOOK = "devi gita"
 SOURCE_TITLE = "Devi Gita"
 
+# 113 of the 510 verses are NOT Ambe Ma's speech — they are Vyasa narrating the
+# frame story (plus Himavan/Janamejaya asking). She must never quote those as
+# "I told the gods —", and in practice they actively poison retrieval: they win
+# on surface lexical overlap. "my father died" retrieves 1.71 (`asmat-pitṝṇāṃ`,
+# "of our ANCESTORS" — a false friend), and "naukri tension" retrieves 1.8
+# (`duḥkhodadhau magnā rogagrastā`), both narration.
+#
+# So they are ingested under a SEPARATE book. deity_mappings/ambe_maa has
+# allowed_books=['devi gita'], and retrieval already filters on book — so the
+# narration is stored (recoverable, and available for a future "tell me the
+# story" use) but never retrieved into a WISDOM turn. No shared-code change and
+# no new Firestore index: it reuses the existing book filter. To re-enable it,
+# add 'devi gita katha' to allowed_books.
+BOOK_NARRATION = "devi gita katha"
+SOURCE_TITLE_NARRATION = "Devi Gita (narration)"
+
 # MULTILINE is load-bearing: re.split needs ^/$ to anchor per LINE, not per
 # string, or the whole file comes back as a single block.
 _SEP_RE = re.compile(r"^={10,}\s*$", re.MULTILINE)
@@ -187,13 +203,15 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
     assert len(embeddings) == len(blocks)
 
     for idx, (b, emb) in enumerate(zip(blocks, embeddings)):
+        book = BOOK if b.quotable else BOOK_NARRATION
+        title = SOURCE_TITLE if b.quotable else SOURCE_TITLE_NARRATION
         meta = {
-            "title": SOURCE_TITLE,
+            "title": title,
             "source": source,
             "filename": kb_path.name,
             "god": GOD,
-            "book": BOOK,
-            "scripture": BOOK,
+            "book": book,
+            "scripture": book,
             "language": "mul",
             # verse-level provenance — lets the model cite exactly and lets a
             # future retrieval filter prefer verses Ambe Ma actually speaks.
@@ -212,7 +230,7 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
             embedding=emb,
             language="mul",
             god=GOD,
-            scripture=BOOK,
+            scripture=book,
             chunk_index=idx,
             char_start=0,
             char_end=len(b.text),
@@ -222,20 +240,31 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
         if idx % 50 == 0 or idx == len(blocks) - 1:
             print(f"  stored {idx + 1}/{len(blocks)}  (latest: {b.citation})")
 
-    doc = Document(
-        doc_id=doc_id,
-        title=SOURCE_TITLE,
-        source=source,
-        language="mul",
-        total_chunks=len(blocks),
-        status="ready",
-        metadata={"god": GOD, "book": BOOK, "scripture": BOOK,
-                  "filename": kb_path.name, "language": "mul"},
-    )
-    doc.updated_at = datetime.utcnow()
-    await db.collection("documents").document(doc_id).set(doc.model_dump())
+    # One parent document per book, so list_scriptures / analytics show both and
+    # the narration is visible rather than hidden.
+    n_wisdom = sum(1 for b in blocks if b.quotable)
+    for bk, ttl, count in (
+        (BOOK, SOURCE_TITLE, n_wisdom),
+        (BOOK_NARRATION, SOURCE_TITLE_NARRATION, len(blocks) - n_wisdom),
+    ):
+        if not count:
+            continue
+        d = Document(
+            doc_id=doc_id if bk == BOOK else str(uuid.uuid4()),
+            title=ttl,
+            source=source,
+            language="mul",
+            total_chunks=count,
+            status="ready",
+            metadata={"god": GOD, "book": bk, "scripture": bk,
+                      "filename": kb_path.name, "language": "mul"},
+        )
+        d.updated_at = datetime.utcnow()
+        await db.collection("documents").document(d.doc_id).set(d.model_dump())
+        print(f"  document record: book={bk!r} chunks={count}")
 
-    print(f"\n✅ Ingested {len(blocks)} verses as god={GOD!r} book={BOOK!r} doc_id={doc_id}")
+    print(f"\n✅ Ingested {len(blocks)} verses as god={GOD!r}: "
+          f"{n_wisdom} → {BOOK!r}, {len(blocks) - n_wisdom} → {BOOK_NARRATION!r}")
     print("   Next: deity_mappings/ambe_maa → corpus_god='ambe', allowed_books=['devi gita']")
 
 
