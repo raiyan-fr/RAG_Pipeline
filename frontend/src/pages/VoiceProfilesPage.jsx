@@ -16,12 +16,12 @@ const BUILTIN_META = {
   shiva:            { label: "Shivji",               emoji: "🌙" },
   kali:            { label: "Kali",                emoji: "⚡" },
   lakshmi:          { label: "Lakshmi",              emoji: "🌺" },
-  maata_rani:       { label: "Maata Rani / Ambe Maa",emoji: "🎯" },
+  ambe_maa:         { label: "Ambe Ma",             emoji: "🎯" },
   ganesh:           { label: "Ganesh",               emoji: "🐘" },
   bangla_muki_baba: { label: "Bangla Muki Baba",     emoji: "🙏" },
   _default:         { label: "Default (fallback)",   emoji: "✨" },
 };
-const BUILTIN_ORDER = ["krishna", "khatoo_shyam", "shiva", "kali", "lakshmi", "maata_rani", "ganesh", "bangla_muki_baba", "_default"];
+const BUILTIN_ORDER = ["krishna", "khatoo_shyam", "shiva", "kali", "lakshmi", "ambe_maa", "ganesh", "bangla_muki_baba", "_default"];
 
 const QUICK_STYLES = [
   { label: "Divine & Calm",      text: "Speak with divine warmth and calm authority — clear, natural, intimate, and serene. The voice should feel peaceful and spiritually comforting." },
