@@ -228,6 +228,13 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # the first two; the Devanagari form is unreachable by folding so it is listed
     # here explicitly.
     "skanda purāṇa": ("skanda purana", "स्कन्द पुराण"),
+    # Ambe Ma's WISDOM verses are the Devi Gita, and HareHare is Hindi-first, so
+    # her attribution lands in Devanagari far more often than not. Two probes
+    # cover every spelling the model produces: the unspaced "देवीगीता" is also a
+    # substring of "श्रीमद्देवीगीता", and the spaced "देवी गीता" also covers
+    # "श्री देवी गीता" / "श्रीमद् देवी गीता". Without these, every Hindi/Hinglish
+    # WISDOM turn loses its verse — the RG-H22 / RG-H32 / RG-H52 bug, 4th time.
+    "devi gita": ("devi geeta", "देवी गीता", "देवीगीता"),
 }
 
 

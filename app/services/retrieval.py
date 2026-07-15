@@ -45,6 +45,13 @@ _CORPUS_GOD_ALIASES: dict[str, str] = {
     "khatoo_shyam_ji": "khatushaam",
     "ganesha":         "ganesh",
     "parvati":         "devi",
+    # Ambe Ma's corpus is tagged god="ambe" on the chunks, but her app deity key
+    # is "ambe_maa" (formerly "maata_rani"). Without these the key resolves to
+    # itself, matches zero chunks, and retrieval silently returns nothing.
+    "ambe_maa":        "ambe",
+    "ambe_ma":         "ambe",
+    "maata_rani":      "ambe",
+    "mata_rani":       "ambe",
     "durga":           "ambe",
     # Kali's corpus is canonical "kali" (migrated from the old "kaali"). god="kali"
     # resolves via its deity_mappings doc; these aliases just catch stray "kaali"/

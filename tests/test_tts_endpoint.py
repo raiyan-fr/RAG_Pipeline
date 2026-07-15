@@ -273,7 +273,7 @@ class TestLLMDeityAliasNormalisation:
     # is a voice profile — rama/vishnu/hanuman/devi are intentionally absent.
     @pytest.mark.parametrize("god", [
         "krishna", "shiva", "ganesh", "khatoo_shyam",
-        "kali", "lakshmi", "maata_rani", "bangla_muki_baba",
+        "kali", "lakshmi", "ambe_maa", "bangla_muki_baba",
     ])
     def test_all_canonical_gods_have_personality_entry(self, god):
         from app.services.llm import _DEITY_PERSONALITY
@@ -383,7 +383,7 @@ class TestTTSVoiceSelection:
         ("shiva",            "Charon"),
         ("kali",             "Kore"),
         ("lakshmi",          "Aoede"),
-        ("maata_rani",       "Pulcherrima"),
+        ("ambe_maa",         "Pulcherrima"),
         ("ganesh",           "Gacrux"),
         ("bangla_muki_baba", "Orus"),
     ])

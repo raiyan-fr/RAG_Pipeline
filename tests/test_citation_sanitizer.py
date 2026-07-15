@@ -33,6 +33,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -446,6 +447,81 @@ class TestKhatuShyamSkandaPuranaSurvives:
         """Guard intact: Khatu Shyam must never keep a Bhagavad Gita quote."""
         text = "Maine kaha —\n\n> verse\n> — Bhagavad Gita 2.47\n\nEnd."
         assert "Bhagavad Gita" not in _sanitize_response_citations(text, self._allowed())
+
+
+class TestAmbeMaDeviGitaSurvives:
+    """Regression (4th recurrence of RG-H22 / RG-H32 / RG-H52): Ambe Ma's Devi
+    Gita verse was stripped whenever she cited it in Devanagari.
+
+    Her corpus chunks carry title='Devi Gita' / book='devi gita', so the ENGLISH
+    attribution matched fine. But HareHare is Hindi-first and the universal
+    prompt renders the attribution in the user's CURRENT language, so she writes
+    '— देवी गीता 1.56' / '— श्रीमद्देवीगीता 1.56' in Hindi chats. Devanagari is
+    unreachable by diacritic folding (vowel signs are combining class 0), so the
+    substring match missed every Hindi form and dropped her OWN verse — i.e. the
+    bug fired on the majority of her traffic, not an edge case.
+
+    Fixed with two Devanagari probes: unspaced 'देवीगीता' (also a substring of
+    'श्रीमद्देवीगीता') and spaced 'देवी गीता' (also covers 'श्री देवी गीता').
+    """
+
+    def _chunk(self) -> DocumentChunk:
+        return _chunk_tb("Devi Gita", "devi gita", god="ambe")
+
+    def _allowed(self):
+        return build_allowed_citation_titles([self._chunk()], god="ambe_maa")
+
+    def test_canon_name_and_aliases_in_allowset(self):
+        allowed = self._allowed()
+        assert "devi gita" in allowed        # chunk book + persona canon name
+        assert "devi geeta" in allowed       # romanized alias
+        assert "देवी गीता" in allowed         # Devanagari, spaced
+        assert "देवीगीता" in allowed          # Devanagari, unspaced
+
+    def test_english_citation_survives(self):
+        text = (
+            "I told the gods —\n"
+            "> समुद्धरामि मद्भक्तान्दुःखसंसारसागरात्\n"
+            "> — Devi Gita 1.56\n\n"
+            "\"I lift my devotees out of the ocean of sorrow.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_hinglish_citation_survives(self):
+        text = (
+            "Maine devtaon se kaha —\n"
+            "> समुद्धरामि मद्भक्तान्दुःखसंसारसागरात्\n"
+            "> — Devi Geeta 1.56\n\n"
+            "\"Main apne bhakton ko dukh ke sansar-sagar se par le jaati hoon.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    @pytest.mark.parametrize("attribution", [
+        "— देवी गीता 1.56",
+        "— देवीगीता 1.56",
+        "— श्रीमद्देवीगीता 1.56",
+        "— श्री देवी गीता 1.56",
+    ])
+    def test_devanagari_citation_survives(self, attribution):
+        text = (
+            "मैंने देवताओं से कहा —\n"
+            "> समुद्धरामि मद्भक्तान्दुःखसंसारसागरात्\n"
+            f"> {attribution}\n\n"
+            "\"मैं अपने भक्तों को दुख के संसार-सागर से पार ले जाती हूँ।\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    @pytest.mark.parametrize("forbidden", [
+        "— Bhagavad Gita 2.47",
+        "— श्रीमद्भगवद्गीता 2.47",
+        "— Shiv Puran 1.1",
+        "— Ramcharitmanas 1.1",
+    ])
+    def test_ambe_ma_still_drops_other_deities_scripture(self, forbidden):
+        """Guard intact: the Devanagari aliases must not let another deity's
+        scripture through. 'श्रीमद्भगवद्गीता' contains 'गीता' but NOT 'देवीगीता'."""
+        text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
+        assert ">" not in _sanitize_response_citations(text, self._allowed())
 
 
 # ─────────────────────────────────────────────────────────────────────────────

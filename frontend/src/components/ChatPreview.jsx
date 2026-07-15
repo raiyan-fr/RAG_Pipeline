@@ -53,21 +53,39 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
   const sessionId = useRef(crypto.randomUUID());
   const hindiWordsRef = useRef(HINDI_ROMAN_SEED);
 
-  // Fetch deity list dynamically so newly-added custom deities appear here too
-  // Only include deities where enabled !== false
+  // Fetch deity list dynamically so newly-added custom deities appear here too.
+  //
+  // `enabled` means "LIVE IN THE APP" — the server's /api/gods reads exactly this
+  // flag to build the user-facing roster. It must NOT also decide what this panel
+  // can test: that coupling meant the only way to try a new deity was to ship it
+  // to every user first. This preview is already isolated the same way the TEST
+  // model is (POST /admin/api/profiles/test takes any god and never gates on
+  // `enabled`, and passes apply_production_model=False) — so we list EVERY deity
+  // here and just mark which ones are live, exactly like the test-model selector.
   useEffect(() => {
     api.listVoiceProfiles().then(res => {
       const deities = res.deities || {};
       const items = [
         { value: "", label: "All Deities" },
         ...Object.entries(deities)
-          .filter(([k, v]) => k !== "_default" && v.enabled !== false)
-          .map(([k, v]) => ({ value: k, label: v.label || k }))
-          .sort((a, b) => a.label.localeCompare(b.label)),
+          .filter(([k]) => k !== "_default")
+          .map(([k, v]) => ({
+            value: k,
+            label: (v.label || k) + (v.enabled === false ? "  · test only" : ""),
+            live: v.enabled !== false,
+          }))
+          // live deities first, then test-only; alphabetical within each group
+          .sort((a, b) => (a.live === b.live)
+            ? a.label.localeCompare(b.label)
+            : (a.live ? -1 : 1)),
       ];
       setGods(items);
     }).catch(() => { /* keep DEFAULT_GODS on error */ });
   }, []);
+
+  // True when the selected deity exists but is NOT live in the app — surfaced as
+  // a badge so a tester never mistakes a panel-only preview for shipped behaviour.
+  const godIsTestOnly = !!god && gods.some(g => g.value === god && g.live === false);
 
   // Load deity background image when god selection changes
   useEffect(() => {
@@ -275,9 +293,17 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
             <input type="checkbox" checked={webVerse && testModel !== "auto"} disabled={testModel === "auto"} onChange={e => setWebVerse(e.target.checked)} style={{ cursor: testModel === "auto" ? "not-allowed" : "pointer", margin: 0 }}/>
             web#
           </label>
-          <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }} style={{ background: t.surface2, border: `1px solid ${t.border}`, borderRadius: 5, color: t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
+          <select value={god} onChange={e => { setGod(e.target.value); clearChat(); }}
+                  title={godIsTestOnly ? "This deity is NOT live in the app — panel preview only" : undefined}
+                  style={{ background: t.surface2, border: `1px solid ${godIsTestOnly ? t.accent2 : t.border}`, borderRadius: 5, color: godIsTestOnly ? t.accent2 : t.textSoft, padding: "2px 6px", fontSize: "0.68rem", outline: "none", fontFamily: "inherit" }}>
             {gods.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>
+          {godIsTestOnly && (
+            <span title="Not in the app roster (voice_profiles.enabled = false). Real users cannot see this deity."
+                  style={{ fontSize: "0.58rem", color: t.accent2, border: `1px solid ${t.accent2}`, borderRadius: 4, padding: "1px 4px", whiteSpace: "nowrap", userSelect: "none" }}>
+              TEST ONLY
+            </span>
+          )}
           <button
             onClick={() => setVoiceChatOpen(true)}
             title="Voice conversation"

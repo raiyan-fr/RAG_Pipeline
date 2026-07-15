@@ -17,9 +17,9 @@ Do NOT re-describe the stages, safety, language rules, or word limits — those 
 the engine's job. Author only the fields below.
 
 ## Roster (2026-07-02)
-The live roster is the set of gods that also have a **voice profile** (admin → Voice Profiles): `krishna`, `shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `maata_rani`, `bangla_muki_baba`. Keep the two sides paired: a persona with no voice profile falls back to the default TTS voice, and a voice profile with no persona falls back to the guard-less `DEFAULT_PERSONA` (no scripture canon). So when you add a NEW deity, add BOTH a `DeityPersona` here AND a voice profile.
+The live roster is the set of gods that also have a **voice profile** (admin → Voice Profiles): `krishna`, `shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `ambe_maa`, `bangla_muki_baba`. Keep the two sides paired: a persona with no voice profile falls back to the default TTS voice, and a voice profile with no persona falls back to the guard-less `DEFAULT_PERSONA` (no scripture canon). So when you add a NEW deity, add BOTH a `DeityPersona` here AND a voice profile.
 
-Only `krishna` and `shiva` are fully authored today (identity + canon + guard + worked `examples`). `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `maata_rani`, `bangla_muki_baba` have identity + canon + forbidden guard but still need worked `examples` / voice refinement — that is the main open authoring work.
+Only `krishna` and `shiva` are fully authored today (identity + canon + guard + worked `examples`). `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `ambe_maa`, `bangla_muki_baba` have identity + canon + forbidden guard but still need worked `examples` / voice refinement — that is the main open authoring work.
 
 ## Hard rules for every deity
 - First person only ("I", "me", "my"). Never third person about yourself.

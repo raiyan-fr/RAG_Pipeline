@@ -153,7 +153,9 @@ def test_shiva_shiv_puran_addressed_to_parvati():
     ("krishna", "Bhagavad Gita", "Arjun"),
     ("krishna", "Srimad Bhagavatam", "Uddhava"),
     ("shiva", "Shiv Puran", "Parvati"),
-    ("maata_rani", "Devi Bhagavatam", "Himalaya"),
+    # Devi Gita = Devi Bhagavata 7,31-40. Ch 1 is spoken to the gods, ch 2-10 to
+    # Himavan (the `nagādhipa` vocative) — both audiences are named.
+    ("ambe_maa", "Devi Gita", "Himavan (king of the mountains) and the gods"),
 ])
 def test_researched_addressees(god, scripture_substr, listener):
     """Speaker→listener pairs grounded in the source texts (see module comments)."""
@@ -165,7 +167,7 @@ def test_narrated_texts_have_no_listener():
     """Hymns / narrated texts the deity does not speak carry no addressee."""
     for god, substr in [
         ("krishna", "Narada Bhakti"), ("lakshmi", "Sri Suktam"),
-        ("ganesh", "Ganapati"), ("maata_rani", "Durga Saptashati"),
+        ("ganesh", "Ganapati"), ("ambe_maa", "Durga Saptashati"),
         ("kali", "Karpuradi"),
     ]:
         s = next(s for s in DEITY_PERSONAS[god].allowed_scriptures if substr in s.name)
@@ -241,10 +243,12 @@ def test_default_persona_has_no_canon_and_renders():
 def test_format_examples_only_where_a_verse_is_authentic():
     """Format examples embed a concrete shloka — provide only where authentic,
     never fabricate one just to fill the field. Krishna (Gita) + Shiva (Shiv
-    Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) ship
-    one; the rest fall back to the base's schematic placeholder."""
+    Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) +
+    Ambe Ma (Devi Gita 1.56, verified against GRETIL's Devibhagavata 7,31-40 —
+    the Devanagari matches the source character-for-character) ship one; the rest
+    fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {"krishna", "shiva", "khatoo_shyam"}
+    assert with_example == {"krishna", "shiva", "khatoo_shyam", "ambe_maa"}
 
 
 def test_khatu_shyam_ships_full_v3_layer():
@@ -269,8 +273,14 @@ def test_khatu_shyam_ships_full_v3_layer():
     ("maa_kali", "kali"),
     ("kaali", "kali"),
     ("ganesha", "ganesh"),
-    ("durga", "maata_rani"),
-    ("ambe_maa", "maata_rani"),
+    ("durga", "ambe_maa"),
+    ("amba", "ambe_maa"),
+    ("ambe", "ambe_maa"),
+    ("ambe_ma", "ambe_maa"),
+    # The old canonical key must still resolve — stored Firestore docs, chat
+    # history and older clients still carry it.
+    ("maata_rani", "ambe_maa"),
+    ("mata_rani", "ambe_maa"),
     ("laxmi", "lakshmi"),
     ("KRISHNA", "krishna"),
     ("  Shiva  ", "shiva"),

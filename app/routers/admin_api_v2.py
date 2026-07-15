@@ -604,11 +604,11 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
             "Pronounce Hindi and Sanskrit words with natural Indian rhythm and devotional clarity."
         ),
     },
-    "maata_rani": {
-        "label": "Maata Rani / Ambe Maa", "emoji": "\U0001f3af",
+    "ambe_maa": {
+        "label": "Ambe Ma", "emoji": "\U0001f3af",
         "voice": "Pulcherrima", "tempo": 1.20,
         "style": (
-            "You are Maata Rani — Ambe Maa, the universal mother worshipped across India. "
+            "You are Ambe Ma — the Divine Mother, Jagadamba, worshipped across India. "
             "Speak with deep maternal love, protective warmth, and unwavering compassion. "
             "Your voice should feel like a mother's embrace — unconditional, safe, and healing. "
             "Speak naturally in Hindi when appropriate. "
@@ -665,7 +665,7 @@ _GOD_VOICE_CFG: dict[str, dict] = {
     "shiva":            {"pitch": -5.0, "rate": 0.80, "female": False},
     "kali":             {"pitch":  1.5, "rate": 0.92, "female": True},
     "lakshmi":          {"pitch":  2.0, "rate": 0.88, "female": True},
-    "maata_rani":       {"pitch":  1.0, "rate": 0.90, "female": True},
+    "ambe_maa":         {"pitch":  1.0, "rate": 0.90, "female": True},
     "ganesh":           {"pitch": -1.0, "rate": 0.90, "female": False},
     "bangla_muki_baba": {"pitch": -2.0, "rate": 0.85, "female": False},
 }
@@ -730,7 +730,7 @@ async def _load_deity_cfg_from_firestore(db, deity_key: str) -> dict:
 #
 # Gendered Hindi verbs are pre-applied per deity:
 #   "sun loonga"  for male deities (krishna, shiva, khatoo_shyam, ganesh, bangla_muki_baba)
-#   "sun loongi"  for female deities (kali, lakshmi, maata_rani)
+#   "sun loongi"  for female deities (kali, lakshmi, ambe_maa)
 #
 # Vocative also matches each deity's chat persona ("Mere priya" for the lord-style
 # voices, "Mere pyare bachche" for the parental ones). Admins can override the
@@ -754,7 +754,7 @@ _ONBOARDING_SCRIPT_DEFAULTS: dict[str, str] = {
     ),
     "kali":             _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
     "lakshmi":          _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
-    "maata_rani":       _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
+    "ambe_maa":         _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
 }
 
 

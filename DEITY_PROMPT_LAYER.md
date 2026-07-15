@@ -97,7 +97,7 @@ Every `DeityPersona` declares its canon:
 - `allowed_scriptures` — the only texts it may cite.
 - `forbidden_scriptures` — texts it must **never** cite (primarily other deities'
   signature texts; every non-Krishna deity forbids the Bhagavad Gita, so e.g. a
-  Shiva or Maata Rani chat never drifts into the Krishna tile).
+  Shiva or Ambe Ma chat never drifts into the Krishna tile).
 
 Because the sanitizer is inert in LLM-direct mode, these lines are the actual
 protection, not decoration.
@@ -140,12 +140,12 @@ appropriate.
 ## Roster — tied to the voice profiles
 
 The live roster is the **8 gods that also have a voice profile**: `krishna`,
-`shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `maata_rani`,
+`shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `ambe_maa`,
 `bangla_muki_baba`. Keep the two sides paired — a persona with no voice profile
 falls back to the default TTS voice; a voice profile with no persona falls back to
 the guard-less `DEFAULT_PERSONA` (no canon). `krishna` and `shiva` are fully
 authored; the other six have identity + canon + forbidden guard but still need
-worked `examples`. `GOD_ALIASES` routes alternates (`durga`/`ambe` → `maata_rani`,
+worked `examples`. `GOD_ALIASES` routes alternates (`durga`/`ambe` → `ambe_maa`,
 `laxmi` → `lakshmi`, `ganesha` → `ganesh`, `khatushyam` → `khatoo_shyam`, …) onto
 these canonical ids.
 

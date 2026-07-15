@@ -529,7 +529,7 @@ def _extract_system_prompt(svc, god: str) -> str:
     from app.services.llm import LLMService, _DEITY_PERSONALITY, _DEFAULT_DEITY_PERSONALITY  # noqa: PLC0415
     # Replicate the alias logic from LLMService (it lives inside generate_stream)
     _GOD_ALIASES = {
-        "ganesha": "ganesh", "durga": "maata_rani", "laxmi": "lakshmi",
+        "ganesha": "ganesh", "durga": "ambe_maa", "laxmi": "lakshmi",
         "khatushyam": "khatoo_shyam", "khatushaam": "khatoo_shyam",
         "khatu_shyam": "khatoo_shyam", "khatoo_shyam_ji": "khatoo_shyam",
         "kali_maa": "kali", "maa_kali": "kali", "kaali": "kali",
@@ -599,9 +599,9 @@ def test_kaali_alias_resolves_to_kali_personality():
     assert prompt == _DEITY_PERSONALITY.get("kali")
 
 
-def test_kali_personality_is_distinct_from_maata_rani():
+def test_kali_personality_is_distinct_from_ambe_maa():
     from app.services.llm import _DEITY_PERSONALITY  # noqa: PLC0415
-    assert _DEITY_PERSONALITY.get("kali") != _DEITY_PERSONALITY.get("maata_rani")
+    assert _DEITY_PERSONALITY.get("kali") != _DEITY_PERSONALITY.get("ambe_maa")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Puja Guide Books — Multi-select Mapping
