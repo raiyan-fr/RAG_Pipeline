@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""
+Pre-flight drift check before editing ANY prompt (universal engine or deity
+persona). Answers one question in one command:
+
+    "Will my code change actually reach production, or is Firestore shadowing it?"
+
+WHY THIS EXISTS
+---------------
+Both prompt surfaces are admin-editable from the RAG panel, and in BOTH cases
+Firestore WINS over code at runtime:
+
+  1. UNIVERSAL PROMPT — config_profiles/{active}.system_prompt is what every
+     chat turn actually uses. prompt_defaults.V13_SYSTEM_PROMPT is only the
+     SEED. If an admin edited the prompt in the panel, the live text has drifted
+     from code: your code edit does nothing until re-seeded, AND re-seeding with
+     --force silently destroys the panel edit. Both directions are data loss.
+
+  2. DEITY PERSONAS — deity_mappings/{god} overlays code personas PER FIELD
+     (see deity_profile_service). A field edited in the panel (personality,
+     examples, practice_source, identity, format_example, behavior_overrides)
+     permanently shadows prompt_deities.py for that deity. Editing the code
+     field changes nothing for that god, with no error and no warning — the
+     deity just keeps its old behaviour while every other deity changes.
+
+Run this BEFORE editing, so you know which surface to edit, and AFTER seeding,
+to confirm the change actually landed.
+
+Usage:
+    python scripts/check_prompt_overrides.py --project YOUR_PROJECT
+    python scripts/check_prompt_overrides.py --project YOUR_PROJECT --verbose
+
+Exit code 1 if any drift/override is found (0 = code is the whole truth).
+"""
+import argparse
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+
+def _load_env() -> None:
+    try:
+        from dotenv import load_dotenv
+        project_root = Path(__file__).resolve().parents[1]
+        load_dotenv(project_root / ".env", override=False)
+    except Exception:
+        return
+
+
+def _fingerprint(text: str) -> str:
+    import hashlib
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:12]
+
+
+async def _run(project: str, database: str, verbose: bool) -> int:
+    project_root = Path(__file__).resolve().parents[1]
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
+
+    from google.cloud.firestore_v1 import AsyncClient  # noqa: PLC0415
+
+    from app.services import deity_profile_service  # noqa: PLC0415
+    from app.services.prompt_defaults import (  # noqa: PLC0415
+        V13_AUGMENTED_TEMPLATE,
+        V13_GREETING_TEMPLATE,
+        V13_SYSTEM_PROMPT,
+    )
+    from app.services.prompt_deities import DEITY_PERSONAS  # noqa: PLC0415
+
+    db = AsyncClient(project=project, database=database)
+    drift = False
+
+    # ── 1. Universal prompt: live Firestore text vs the code seed ────────────
+    ptr = await db.collection("runtime_config").document("active_profile").get()
+    profile_id = (ptr.to_dict() or {}).get("profile_id") if ptr.exists else None
+    print("UNIVERSAL PROMPT")
+    if not profile_id:
+        print("  ! no runtime_config/active_profile pointer — cannot tell what is live")
+        drift = True
+    else:
+        doc = await db.collection("config_profiles").document(profile_id).get()
+        if not doc.exists:
+            print(f"  ! active pointer -> {profile_id}, but config_profiles/{profile_id} does NOT exist")
+            drift = True
+        else:
+            rec = doc.to_dict() or {}
+            code = {
+                "system_prompt": V13_SYSTEM_PROMPT,
+                "augmented_query_template": V13_AUGMENTED_TEMPLATE,
+                "greeting_template": V13_GREETING_TEMPLATE,
+            }
+            print(f"  active profile: {profile_id}")
+            for field, code_text in code.items():
+                live_text = rec.get(field) or ""
+                if live_text == code_text:
+                    print(f"    {field:26s} in sync with code")
+                else:
+                    drift = True
+                    print(f"    {field:26s} DRIFTED  live={_fingerprint(live_text)} "
+                          f"code={_fingerprint(code_text)} "
+                          f"({len(live_text)} vs {len(code_text)} chars)")
+                    print("        -> panel edits are live. Editing code alone changes NOTHING;")
+                    print("           re-seeding with --force DESTROYS the panel edit. Reconcile first.")
+
+    # ── 2. Deity personas: which fields does Firestore shadow? ───────────────
+    print("\nDEITY PERSONA OVERRIDES (Firestore wins per field)")
+    docs = await db.collection(deity_profile_service.COLLECTION).get()
+    found = False
+    for d in docs:
+        overrides = deity_profile_service.extract_overrides(d.to_dict() or {})
+        if not overrides:
+            continue
+        found = True
+        drift = True
+        known = "" if d.id in DEITY_PERSONAS else "  (Firestore-only deity — no code persona)"
+        print(f"  {d.id}{known}")
+        for field, value in overrides.items():
+            size = len(value) if isinstance(value, str) else len(value)
+            print(f"    - {field}  ({size} chars/items) — code default is IGNORED for this deity")
+            if verbose and isinstance(value, str):
+                head = value.strip().replace("\n", " ")[:160]
+                print(f"        live: {head}...")
+    if not found:
+        print("  none — every deity uses its code persona (prompt_deities.py is the truth)")
+
+    print()
+    if drift:
+        print("RESULT: drift found. Code is NOT the whole truth — read the notes above")
+        print("        before editing prompts or seeding.")
+    else:
+        print("RESULT: clean. Code changes will reach production after a normal seed/deploy.")
+    return 1 if drift else 0
+
+
+def main() -> None:
+    _load_env()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--database", default=os.getenv("FIRESTORE_AI_DATABASE") or "harehare-ai")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Show a preview of each overridden field's live text")
+    args = parser.parse_args()
+
+    os.environ.setdefault("GOOGLE_CLOUD_PROJECT", args.project)
+    sys.exit(asyncio.run(_run(args.project, args.database, args.verbose)))
+
+
+if __name__ == "__main__":
+    main()
