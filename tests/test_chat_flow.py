@@ -1,4 +1,4 @@
-"""Deterministic stage machine: UNDERSTAND ×3 → WISDOM → LISTEN ×2 → PRACTICE, repeat."""
+"""Deterministic stage machine: UNDERSTAND ×2 → WISDOM → LISTEN ×2 → PRACTICE, repeat."""
 from app.services.chat_flow import (
     decide_stage, is_safety_signal, UNDERSTAND, WISDOM, LISTEN, PRACTICE,
 )
@@ -52,10 +52,10 @@ TAGGED_PRACTICE = _reply("Light a lamp tonight and tell me how it felt.", stage=
 
 def _stages_over_full_cycle():
     """Simulate an obedient model with NO recorded stage (legacy rows) and
-    collect the stage decided at each turn for two full cycles (14 replies)."""
+    collect the stage decided at each turn for two full cycles (12 replies)."""
     replies: list[dict] = []
     seen: list[str] = []
-    for _ in range(14):
+    for _ in range(12):
         stage = decide_stage(replies)
         seen.append(stage)
         replies.append(VERSE if stage == WISDOM else Q)  # model obeys the directive
@@ -63,15 +63,15 @@ def _stages_over_full_cycle():
 
 
 def test_single_cycle_shape():
-    assert _stages_over_full_cycle()[:7] == [
-        UNDERSTAND, UNDERSTAND, UNDERSTAND, WISDOM, LISTEN, LISTEN, PRACTICE,
+    assert _stages_over_full_cycle()[:6] == [
+        UNDERSTAND, UNDERSTAND, WISDOM, LISTEN, LISTEN, PRACTICE,
     ]
 
 
 def test_cycle_repeats_from_understand():
-    # replies 8..14 must repeat the same arc
-    assert _stages_over_full_cycle()[7:14] == [
-        UNDERSTAND, UNDERSTAND, UNDERSTAND, WISDOM, LISTEN, LISTEN, PRACTICE,
+    # replies 7..12 must repeat the same arc
+    assert _stages_over_full_cycle()[6:12] == [
+        UNDERSTAND, UNDERSTAND, WISDOM, LISTEN, LISTEN, PRACTICE,
     ]
 
 
@@ -80,15 +80,20 @@ def test_first_reply_is_understand():
 
 
 def test_greeting_counts_as_first_understand_turn():
-    # Sequence: greeting(Q) → understand(Q) → understand(Q) → the 4th reply is WISDOM.
+    # Sequence: greeting(Q) → understand(Q) → the 3rd reply is WISDOM.
     # (The caller passes the greeting reply in, so it is one of these Q entries.)
+    # This is WHY UNDERSTAND_TURNS is 2 and not 1: the greeting already spends one
+    # understand turn, so 2 puts the verse on the 3rd reply — the product target —
+    # while 1 would fire wisdom on the 2nd, before the user has answered a single
+    # real question.
     greeting = _reply("Hello! I am right here with you. What is weighing on your heart today?")
     assert decide_stage([greeting]) == UNDERSTAND          # 2nd reply
-    assert decide_stage([greeting, Q]) == UNDERSTAND       # 3rd reply
-    assert decide_stage([greeting, Q, Q]) == WISDOM        # 4th reply → wisdom
+    assert decide_stage([greeting, Q]) == WISDOM           # 3rd reply → wisdom
 
 
-def test_wisdom_forced_after_three_understands():
+def test_wisdom_forced_after_two_understands():
+    assert decide_stage([Q, Q]) == WISDOM
+    # and it stays forced if more understand turns somehow accumulate
     assert decide_stage([Q, Q, Q]) == WISDOM
 
 

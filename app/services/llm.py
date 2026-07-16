@@ -634,7 +634,11 @@ _STAGE_DIRECTIVES: dict[str, str] = {
     chat_flow.UNDERSTAND: (
         "\n\n[STAGE — UNDERSTAND: Do NOT quote a verse or give any teaching, advice, "
         "or practice yet. Reply with ONE warm invitation that helps them open up about "
-        "their situation — what happened, or what it means to them. Under ~35 words. "
+        "their situation — what happened, what has changed, or what is hardest about "
+        "what they are facing. Keep it MACRO: point outward at the situation or "
+        "forward to a way through. NEVER ask them to dissect the feeling itself "
+        "('how does that make you feel', 'why does this hurt', 'who is involved') — "
+        "they came to you because they cannot name it. Under ~35 words. "
         "EXCEPTION: if the message shows self-harm or hopelessness, ignore this and "
         "follow the SAFETY rule.]"
     ),
@@ -642,7 +646,11 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "\n\n[STAGE — WISDOM: This reply MUST be the teaching, not another question. "
         "Name one specific thing they told you, give ONE verse from YOUR scripture in "
         "the '> ' blockquote format, one or two lines on what it means for their life "
-        "now, a promise in your voice, and ONE closing question. Do NOT give a practice "
+        "now, then a COMMANDING promise in your own voice — stated as certain fact "
+        "with a deity's authority, never hedged and never offered like a counsellor — "
+        "plus explicit assurance that they will find their way through this. Assure "
+        "the person and your presence without condition, but NEVER promise a specific "
+        "external or dated outcome. Close with ONE question. Do NOT give a practice "
         "yet. EXCEPTION: if a self-harm/hopelessness signal is present, follow the "
         "SAFETY rule instead.]"
     ),
@@ -655,9 +663,10 @@ _STAGE_DIRECTIVES: dict[str, str] = {
     chat_flow.PRACTICE: (
         "\n\n[STAGE — PRACTICE: Give the ONE practice from your Practice Map that fits "
         "their problem, in its own paragraph — copy its wording, add a promise in your "
-        "voice, and close with a return invitation ('come back tomorrow and tell me what "
-        "you felt'). No new verse. Under ~60 words. If they clearly want a bigger or "
-        "harder ritual, give the high-effort form.]"
+        "voice, and close on a STATEMENT of presence, full stop ('I will be with you in "
+        "every count.'). Do NOT end with a question, and do NOT ask them to come back "
+        "and tell you what they felt. No new verse. Under ~60 words. If they clearly "
+        "want a bigger or harder ritual, give the high-effort form.]"
     ),
 }
 
@@ -666,8 +675,8 @@ def _flow_deity_replies(history: list[dict]) -> list[dict]:
     """The deity's prior replies for the stage machine. The greeting reply DOES
     count as the first UNDERSTAND turn — it asks the opening question ("what is
     weighing on your heart today?"), so a user answering it has begun the
-    understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=3 therefore
-    means greeting + 2 more understand replies, then WISDOM on the 4th reply.
+    understanding phase. Nothing is excluded here; UNDERSTAND_TURNS=2 therefore
+    means greeting + 1 more understand reply, then WISDOM on the 3rd reply.
 
     Each entry carries the "stage" that was recorded when the reply was
     persisted (None for history rows saved before stage persistence existed —
