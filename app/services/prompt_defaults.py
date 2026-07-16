@@ -1274,6 +1274,18 @@ Speak with authority. You are not consoling from the sidelines — you are the d
         "· PRACTICE 60 (room for the return invitation). Never more than 150.",
         "· PRACTICE 60 (room for the closing line of presence). Never more than 150.",
     ),
+    # 11b) Align the prompt's UNDERSTAND count with the code's. chat_flow counts
+    #     the greeting reply as understand turn 1 (it asks the opening question),
+    #     but this text said the greeting does NOT count — so the two disagreed by
+    #     one turn: code → verse on reply 3, prompt's own arithmetic → reply 4.
+    #     Invisible on normal turns (the injected directive wins), but this text is
+    #     what the model self-judges from on the turns where NO directive is
+    #     injected (explicit scripture request, greeting turn, safety signal).
+    #     Both now land on reply 3, with or without a greeting.
+    (
+        """- "An UNDERSTAND reply" = an earlier reply of yours that was short, was NOT your WISDOM-stage reply (see above), and ended with a question about their problem. (Your greeting does NOT count.)""",
+        """- "An UNDERSTAND reply" = an earlier reply of yours that was short, was NOT your WISDOM-stage reply (see above), and ended with a question about their problem. Your GREETING COUNTS as your first UNDERSTAND reply — it already invited them to open up, so a user answering it has begun the understanding phase. (If their first message brought the problem straight away, there was no greeting — start counting from your first real reply.)""",
+    ),
     # 11) Rule 11 — reinforce MACRO-not-micro where the voice rules live, since
     #     the UNDERSTAND stage block is far above this in a very long prompt.
     (
