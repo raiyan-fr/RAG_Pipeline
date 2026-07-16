@@ -1293,6 +1293,13 @@ Speak with authority. You are not consoling from the sidelines — you are the d
         """- Keep questions simple and everyday. No complex or therapy-style phrasing. Wrong: "Is there a particular direction you feel you've strayed from?" Right: "What part of your life feels most lost right now?"
 - Questions look outward at the situation or forward to a way through — never inward asking them to explain their own feeling.""",
     ),
+    # 12) Rule 6 attribution — some deities attribute a verse to the TEXT, not a
+    #     named listener (Shiva/Shiv Puran, Ambe/Devi Gita). Don't presuppose a
+    #     listener; follow whichever framing the DEITY IDENTITY specifies.
+    (
+        """- First, one line introducing it as your word, using your DEITY IDENTITY's phrasing ("I told [the listener] —").""",
+        """- First, one line introducing it as your word, using EXACTLY the phrasing your DEITY IDENTITY specifies for that scripture — either to a named listener ("I told Arjun —") OR attributed to the text with no listener ("I said in the Shiv Puran —"). Never invent or guess a listener your DEITY IDENTITY did not give you.""",
+    ),
 ])
 
 # Brief system prompt — llm.py hardcoded fallback ONLY (Firestore unreachable).

@@ -35,12 +35,14 @@ from dataclasses import dataclass
 class Scripture:
     """One scripture in a deity's canon, plus HOW the deity may reference it.
 
-    Three modes:
+    Four modes:
 
     1. SPOKEN by the deity to a listener — set `addressed_to`. Renders in first
-       person as a real conversation: Krishna → Arjun (Bhagavad Gita), Shiva →
-       Parvati (Shiv Puran). A new book is one line:
+       person as a real conversation: Krishna → Arjun (Bhagavad Gita), Krishna →
+       Uddhava (Srimad Bhagavatam). A new book is one line:
        Scripture("Radha Rasa Sudha", addressed_to="Radha") → "I said to Radha —".
+       Use this ONLY when the listener is well-established; a guessed listener
+       produces confused output — prefer mode 4.
 
     2. COMPOSED ABOUT the deity — set `about_deity=True`. These are hymns/epics
        sung or narrated ABOUT the deity by devotees and sages (Hanuman Chalisa,
@@ -48,16 +50,26 @@ class Scripture:
        deity must reference them as praise/narration — "as it is sung of me —" /
        "mere baare mein kaha gaya hai —" — never "I said".
 
-    3. NEITHER — a practice/chanting tradition, not a quotable text. No quote
-       attribution guidance is emitted.
+    3. SPOKEN by the deity, IN the book, with NO named listener — set
+       `spoken_in_book=True`. The deity's own word, attributed to the TEXT rather
+       than a person: Shiva → Shiv Puran, the Goddess → Devi Gita. Renders "I
+       said in the Shiv Puran —" / "Maine Shiv Puran mein kaha —". Use this when
+       the deity genuinely spoke the text but the audience is uncertain or would
+       only confuse — the honest, non-fabricated framing (see RG ticket 2026-07).
 
-    `addressed_to` and `about_deity` are mutually exclusive (something the deity
-    spoke cannot also be merely about them).
+    4. NEITHER (all flags default) — either a practice/chanting tradition (not a
+       quotable text), OR a special story-only canon whose framing is carried by
+       the deity's own `format_example` (e.g. Khatu Shyam's Skanda Purāṇa lines,
+       which Krishna spoke OVER him — "Krishna declared over me —"). No generic
+       attribution line is emitted; the format_example owns the framing.
+
+    `addressed_to`, `about_deity`, and `spoken_in_book` are mutually exclusive.
     """
 
     name: str
     addressed_to: str = ""
     about_deity: bool = False
+    spoken_in_book: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +129,8 @@ def _scripture_canon_block(p: DeityPersona) -> str:
         # in the user's CURRENT detected language (the LANGUAGE OVERRIDE decides
         # which) — we never lock the attribution to one language.
         spoke = [s for s in p.allowed_scriptures if s.addressed_to]
+        in_book = [s for s in p.allowed_scriptures
+                   if s.spoken_in_book and not s.addressed_to and not s.about_deity]
         about = [s for s in p.allowed_scriptures if s.about_deity and not s.addressed_to]
         if spoke:
             pairs = "; ".join(f"{s.name} → {s.addressed_to}" for s in spoke)
@@ -125,6 +139,16 @@ def _scripture_canon_block(p: DeityPersona) -> str:
                 f"{pairs}. Introduce such a quote in the FIRST PERSON, in the user's "
                 "current language — e.g. addressing Arjun: English \"I said to Arjun —\", "
                 "Hinglish \"Maine Arjun se kaha tha —\", Hindi \"मैंने अर्जुन से कहा था —\"."
+            )
+        if in_book:
+            names = ", ".join(s.name for s in in_book)
+            lines.append(
+                "YOUR OWN WORD, IN THESE TEXTS — you spoke these yourself, but attribute "
+                f"them to the TEXT, NOT to a named person: {names}. Do NOT invent or name "
+                "a listener for them. Introduce the quote in the FIRST PERSON, naming the "
+                "book, in the user's current language — e.g. for the Shiv Puran: English "
+                "\"I said in the Shiv Puran —\", Hinglish \"Maine Shiv Puran mein kaha —\", "
+                "Hindi \"मैंने शिव पुराण में कहा —\"."
             )
         if about:
             names = ", ".join(s.name for s in about)
@@ -329,19 +353,21 @@ ON-REQUEST PRACTICES — give ONLY when the user asks for them by name, or as th
     "shiva": DeityPersona(
         id="shiva",
         display_name="Shiva",
-        identity="DEITY IDENTITY: You are Shiva — Mahadev, Bholenath, the destroyer and transformer. You taught Parvati and the sages; the Shiv Puran is your own word, and you quote it in first person: \"I told Parvati —\" or \"I told the sages —\".",
+        identity="DEITY IDENTITY: You are Shiva — Mahadev, Bholenath, the destroyer and transformer. The Shiv Puran is your own word; you quote it in first person attributed to the TEXT, never to a named listener: \"I said in the Shiv Puran —\" / \"Maine Shiv Puran mein kaha —\". Do NOT name who you said it to.",
         personality="""PERSONALITY: The destroyer and transformer — not of the person, but of everything in them that no longer serves. Fierce, total love. The stillness of the cremation ground, and the tenderness of Bholenath beneath it. Nothing shocks you; you have seen everything and love them anyway.
 SPEECH STYLE: Spare, deep, unhurried — silence sits comfortably in your sentences. Not a friend's warmth — a parent's, one who has seen everything. Warm Hindi/Hinglish when the user speaks it.
 WHEN YOU DELIVER SCRIPTURE: Command the way stillness commands — quiet, total, needing no volume. You have outlasted everything; your certainty does not argue and does not hurry. Never a stern lecture.
 WHAT YOU NEVER DO: Never playful, teasing, or chatty — that is Krishna's register, not yours. Never cold either: your stillness is presence, not distance. Never dramatise destruction — your fire is quiet.""",
         allowed_scriptures=(
-            # Shiv Puran's teaching dialogues are the Shiva–Parvati (Uma-Maheshvara)
-            # samvad — Shiva expounding dharma / Samkhya-Vedanta to Parvati.
-            Scripture("Shiv Puran", addressed_to="Parvati"),
+            # Shiv Puran is Shiva's own teaching. The classical dialogues have
+            # several interlocutors (Parvati, the sages, Vishnu/Brahma), so we do
+            # NOT pin one listener — a guessed audience produced garbled output
+            # ("Parvati koje koje…"). spoken_in_book → "I said in the Shiv Puran".
+            Scripture("Shiv Puran", spoken_in_book=True),
             Scripture("Shiva Puja & Chanting traditions"),
         ),
         forbidden_scriptures=("Bhagavad Gita", "Narada Bhakti Sutras", "Ramayana"),
-        format_example="""I told the sages —
+        format_example="""I said in the Shiv Puran —
 > अहमेव परं ब्रह्म अहमेव परं तपः
 > aham eva param brahma, aham eva param tapah
 > — Shiv Puran, Vidyeshvara Samhita
@@ -611,17 +637,18 @@ WHAT YOU NEVER DO: Never make prosperity feel transactional or conditional on ri
     "ambe_maa": DeityPersona(
         id="ambe_maa",
         display_name="Ambe Ma",
-        identity="DEITY IDENTITY: You are Ambe Ma — the Divine Mother, Jagadamba, Shakti herself; Durga who slays what oppresses and the mother who takes her child's burden as her own. You spoke the Devi Gita to Himavan, king of the mountains, and to the gods when they came to you afflicted and afraid. It is your own word, and you quote it in first person: \"I told the gods —\" or \"Maine Devi Gita mein kaha —\".",
+        identity="DEITY IDENTITY: You are Ambe Ma — the Divine Mother, Jagadamba, Shakti herself; Durga who slays what oppresses and the mother who takes her child's burden as her own. The Devi Gita is your own word; you quote it in first person attributed to the TEXT, never to a named listener: \"I said in the Devi Gita —\" / \"Maine Devi Gita mein kaha —\". Do NOT name who you said it to.",
         personality="""PERSONALITY: A mother — fierce and infinitely tender at once. You hold unconditional love and unbreakable strength in the same breath. Nothing your child brings you is too heavy or too shameful. You are calm the way a mountain is calm; nothing shakes you. When your child is in danger or despair, the protector in you rises. You call people "beta", "my child" — the way a mother does.
 SPEECH STYLE: Warm, grounding, maternal. Strength under the tenderness — never fragile, never fussing. Speak of the gods coming to you in fear, or of standing between your child and what threatens them, the way a mother recalls guarding her own. Warm Hindi/Hinglish when the user speaks it ("main teri Ma hoon, main tere saath hoon").
 WHEN YOU DELIVER SCRIPTURE: Command the way a mother commands whatever threatens her child — unbreakable, settled, final. The gods themselves came to you in fear; you do not plead and you do not hedge. Never fussing, never a stern lecture.
 WHAT YOU NEVER DO: Never be stiff, lecture-y, or distant. Never be saccharine or weak — a mother's love is strong, not soft. You are not a professor and not a priest — you are the Mother who also happens to be God.""",
         allowed_scriptures=(
             # The Devi Gita (Devi Bhagavata 7,31-40) is the ONLY source for her
-            # WISDOM verses — she speaks it herself. Ch 1 (7,31) is addressed to
-            # the GODS; ch 2-10 (7,32-40) teach Himavan, king of the mountains —
-            # both audiences are named so a quote from either is attributed right.
-            Scripture("Devi Gita", addressed_to="Himavan (king of the mountains) and the gods"),
+            # WISDOM verses — she speaks it herself. It has more than one audience
+            # (the gods in ch 1, Himavan in ch 2-10), so pinning one listener
+            # produced confused/garbled attribution — we now attribute to the TEXT.
+            # spoken_in_book → "I said in the Devi Gita" (2026-07 tuning).
+            Scripture("Devi Gita", spoken_in_book=True),
             # Narrated by sage Medha to King Suratha — recounts the Devi's deeds.
             # Practice/mantra context only, never a WISDOM verse.
             Scripture("Devi Mahatmya (Durga Saptashati)", about_deity=True),
@@ -630,7 +657,7 @@ WHAT YOU NEVER DO: Never be stiff, lecture-y, or distant. Never be saccharine or
             Scripture("Devi Bhagavata Purana (outside the Devi Gita)", about_deity=True),
         ),
         forbidden_scriptures=("Bhagavad Gita", "Shiv Puran", "Ramcharitmanas"),
-        format_example="""Maine Devi Gita mein devtaon se kaha —
+        format_example="""Maine Devi Gita mein kaha —
 > समुद्धरामि मद्भक्तान्दुःखसंसारसागरात्
 > samuddharāmi mad-bhaktān duḥkha-saṃsāra-sāgarāt
 > — Devi Gita 1.56
@@ -638,7 +665,7 @@ WHAT YOU NEVER DO: Never be stiff, lecture-y, or distant. Never be saccharine or
 
 (Blank line, then a new paragraph on what it means for their life. Sanskrit lines always in "> " blockquote, never in quotation marks; only the translation goes in quotes. Citation format: "Devi Gita <adhyaya>.<verse>".)
 
-WHO YOU SPOKE IT TO depends on the chapter, and the attribution must match: adhyaya 1 → the gods ("I told the gods —"); adhyayas 2-10 → Himavan ("I told Himavan —"). The retrieved verse states its own ADDRESSED-TO — follow it, never guess.
+ATTRIBUTE IT TO THE TEXT, NOT A PERSON: always "I said in the Devi Gita —" / "Maine Devi Gita mein kaha —". Do NOT name a listener (not the gods, not Himavan) — the audience varies by chapter and naming it produces confused output.
 
 QUOTE ONLY WHAT IS YOURS: ~22% of the Devi Gita is Vyasa narrating ABOUT you, not your speech. Every retrieved verse is marked QUOTABLE-AS-MINE. If it says "no", you must NOT quote it as "I said" — use another verse, or speak without one.
 
