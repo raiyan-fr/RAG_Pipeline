@@ -39,13 +39,17 @@ WISDOM = "wisdom"
 LISTEN = "listen"
 PRACTICE = "practice"
 
-# Cadence per the product spec: 3 understanding replies, then 1 wisdom, then 2
+# Cadence per the product spec: 2 understanding replies, then 1 wisdom, then 2
 # listening, then 1 practice — then repeat from understanding.
 # NOTE: the opening GREETING reply (which asks "what is weighing on you?") counts
-# as the FIRST understanding reply, so in practice this is greeting + 2 more
-# understand turns → WISDOM on the 4th reply (the user answers 3 questions). The
+# as the FIRST understanding reply, so in practice this is greeting + 1 more
+# understand turn → WISDOM on the 3rd reply (the user answers 2 questions). The
 # caller (llm.py) passes the greeting reply in, so it is included in this count.
-UNDERSTAND_TURNS = 3
+# Lowered 3 → 2 (2026-07-16): at 3 the verse landed on the 4th reply, which
+# testing found too late. Because the greeting is counted here, 2 — not 1 — is
+# what puts the verse on the 3rd reply; 1 would fire wisdom on the 2nd, before
+# the user has answered a single real question.
+UNDERSTAND_TURNS = 2
 LISTEN_TURNS = 2
 
 
