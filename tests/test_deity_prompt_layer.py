@@ -144,21 +144,30 @@ def test_krishna_gita_addressed_to_arjun():
     assert gita.addressed_to == "Arjun"
 
 
-def test_shiva_shiv_puran_addressed_to_parvati():
+def test_shiva_shiv_puran_attributed_to_text_not_listener():
+    # 2026-07 tuning: the Shiv Puran has several interlocutors, so pinning one
+    # (Parvati) produced garbled attribution. It is now attributed to the TEXT.
     puran = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if "Shiv Puran" in s.name)
-    assert puran.addressed_to == "Parvati"
+    assert puran.addressed_to == ""
+    assert puran.spoken_in_book is True
+
+
+def test_ambe_devi_gita_attributed_to_text_not_listener():
+    # 2026-07 tuning: Devi Gita has more than one audience (gods vs Himavan); it
+    # is now attributed to the TEXT rather than a guessed listener.
+    dg = next(s for s in DEITY_PERSONAS["ambe_maa"].allowed_scriptures if "Devi Gita" in s.name)
+    assert dg.addressed_to == ""
+    assert dg.spoken_in_book is True
 
 
 @pytest.mark.parametrize("god,scripture_substr,listener", [
     ("krishna", "Bhagavad Gita", "Arjun"),
     ("krishna", "Srimad Bhagavatam", "Uddhava"),
-    ("shiva", "Shiv Puran", "Parvati"),
-    # Devi Gita = Devi Bhagavata 7,31-40. Ch 1 is spoken to the gods, ch 2-10 to
-    # Himavan (the `nagādhipa` vocative) — both audiences are named.
-    ("ambe_maa", "Devi Gita", "Himavan (king of the mountains) and the gods"),
 ])
 def test_researched_addressees(god, scripture_substr, listener):
-    """Speaker→listener pairs grounded in the source texts (see module comments)."""
+    """Speaker→listener pairs grounded in the source texts (see module comments).
+    Only well-established listeners remain here; uncertain ones (Shiv Puran, Devi
+    Gita) are attributed to the text via spoken_in_book instead."""
     s = next(s for s in DEITY_PERSONAS[god].allowed_scriptures if scripture_substr in s.name)
     assert s.addressed_to == listener
 
@@ -180,8 +189,19 @@ def test_render_emits_spoken_attribution_for_named_listener():
     assert "Bhagavad Gita → Arjun" in krishna
     assert "Srimad Bhagavatam → Uddhava" in krishna
 
+def test_render_emits_text_attribution_for_spoken_in_book():
+    # Shiva/Ambe attribute their verse to the TEXT, not a named listener.
     shiva = render_identity_block(DEITY_PERSONAS["shiva"])
-    assert "Shiv Puran → Parvati" in shiva
+    assert "YOUR OWN WORD, IN THESE TEXTS" in shiva
+    assert "Shiv Puran" in shiva
+    assert "Shiv Puran → " not in shiva  # no named listener arrow
+    assert "Parvati" not in shiva
+
+    ambe = render_identity_block(DEITY_PERSONAS["ambe_maa"])
+    assert "YOUR OWN WORD, IN THESE TEXTS" in ambe
+    assert "Devi Gita → " not in ambe  # no named-listener arrow
+    # the format example must attribute to the text, not open with a listener
+    assert 'Maine Devi Gita mein kaha' in ambe
 
 
 def test_about_deity_texts_render_as_praise_not_speech():
