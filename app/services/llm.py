@@ -1508,7 +1508,16 @@ class LLMService:
                 "recite from memory a verse that is not present there, and never quote a "
                 "scripture outside your own canon. If NONE of the CONTEXT passages fits "
                 "what the user needs, do NOT invent or recall a verse — speak instead "
-                "from your own presence, story, and wisdom, without a scripture quote.]"
+                "from your own presence, story, and wisdom, without a scripture quote. "
+                "LANGUAGE OF THE PASSAGES: the CONTEXT passages are SOURCE MATERIAL, "
+                "never a language example. Whatever script or language they happen to "
+                "be in — Hindi, Devanagari, English, Sanskrit — is an accident of the "
+                "corpus and tells you NOTHING about what language to reply in. Say "
+                "everything you take from them in the USER'S current language, exactly "
+                "as you would say it in your own words. The ONE exception is a Sanskrit "
+                "shloka you quote: its syllables stay in their original script inside "
+                "the '> ' block, while its meaning is rendered in the user's language. "
+                "Never let a Hindi passage pull your reply into Hindi.]"
             )
 
         # Last word goes to the stage directive (see ORDERING above).
