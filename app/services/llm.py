@@ -683,6 +683,41 @@ _STAGE_DIRECTIVES: dict[str, str] = {
 }
 
 
+# WISDOM SAFETY NET. The closing question is asked for in three places
+# (the prompt's WISDOM step 5, Rule 9, and the injected directive) and a fast
+# model still drops it — the reply ends on the assurance and the conversation
+# dies on the wisdom turn, which is the exact symptom the tuning round set out to
+# fix. Code owns the cadence everywhere else in this flow (see chat_flow), so it
+# owns this too: if a WISDOM reply lands with no question at all, we append one.
+# Deliberately generic — it fires ONLY when the model gave us nothing, where a
+# plain macro question beats a dead end. `wisdom_question_appended` in the logs
+# counts how often the model failed, so the prompt fix can be measured rather
+# than guessed at; if that count is ~0, this net costs nothing.
+_WISDOM_QUESTION_FALLBACK: dict[str, str] = {
+    "en": "Tell me — what feels heaviest as you look at the days ahead?",
+    "hi": "मुझे बताओ — आने वाले दिनों को देखकर सबसे भारी क्या लगता है?",
+    "hi-en": "Mujhe batao — aane wale dinon ko dekhkar sabse bhaari kya lagta hai?",
+}
+
+
+def _wisdom_question_fallback(language: str) -> str:
+    """The macro question to append when a WISDOM reply arrived without one."""
+    return _WISDOM_QUESTION_FALLBACK.get(
+        (language or "en").lower(), _WISDOM_QUESTION_FALLBACK["en"]
+    )
+
+
+def _needs_wisdom_question(text: str) -> bool:
+    """True if a WISDOM reply ended without any question. Verse lines are ignored
+    (a translation may carry its own '?'), and we only look for a question mark
+    ANYWHERE in the prose — not just the last line — so we never append a second
+    question and break Rule 9 (one question mark per reply)."""
+    prose = [
+        line for line in (text or "").split("\n") if not line.lstrip().startswith(">")
+    ]
+    return "?" not in "\n".join(prose)
+
+
 def _flow_deity_replies(history: list[dict]) -> list[dict]:
     """The deity's prior replies for the stage machine. The greeting reply DOES
     count as the first UNDERSTAND turn — it asks the opening question ("what is
@@ -1229,24 +1264,44 @@ class LLMService:
         # apply_production_model: when False, the live production model selection is
         #   NOT consulted — used by the test path so previews never read (or are
         #   affected by) the production toggle, and vice versa.
-        # Hard streaming ceiling. The prompt sets the soft targets per query type
-        # (≈100 normal, ≈130 descriptive, 150 only in rare cases) and keeps
-        # context-gathering question turns short. This is only the safety net:
-        # prose is capped at max_words, and once the cap is hit the stream keeps
-        # running until the current sentence ends (or drain_ceiling extra words at
-        # most) — so the reply finishes cleanly and is never chopped mid-sentence.
-        # Verse/transliteration lines (markdown blockquotes, "> ...") are exempt.
-        max_words = 140
+        # Hard streaming ceiling — a SAFETY NET against a runaway reply, nothing
+        # more. The prompt owns the real targets per stage (UNDERSTAND 35 · LISTEN
+        # 60 · ANSWER 60 · WISDOM 100/130 · PRACTICE 75) and its own absolute
+        # ceiling: "never more than 150". This must therefore be >= 150 — when the
+        # net is TIGHTER than the contract it enforces, it amputates replies that
+        # obeyed the prompt. It did exactly that: at 140 it cut WISDOM turns
+        # mid-flow and threw away the promise and the closing question, which is
+        # what killed the conversation on the wisdom turn. 150 = the prompt's own
+        # ceiling; the drain then finishes the sentence in flight.
+        max_words = 150
         drain_ceiling = 20
 
         def _count_prose_words(text: str) -> int:
-            """Word count excluding blockquote (verse) lines — matches the prompt's
-            'verse blockquote lines are exempt' rule."""
-            return sum(
-                len(re.findall(r"\S+", line))
-                for line in text.split("\n")
-                if not line.lstrip().startswith(">")
-            )
+            """Word count for the cap, matching the prompt's exemption exactly:
+            "verse + translation lines exempt" (Rule 10).
+
+            Blockquote lines are the verse. The TRANSLATION is not a blockquote —
+            Rule 6 puts it as a plain line straight after the verse block — so a
+            quoted line immediately following a blockquote is the translation and
+            is exempt too. Counting it (as this did) made the ceiling ~23 words
+            tighter than the prompt's for every verse-bearing reply, i.e. exactly
+            on the WISDOM turn where the closing question lives.
+            """
+            total = 0
+            prev_was_verse = False
+            for line in text.split("\n"):
+                stripped = line.strip()
+                if not stripped:
+                    continue  # blank lines don't reset "what came before"
+                if stripped.startswith(">"):
+                    prev_was_verse = True
+                    continue
+                is_translation = prev_was_verse and stripped[0] in "\"“'"
+                prev_was_verse = False
+                if is_translation:
+                    continue
+                total += len(re.findall(r"\S+", line))
+            return total
 
         # If overrides are provided (e.g. from admin prompt-test endpoint), use
         # them directly and skip the Firestore profile lookup entirely.
@@ -1407,6 +1462,13 @@ class LLMService:
         # produced this reply — needed to persist it alongside the message in
         # chat history (chat_flow.decide_stage reads that recorded stage on the
         # next turn instead of re-parsing the reply text; see RG-H53).
+        # ORDERING: the directive is appended LAST, after the grounding
+        # block below — never before it. A fast model weights the END of the user
+        # turn most heavily, and while the directive sat above GROUNDING the tail
+        # of it (the commanding promise, and the mandatory closing question) was
+        # the part that got dropped. The stage directive is the instruction that
+        # must win, so it goes last. Do not move this back above GROUNDING.
+        stage_used: str | None = None
         if (
             not is_greeting_only
             and not _wants_scripture_content(query, history)
@@ -1414,7 +1476,6 @@ class LLMService:
         ):
             deity_replies = _flow_deity_replies(history)
             stage_used = chat_flow.decide_stage(deity_replies)
-            augmented_query += _STAGE_DIRECTIVES[stage_used]
             if stage_result is not None:
                 stage_result["stage"] = stage_used
 
@@ -1438,6 +1499,10 @@ class LLMService:
                 "what the user needs, do NOT invent or recall a verse — speak instead "
                 "from your own presence, story, and wisdom, without a scripture quote.]"
             )
+
+        # Last word goes to the stage directive (see ORDERING above).
+        if stage_used is not None:
+            augmented_query += _STAGE_DIRECTIVES[stage_used]
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
@@ -1563,6 +1628,12 @@ class LLMService:
                         token_count += 1
                         emitted_text += piece
                         yield piece
+                    logger.info(
+                        "word_cap_drain_fired",
+                        stage=stage_used,
+                        emitted_words=_count_prose_words(emitted_text + piece),
+                        discarded=drain_buf[sent_end.end():].strip()[:120],
+                    )
                     break
                 if len(re.findall(r"\S+", drain_buf)) >= drain_ceiling:
                     piece = drain_buf.rstrip()
@@ -1583,6 +1654,21 @@ class LLMService:
                     token_count += 1
                     emitted_text += tail
                     yield tail
+
+            # WISDOM SAFETY NET — runs whether the stream ended naturally or the
+            # word cap broke out of the loop above, so a capped reply cannot lose
+            # its question either. See _needs_wisdom_question().
+            if stage_used == chat_flow.WISDOM and _needs_wisdom_question(emitted_text):
+                question = "\n\n" + _wisdom_question_fallback(language)
+                token_count += 1
+                emitted_text += question
+                logger.info(
+                    "wisdom_question_appended",
+                    language=language,
+                    served_model=served.get("model"),
+                    prose_words=_count_prose_words(emitted_text),
+                )
+                yield question
 
         except Exception as exc:
             logger.error("llm_stream_error", error=str(exc), query_len=len(query))

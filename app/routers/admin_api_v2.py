@@ -1683,6 +1683,15 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
         full_response: list[str] = []
         detected_lang: str = effective_language  # updated below after response
+        # stage_result: the chat_flow stage that produced this reply, persisted
+        # with the message below EXACTLY as the live /ws/chat path does. Without
+        # it every panel row saved stage=None, which drops decide_stage() back to
+        # verse-detection for the whole preview session — the RG-H53 bug, alive in
+        # the panel only. That made the panel a different conversation engine from
+        # the app (a verse-less deity re-issued WISDOM forever here), so the panel
+        # could not be trusted to preview a persona or prompt change. Keep this in
+        # step with chat.py.
+        stage_result: dict = {}
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
@@ -1695,6 +1704,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 greeting_template_override=req.greeting_template_override,
                 chat_model_override=test_model_override,
                 apply_production_model=False,
+                stage_result=stage_result,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -1749,7 +1759,9 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             # request already finds the saved context in Firestore.
             if history_svc and req.session_id:
                 await history_svc.add_message(req.session_id, "user", req.query)
-                await history_svc.add_message(req.session_id, "assistant", answer)
+                await history_svc.add_message(
+                    req.session_id, "assistant", answer, stage=stage_result.get("stage")
+                )
 
             # In voice mode, detect the actual language of the AI response
             # (which mirrors what Gemini chose) and emit it so the frontend
