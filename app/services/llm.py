@@ -674,18 +674,22 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "be talking more than you.]"
     ),
     chat_flow.PRACTICE: (
-        "\n\n[STAGE — PRACTICE: Open with ONE warm consoling line that holds them where "
-        "they are, then give the ONE practice from your Practice Map that fits their "
-        "problem, in its own paragraph. Take the mantra/puja, count and days EXACTLY as "
+        "\n\n[STAGE — PRACTICE: THREE parts, in this order, and NOTHING else: (1) ONE "
+        "line of acknowledgement that holds them where they are; (2) the ONE practice "
+        "from your Practice Map that fits their problem, in its own paragraph; (3) ONE "
+        "closing line in your own voice — your promise and your presence together, "
+        "stated as fact, ending on a full stop. No second practice, no new verse, no "
+        "extra reflection, no question. Three parts, then stop. Take the mantra/puja, "
+        "count and days EXACTLY as "
         "the Map gives them, but say EVERYTHING in the user's current language (English "
         "-> English, Hinglish -> Hinglish) — the framing, the count, the days, the why, "
-        "your consoling line. The ONLY thing that stays in its original Sanskrit/"
+        "your acknowledgement line. The ONLY thing that stays in its original Sanskrit/"
         "Devanagari script is the mantra/shloka syllables themselves; do NOT switch the "
-        "whole reply into Hindi because the mantra is in Devanagari. Add a promise in "
-        "your voice and close on a STATEMENT of presence, full stop ('I will be with "
-        "you in every count.'). Do NOT end with a question, and do NOT ask them to come "
-        "back and tell you what they felt. No new verse. Under ~75 words. If they "
-        "clearly want a bigger or harder ritual, give the high-effort form.]"
+        "whole reply into Hindi because the mantra is in Devanagari. Your closing line "
+        "is a STATEMENT ('I will be with you in every count.') — never a question, and "
+        "never asking them to come back and tell you what they felt. Under ~70 words "
+        "for all three parts. If they clearly want a bigger or harder ritual, give the "
+        "high-effort form.]"
     ),
 }
 

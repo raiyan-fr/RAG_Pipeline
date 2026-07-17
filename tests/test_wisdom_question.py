@@ -106,5 +106,9 @@ def test_panel_preview_persists_the_stage_like_the_live_chat_path():
 def test_wisdom_directive_demands_the_question_last():
     directive = _STAGE_DIRECTIVES[chat_flow.WISDOM]
     assert "LAST line" in directive
-    # The PRACTICE turn is the one stage that must NOT end on a question.
-    assert "Do NOT end with a question" in _STAGE_DIRECTIVES[chat_flow.PRACTICE]
+    # The PRACTICE turn is the one stage that must NOT end on a question — it
+    # closes on a statement of presence (RG-M65).
+    practice = _STAGE_DIRECTIVES[chat_flow.PRACTICE]
+    assert "STATEMENT" in practice
+    assert "never a question" in practice
+    assert "no question" in practice.lower()
