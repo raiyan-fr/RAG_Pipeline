@@ -1,16 +1,29 @@
 # Deity Prompt Layer
 
-How each deity gets its own voice and scripture canon in the LLM-direct chat,
+> **Corrected 2026-07-17.** This doc's "retrieval is paused, LLM-direct" framing
+> and its "V11 (LIVE)" version claim are both stale — they describe a specific
+> earlier snapshot, not current state. **Retrieval is on by default**
+> (`rag_enabled=True` in `chat_settings_service.py`) — LLM-direct was a
+> testing configuration, not the standing mode. **The live default profile is
+> now `"v12"`** (`DEFAULT_PROFILE_ID` in `config_profile_service.py`), with a
+> v13 bundle already authored. The current stage machine
+> (`chat_flow.py`) is **UNDERSTAND → WISDOM → LISTEN → PRACTICE** (4 stages,
+> this order — not the 5-stage `.../PRACTICE/LISTEN/ANSWER` version described
+> below for V11). The persona-overlay mechanics below (per-deity system
+> prompt composition, `deity_mappings/{god}` overrides) remain accurate — only
+> the retrieval-off and version-number framing is out of date.
+
+How each deity gets its own voice and scripture canon in the chat,
 without duplicating the whole system prompt per deity.
 
 > **Domain:** RAG chat prompt composition. Sibling docs: `RAG_ADMIN_PANEL.md`
 > (prompt/version management), `../ARCHITECTURE.md` (system flows).
 
-## Why this exists
+## Why this exists (historical framing — see correction above)
 
-Retrieval is paused — the chat runs **LLM-direct** (the model answers and quotes
-scripture from its own knowledge; no chunks are retrieved). Two consequences drive
-this whole design:
+At the time this was written, retrieval was paused and the chat ran
+**LLM-direct** (the model answers and quotes scripture from its own
+knowledge; no chunks retrieved). Two consequences drove this whole design:
 
 1. The post-stream **citation sanitizer is inert** without retrieved chunks
    (`build_allowed_citation_titles` returns an empty set → the sanitizer is a
@@ -49,11 +62,14 @@ touching `llm.py`.
   replacement**: strips only the Krishna examples and leaves every behavioural
   section byte-identical (a silent miss raises at import, so a Krishna example can
   never leak back). An intermediate neutral base.
-- **V11 (LIVE)** — the current base: a rewritten, fully deity-neutral **5-stage
-  machine** (UNDERSTAND / WISDOM / PRACTICE / LISTEN / ANSWER) in
+- **V11** — a rewritten, fully deity-neutral stage-machine base in
   `prompt_defaults.V11_SYSTEM_PROMPT`, seeded to `config_profiles/v11`.
-  `DEFAULT_PROFILE_ID = "v11"`. `Universal Deity Engine v11.md` is the
-  human-readable copy of this engine.
+  `Universal Deity Engine v11.md` is the human-readable copy of this engine.
+  **No longer the live default** — superseded by v12 (`DEFAULT_PROFILE_ID`),
+  with a v13 bundle already authored (`prompt_defaults.py`). The stage
+  machine also changed shape: current code (`chat_flow.py`) is a 4-stage
+  `UNDERSTAND → WISDOM → LISTEN → PRACTICE`, not the 5-stage version V11
+  originally shipped with.
 
 ## How a request is composed
 
@@ -151,10 +167,12 @@ these canonical ids.
 
 ## Go-live
 
-The base engine is already **v11** (`DEFAULT_PROFILE_ID = "v11"`);
-`scripts/seed_profiles.py` seeds `config_profiles/v11` and the production pointer
-targets it. The deity layer (`prompt_deities.py` + `deity_mappings` overlay) ships
-with the code on deploy. What remains for a full go-live is the deploy itself
+The base engine has since moved past v11 — `DEFAULT_PROFILE_ID` is now
+`"v12"` (`config_profile_service.py`), and the production pointer resolves
+through `resolve_live_prompt()` (base + optional festival overlay; see
+`docs/RAG/01-current-pipeline.md`). The deity layer (`prompt_deities.py` +
+`deity_mappings` overlay) ships with the code on deploy. What remains for a
+full go-live is the deploy itself
 (rag-engine + rebuilt admin static bundle) and authoring worked `examples` for the
 six deities that only have identity + canon so far.
 

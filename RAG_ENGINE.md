@@ -89,7 +89,7 @@ Server's rag_service.py opens WebSocket to wss://<rag-engine-url>/ws/chat
         │
         ├── 3. LLMService.generate_stream(query, chunks, history, language)
         │       ├── _load_active_profile() from config_profiles:
-        │       │     priority: festival(active) → subscription(active, tier) → base(active)
+        │       │     resolve_live_prompt(): base (pointer or DEFAULT_PROFILE_ID="v12") + optional festival overlay composed on top. Subscription tier is NOT consulted for the live prompt.
         │       │     fallback: hardcoded _FALLBACK_* prompts if Firestore unreachable
         │       ├── LanguageConfigService.get_language_name("hi") → "Hindi"
         │       │     → builds language instruction: "You MUST respond ENTIRELY in Hindi"
@@ -289,7 +289,10 @@ profiles, subscriptions, and puja bookings. The RAG engine uses a **separate DB*
 | `GOOGLE_CLOUD_REGION` | `asia-south1` | Vertex AI region |
 | `FIRESTORE_AI_DATABASE` | `harehare-ai` | Separate Firestore DB for RAG data |
 | `VERTEX_EMBEDDING_MODEL` | `text-multilingual-embedding-002` | 768-dim multilingual model |
-| `VERTEX_LLM_MODEL` | `gemini-2.5-flash` | Gemini model for chat |
+| `VERTEX_LLM_MODEL` | `gemini-2.5-flash` | Gemini model for follow-up **suggestion chips only** — NOT the main chat model |
+| `OPENROUTER_API_KEY` / `GLM_API_KEY` | _(empty)_ | Enables the OpenRouter route when set; main chat stays on Gemini if empty |
+| `GLM_MODEL` / `OPENROUTER_DEFAULT_MODEL` | `z-ai/glm-5.2` | Main chat model for the per-language "glm" route (hi/hinglish/en by default) |
+| `OPENROUTER_CHAT_MODEL` | `google/gemini-3-flash-preview` | Main chat fallback/"auto" model via OpenRouter |
 | `ENFORCE_API_KEYS` | `false` | Require X-API-Key on all non-exempt HTTP requests |
 | `MAX_RETRIEVAL_DOCS` | `20` | KNN candidates before reranking |
 | `RERANK_TOP_K` | `5` | Final chunks passed to Gemini |

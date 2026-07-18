@@ -16,12 +16,22 @@ A **config profile** is a named bundle of three prompt templates that define the
 | `augmented_query_template` | How retrieved scripture + the user's question are assembled into the final prompt |
 | `greeting_template` | Short response when a user sends a simple greeting (hi, namaste, etc.) |
 
-### How the active profile is picked (priority order)
+### How the active profile is picked (corrected 2026-07-17)
 
-1. **Festival profile** — if one is marked active (e.g. "diwali"), it wins for everyone
-2. **Subscription profile** — active profile whose `users` field matches the caller's tier
-3. **Base profile** — the always-on fallback (usually "default")
-4. **Hardcoded fallback** — if Firestore is unreachable
+`resolve_live_prompt()` is what `llm.py` actually calls on every query:
+
+1. **Base profile** — the `runtime_config/active_profile` pointer, or
+   `DEFAULT_PROFILE_ID` (currently `"v12"`) if the pointer is unset/dangling.
+2. **Festival overlay** — if one is marked active, it's composed **on top**
+   of the base (system prompt appended; templates overridden only if the
+   festival sets a non-empty one), not swapped in wholesale.
+3. **Hardcoded fallback** — only if even the base profile is unresolvable.
+
+There is **no subscription-tier branch in this path at all** —
+`resolve_production_profile()`'s own docstring says festival/subscription
+`active` flags are "intentionally NOT consulted" for the live prompt. (A
+subscription-aware selector may exist elsewhere in the panel/admin surface,
+but it does not gate what real users receive.)
 
 Only one festival profile can be active at a time — activating a new one auto-deactivates the previous.
 
