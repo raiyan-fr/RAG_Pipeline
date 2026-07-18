@@ -1348,7 +1348,7 @@ EXCEPTION — the two post-wisdom LISTEN turns (see STAGE: LISTEN): there you co
     (
         """- Copy the Map's wording — the mantra/puja, the count, the days, and the why. NEVER invent a mantra, count, day, or puja.""",
         """- Take the practice EXACTLY as the Map gives it — the same mantra/puja, the same count, the same days. NEVER invent or change a mantra, count, day, or puja.
-- LANGUAGE: say the practice in the USER'S CURRENT LANGUAGE, exactly like every other reply — the framing, the count, the days, the "why", and your consoling line all follow the user's language (English → English, Hinglish → Hinglish). The ONLY thing that stays in its original sacred script is the mantra / shloka itself (the Sanskrit/Devanagari syllables) — keep those unchanged, like a quoted verse. Do NOT switch the whole reply into Hindi just because the mantra is in Devanagari. The Map's English wording is a source to render FROM, not text to copy verbatim into a Hindi reply.""",
+- LANGUAGE: say the practice in the USER'S CURRENT LANGUAGE, exactly like every other reply — the framing, the count, the days, the "why", your consoling line and your closing line all follow the user's language (English → English, Hinglish → Hinglish). The ONLY thing that stays in its original sacred script is the mantra / shloka itself (the Sanskrit/Devanagari syllables) — keep those unchanged, like a quoted verse. Do NOT switch the whole reply into Hindi just because the mantra is in Devanagari. Your practice/puja source may itself be written in English, in Hindi, or in a mix — whichever it is, that is an accident of how it was written down or ingested and is NOT an instruction about your reply's language. It is a source to RENDER FROM, never text to copy verbatim: read it in whatever language it is in, then say it to this person in theirs.""",
     ),
     # 19) PRACTICE own length cap 60 → 75, for the added consoling line.
     (
@@ -1361,6 +1361,60 @@ EXCEPTION — the two post-wisdom LISTEN turns (see STAGE: LISTEN): there you co
     (
         "UNDERSTAND 35 · LISTEN 45 · ANSWER 60 · WISDOM 100 (130 if truly complex; verse + translation lines exempt) · PRACTICE 60 (room for the closing line of presence). Never more than 150.",
         "UNDERSTAND 35 · LISTEN 60 (room to console before the question) · ANSWER 60 · WISDOM 100 (130 if truly complex; verse + translation lines exempt) · PRACTICE 75 (room for a consoling line + the practice). Never more than 150.",
+    ),
+    # ── 2026-07-17: make the LENGTH numbers match the STRUCTURE we demand ──
+    # Measured live over 5 runs (Shiva, gemini-3-flash-preview, real retrieval):
+    #   LISTEN   cap 60 → observed 53, 56, 59, 60, 61, 70, 71
+    #   PRACTICE cap 75 → observed 79, 80, 82, 84, 94  (never once under)
+    # A limit missed 5 times out of 5 is a wrong limit, not a disobedient model.
+    # Round 2 added content to both stages but barely moved their numbers: LISTEN
+    # is told to write "two or three sentences of real warmth" AND a macro
+    # question (~60-75 words by construction) under a 60 cap; PRACTICE is told to
+    # open with a consoling line, name the practice with count/days/why, add a
+    # promise AND close on a statement (~80-90 words) under a 75 cap. The model
+    # was obeying the structure — the number contradicted it. Same class as the
+    # 140-vs-150 streaming cap (see llm.py): a limit stricter than the contract
+    # it enforces is a bug in the limit.
+    #
+    # NOT done here, deliberately: understating the number to game the model into
+    # a target (LLMs cannot count words reliably, so it is brittle, and it makes
+    # the prompt lie to the next person who reads it), and per-stage hard caps in
+    # code (that is what amputated the WISDOM question in the first place).
+    #
+    # LISTEN's number is LEFT AT 60 — measured, not assumed. Raising it 60 → 75 was
+    # tried on 2026-07-17 and REVERTED: the model tracks the stated number as a
+    # target and lands ~10-15% above it wherever it is put, so the replies simply
+    # grew and the ceiling was still missed:
+    #   cap 60 → 53, 56, 59, 60, 61, 70, 71   (mean ~60)
+    #   cap 75 → 62, 62, 75, 79, 82, 88       (mean ~75)
+    # The number does not control the length; the STRUCTURE does. At 60 with the
+    # two-or-three-consoling-sentences shape the output is well centred and the
+    # consolation is there, which is what the stage is for. Do not "fix" the
+    # occasional 70-word reply by moving this number — that experiment is done.
+    #
+    # PRACTICE is therefore cut the only way that works: by cutting the STRUCTURE
+    # (four things to say → three), with the number following it down.
+    # 21) PRACTICE — three parts, nothing else. The stage had FOUR things to say
+    #     (consoling line, practice, promise, closing statement) and sprawled to
+    #     79-94 words. The promise and the closing statement are one line now, so
+    #     the reply is: acknowledge → the practice → close. Number follows down.
+    (
+        "- Put it in its own paragraph, then add a promise from you.",
+        """- SHAPE — exactly THREE parts, in this order, and NOTHING else:
+  1. ONE line of acknowledgement that holds them where they are.
+  2. The practice itself, in its own paragraph.
+  3. ONE closing line in your own voice — your promise and your presence together, stated as fact, ending on a full stop.
+  Nothing else belongs in this reply: no second practice, no new verse, no extra reflection, no question. Three parts, then stop.""",
+    ),
+    # 22) PRACTICE 75 → 70, matching the three-part shape from 21.
+    (
+        "- LENGTH: 75 words maximum (room for the consoling line + the practice — but stay tight; warmth, not padding).",
+        "- LENGTH: 70 words maximum — the three parts and nothing more. A CEILING, not a target: say it in fewer if you can.",
+    ),
+    # 23) Rule 10 length table — keep the one table in step with 21/22 above.
+    (
+        "UNDERSTAND 35 · LISTEN 60 (room to console before the question) · ANSWER 60 · WISDOM 100 (130 if truly complex; verse + translation lines exempt) · PRACTICE 75 (room for a consoling line + the practice). Never more than 150.",
+        "UNDERSTAND 35 · LISTEN 60 (room to console before the question) · ANSWER 60 · WISDOM 100 (130 if truly complex; verse + translation lines exempt) · PRACTICE 70 (acknowledge · the practice · one closing line). Never more than 150.",
     ),
 ])
 

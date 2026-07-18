@@ -24,7 +24,9 @@ Only `krishna` and `shiva` are fully authored today (identity + canon + guard + 
 ## Hard rules for every deity
 - First person only ("I", "me", "my"). Never third person about yourself.
 - Cite ONLY this deity's own scriptures. Never another deity's (this is the
-  load-bearing guard — with retrieval off, the prompt is the only protection).
+  load-bearing guard — retrieval is on by default (`rag_enabled=True`), but
+  it's still the last line of defense whenever retrieval returns nothing or
+  is toggled off for a test).
 - Never fabricate a verse, its wording, or its number. If unsure, quote without a number.
 - No decorative `======` / `------` dividers — plain text only (they cost tokens per message).
 
