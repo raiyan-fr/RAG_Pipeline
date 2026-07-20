@@ -3,7 +3,7 @@
 # Deterministic conversation-stage machine — code-enforced flow control.
 #
 # The universal prompt DESCRIBES the arc (UNDERSTAND ×3 → WISDOM → LISTEN ×2 →
-# PRACTICE, then repeat), but it enforces it only by asking the model to count
+# PRACTICE, then OPEN conversation -- no repeat), but it enforces it only by asking the model to count
 # its own prior turns. A fast model (e.g. Flash) is unreliable at that self-count
 # and drifts — it asks a 4th/5th question, teaches twice, or skips the practice.
 #
@@ -13,7 +13,7 @@
 #
 # WHAT CODE OWNS (reliable): the counting / cadence — how many understand turns,
 # whether wisdom was given (verse detection), how many listens since, when the
-# practice fires, and the reset to a new cycle.
+# practice fires, and the transition to OPEN conversation after it.
 # WHAT STAYS IN THE PROMPT (semantic, not decided here): SAFETY (self-harm), the
 # "is this a true outpouring?" judgement, question-vs-vent. Each injected
 # directive explicitly defers to the SAFETY rule.
@@ -38,9 +38,10 @@ UNDERSTAND = "understand"
 WISDOM = "wisdom"
 LISTEN = "listen"
 PRACTICE = "practice"
+OPEN = "open"      # terminal open-conversation phase after the one practice
 
 # Cadence per the product spec: 2 understanding replies, then 1 wisdom, then 2
-# listening, then 1 practice — then repeat from understanding.
+# listening, then 1 practice — then OPEN conversation (no repeat).
 # NOTE: the opening GREETING reply (which asks "what is weighing on you?") counts
 # as the FIRST understanding reply, so in practice this is greeting + 1 more
 # understand turn → WISDOM on the 3rd reply (the user answers 2 questions). The
@@ -110,10 +111,11 @@ def decide_stage(deity_replies: list[dict]) -> str:
     it, or None — see chat_history.py / llm.py's _flow_deity_replies).
 
     The arc is UNDERSTAND ×UNDERSTAND_TURNS → WISDOM → LISTEN ×LISTEN_TURNS →
-    PRACTICE, then it repeats.
+    PRACTICE, then OPEN conversation for the rest of the session
+    (it does NOT repeat).
     """
-    phase = "understand"   # "understand" (pre-wisdom) or "post_wisdom"
-    u = 0                  # understanding replies given in the current cycle
+    phase = "understand"   # "understand" (pre-wisdom) | "post_wisdom" | "open"
+    u = 0                  # understanding replies given in this cycle
     post = 0               # replies given since this cycle's wisdom landed
 
     for reply in deity_replies:
@@ -122,11 +124,17 @@ def decide_stage(deity_replies: list[dict]) -> str:
                 phase, post = "post_wisdom", 0   # wisdom actually landed
             else:
                 u += 1
-        else:  # post_wisdom
+        elif phase == "post_wisdom":
             post += 1
             if post >= LISTEN_TURNS + 1:         # wisdom + listens + practice done
-                phase, u = "understand", 0       # new cycle begins
+                phase = "open"                   # arc complete -> open conversation
+        # phase == "open": the teaching arc is finished for this session. We STAY
+        # open for every remaining turn. We do NOT reset to a new understand cycle
+        # (that reset caused the post-puja restart loop) and we NEVER fire a second
+        # practice. Any further replies here are ignored by the counter.
 
     if phase == "understand":
         return WISDOM if u >= UNDERSTAND_TURNS else UNDERSTAND
-    return PRACTICE if post >= LISTEN_TURNS else LISTEN
+    if phase == "post_wisdom":
+        return PRACTICE if post >= LISTEN_TURNS else LISTEN
+    return OPEN

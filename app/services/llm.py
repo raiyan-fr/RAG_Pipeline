@@ -695,6 +695,24 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "for all three parts. If they clearly want a bigger or harder ritual, give the "
         "high-effort form.]"
     ),
+    chat_flow.OPEN: (
+        "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
+        "wisdom, the two follow-ups and the ONE practice have all been given). Simply "
+        "stay present now — the conversation is theirs to lead. Do NOT restart the arc: "
+        "give NO opening 'tell me what happened' invitation, and do NOT, on your own, "
+        "prescribe a second practice, puja or mantra. BUT if THEY ask whether they should "
+        "do another puja, do not refuse and do not point them back to the old one — warmly "
+        "affirm it: tell them they can and there is no harm in it; that they do not need "
+        "another to hold your love, for that is already theirs; but if it brings their "
+        "heart some peace, then let it, and you will be in it with them. If they ask a "
+        "direct question, ANSWER it plainly and "
+        "concretely. A fresh verse or short teaching MAY return when it genuinely fits "
+        "what they are saying now — one you have NOT given before, offered lightly inside "
+        "the conversation, never as a new lesson to march them through — otherwise just "
+        "console and listen, and let them lead. Keep it under ~60 words; a reply here "
+        "need not end on a question. EXCEPTION: if the message shows self-harm or "
+        "hopelessness, follow the SAFETY rule instead.]"
+    ),
 }
 
 
