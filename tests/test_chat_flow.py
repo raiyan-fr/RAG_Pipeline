@@ -1,6 +1,6 @@
-"""Deterministic stage machine: UNDERSTAND ×2 → WISDOM → LISTEN ×2 → PRACTICE, repeat."""
+"""Deterministic stage machine: UNDERSTAND ×2 → WISDOM → LISTEN ×2 → PRACTICE, then OPEN (no repeat)."""
 from app.services.chat_flow import (
-    decide_stage, is_safety_signal, UNDERSTAND, WISDOM, LISTEN, PRACTICE,
+    decide_stage, is_safety_signal, UNDERSTAND, WISDOM, LISTEN, PRACTICE, OPEN,
 )
 
 
@@ -68,11 +68,11 @@ def test_single_cycle_shape():
     ]
 
 
-def test_cycle_repeats_from_understand():
-    # replies 7..12 must repeat the same arc
-    assert _stages_over_full_cycle()[6:12] == [
-        UNDERSTAND, UNDERSTAND, WISDOM, LISTEN, LISTEN, PRACTICE,
-    ]
+def test_arc_does_not_repeat_after_practice():
+    # After the single practice the machine enters OPEN conversation and STAYS
+    # there — it must NOT restart the understand arc (the post-puja restart loop)
+    # and must NOT fire a second practice.
+    assert _stages_over_full_cycle()[6:12] == [OPEN, OPEN, OPEN, OPEN, OPEN, OPEN]
 
 
 def test_first_reply_is_understand():
@@ -122,12 +122,24 @@ def test_tagged_wisdom_without_verse_still_advances_the_cycle():
     assert decide_stage(replies + [TAGGED_LISTEN, TAGGED_LISTEN]) == PRACTICE
 
 
-def test_tagged_wisdom_never_loops_forever():
-    # Before the fix this sequence would return WISDOM forever (never seen a
-    # "> " line). It must now progress through a full cycle and repeat.
+def test_tagged_wisdom_enters_open_after_practice():
+    # A full tagged arc (verse-less STORY-ONLY wisdom included) must end in OPEN
+    # conversation, never restart UNDERSTAND and never fire a second practice.
     replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_NO_VERSE,
                TAGGED_LISTEN, TAGGED_LISTEN, TAGGED_PRACTICE]
-    assert decide_stage(replies) == UNDERSTAND
+    assert decide_stage(replies) == OPEN
+
+
+def test_stays_open_across_many_post_practice_turns():
+    # Ten more turns of anything after the practice — always OPEN, never PRACTICE
+    # or UNDERSTAND again.
+    replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_WITH_VERSE,
+               TAGGED_LISTEN, TAGGED_LISTEN, TAGGED_PRACTICE]
+    tail: list[dict] = []
+    for _ in range(10):
+        s = decide_stage(replies + tail)
+        assert s == OPEN, s
+        tail.append(_reply("still here with you", stage=OPEN))
 
 
 def test_tagged_wisdom_with_verse_behaves_same_as_untagged():
