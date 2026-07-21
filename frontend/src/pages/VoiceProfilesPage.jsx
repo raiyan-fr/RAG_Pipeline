@@ -16,7 +16,7 @@ const BUILTIN_META = {
   shiva:            { label: "Shivji",               emoji: "🌙" },
   kali:            { label: "Kali",                emoji: "⚡" },
   lakshmi:          { label: "Lakshmi",              emoji: "🌺" },
-  ambe_maa:         { label: "Ambe Ma",             emoji: "🎯" },
+  ambe_maa:         { label: "Maata Rani",          emoji: "🎯" },
   ganesh:           { label: "Ganesh",               emoji: "🐘" },
   bangla_muki_baba: { label: "Bangla Muki Baba",     emoji: "🙏" },
   _default:         { label: "Default (fallback)",   emoji: "✨" },
