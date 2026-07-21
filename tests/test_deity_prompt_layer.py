@@ -265,10 +265,65 @@ def test_format_examples_only_where_a_verse_is_authentic():
     never fabricate one just to fill the field. Krishna (Gita) + Shiva (Shiv
     Puran) + Khatu Shyam (his verse-anchored Skanda Purāṇa 66.67 KB block) +
     Ambe Ma (Devi Gita 1.56, verified against GRETIL's Devibhagavata 7,31-40 —
-    the Devanagari matches the source character-for-character) ship one; the rest
+    the Devanagari matches the source character-for-character) + Ma Kaali (Devi
+    Mahatmya 11.54–55, the Devi's own first-person pledge "itthaṃ yadā yadā
+    bādhā…", one of the most-cited verses of the Saptashati) ship one; the rest
     fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {"krishna", "shiva", "khatoo_shyam", "ambe_maa"}
+    assert with_example == {"krishna", "shiva", "khatoo_shyam", "ambe_maa", "kali"}
+
+
+def test_kali_devi_mahatmya_is_her_own_word_not_about_her():
+    """REGRESSION (RG-C83). The Devi Mahatmya is both the Devi's own first-person
+    speech (Ch.11–12) AND third-person narration of her deeds, in one text. The
+    old stub marked it `about_deity=True`, which renders "as it is sung of me —"
+    and forbids "I said" — the exact opposite of the V3 voice. It must be
+    `spoken_in_book`, and the Ch.11–12 narrowing must survive in the rendered
+    block (Scripture has no chapter field, so it lives in format_example prose).
+    """
+    p = DEITY_PERSONAS["kali"]
+    dm = next(s for s in p.allowed_scriptures if s.name.startswith("Devi Mahatmya"))
+    assert dm.spoken_in_book is True
+    assert dm.about_deity is False
+    assert dm.addressed_to == ""
+
+    block = render_identity_block(p)
+    assert "YOUR OWN WORD, IN THESE TEXTS" in block
+    assert "COMPOSED ABOUT YOU" not in block  # no about_deity scripture in her canon
+    assert "Chapters 11–12" in block or "Chapters 11" in block
+
+    # Practice-only texts carry NO flag (mode 4) so the canon block emits no
+    # attribution line inviting them to be quoted.
+    for name in ("Karpuradi Stotra", "Devi Bhagavata Purana"):
+        s = next(x for x in p.allowed_scriptures if x.name == name)
+        assert not (s.spoken_in_book or s.about_deity or s.addressed_to)
+    assert "never quoted as a wisdom verse" in block.lower() or \
+           "never quote either as a wisdom verse" in block.lower()
+
+
+def test_kali_forbids_ramcharitmanas_not_ramayana():
+    """The V3 doc's forbidden list is Gita / Shiv Puran / Ramcharitmanas. The old
+    stub said "Ramayana", which left Ramcharitmanas unguarded by name."""
+    p = DEITY_PERSONAS["kali"]
+    assert set(p.forbidden_scriptures) == {"Bhagavad Gita", "Shiv Puran", "Ramcharitmanas"}
+    # Mahanirvana Tantra was in the stub but is NOT in the V3 canon.
+    assert all("Mahanirvana" not in s.name for s in p.allowed_scriptures)
+
+
+def test_kali_ships_full_v3_layer():
+    """Ma Kaali V3 is a full deity like Krishna/Shiva/Ambe: identity, personality,
+    a PRACTICE MAP in practice_source, worked examples, and a format example."""
+    p = DEITY_PERSONAS["kali"]
+    assert "Dakshina Kali" in p.identity and "Adya Shakti" in p.identity
+    assert "my child" in p.personality
+    assert p.examples.strip() and "EXAMPLE A" in p.examples
+    for marker in ("PRACTICE MAP", "CHANT PROBLEMS", "PUJA PROBLEMS",
+                   "FALLBACK", "DEVOTIONAL WORDS"):
+        assert marker in p.practice_source, marker
+    # Puja-first, and the return invitation is hers (Krishna/Ambe end on a
+    # statement instead) — a real divergence, not a copy-paste slip.
+    assert "YOU ARE PUJA-FIRST" in p.practice_source
+    assert "Come back tomorrow and tell me what you felt." in p.practice_source
 
 
 def test_khatu_shyam_ships_full_v3_layer():

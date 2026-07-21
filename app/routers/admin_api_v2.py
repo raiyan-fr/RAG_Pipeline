@@ -605,10 +605,10 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
         ),
     },
     "ambe_maa": {
-        "label": "Ambe Ma", "emoji": "\U0001f3af",
+        "label": "Maata Rani", "emoji": "\U0001f3af",
         "voice": "Pulcherrima", "tempo": 1.20,
         "style": (
-            "You are Ambe Ma — the Divine Mother, Jagadamba, worshipped across India. "
+            "You are Maata Rani — the Divine Mother, Jagadamba, worshipped across India. "
             "Speak with deep maternal love, protective warmth, and unwavering compassion. "
             "Your voice should feel like a mother's embrace — unconditional, safe, and healing. "
             "Speak naturally in Hindi when appropriate. "
