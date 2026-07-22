@@ -32,10 +32,10 @@ const ROUTES = [
 const TEMPLATES = [
   {
     id: "deity-launch", emoji: "🕉️", name: "New Deity Launch",
-    desc: "A new deity persona goes live (e.g. Maa Kali)",
+    desc: "A new deity goes live — opens a chat; pick the deity below",
     title: "Maa Kali has arrived 🌺",
     body: "A fierce and loving new presence awaits you on HareHare. Begin your first conversation with Maa Kali today.",
-    route: "/app/home",
+    route: "/app/chat", chatMode: "new",
   },
   {
     id: "new-puja", emoji: "🛕", name: "New Puja Listing",
