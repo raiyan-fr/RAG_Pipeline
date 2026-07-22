@@ -20,7 +20,7 @@ const BODY_MAX = 180;
 // Common in-app destinations. Route must start with /app/ (enforced server-side).
 const ROUTES = [
   { value: "/app/home",     label: "Home tab" },
-  { value: "/app/chat",     label: "Chat tab (last deity session)" },
+  { value: "/app/chat",     label: "Chat tab" },
   { value: "/app/puja",     label: "Puja tab (shop)" },
   { value: "/app/progress", label: "Progress tab (festivals/streak)" },
   { value: "/app/profile",  label: "Profile tab" },
@@ -49,7 +49,7 @@ const TEMPLATES = [
     desc: "Morning-of blessing on the festival day",
     title: "Happy ⟨Festival⟩! 🪔",
     body: "May this ⟨Festival⟩ bring peace and prosperity to your home. Begin the day with a blessing from your deity.",
-    route: "/app/chat",
+    route: "/app/chat", chatMode: "new",
   },
   {
     id: "festival-reminder", emoji: "⏰", name: "Festival Reminder (day before)",
@@ -70,7 +70,7 @@ const TEMPLATES = [
     desc: "Win-back for quiet users (manual, until scheduled sends exist)",
     title: "⟨Deity⟩ remembers you",
     body: "It has been a while since your last darshan. Your daily free messages are waiting.",
-    route: "/app/chat",
+    route: "/app/chat", chatMode: "new",
   },
   {
     id: "coins-offer", emoji: "🪙", name: "Devot Coins Offer",
@@ -94,6 +94,15 @@ export default function NotificationsPage() {
   const [body, setBody] = useState("");
   const [routeSel, setRouteSel] = useState("/app/home");
   const [customRoute, setCustomRoute] = useState("");
+  // When the deep link opens Chat: "last" = last chat (legacy), "new" = fresh
+  // chat where the user picks the deity, or a deity key = fresh chat with that
+  // deity. Solves re-engagement pushes dumping the user into a random old chat.
+  // Default is "last" — the Chat tab is primarily for continuing the ongoing
+  // conversation, which lives with the last deity. Admin can override to a new
+  // chat or a specific deity. (Re-engagement / festival-greeting templates
+  // override to "new" so those pushes never reopen a random old session.)
+  const [chatMode, setChatMode] = useState("last");
+  const [deities, setDeities] = useState([]); // [{ key, label, emoji }]
   const [testUid, setTestUid] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -102,11 +111,30 @@ export default function NotificationsPage() {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeTemplate, setActiveTemplate] = useState(null);
 
-  const route = routeSel === "custom" ? customRoute.trim() : routeSel;
+  const isChatRoute = routeSel === "/app/chat";
+  let route = routeSel === "custom" ? customRoute.trim() : routeSel;
+  if (isChatRoute) {
+    if (chatMode === "new") route = "/app/chat?new=1";
+    else if (chatMode !== "last") route = `/app/chat?god=${chatMode}`;
+  }
   const hasPlaceholders = /⟨[^⟩]*⟩/.test(title + body + route);
   const valid = title.trim() && body.trim() && route.startsWith("/app/") && !hasPlaceholders;
 
   useEffect(() => { refreshHistory(); }, []);
+
+  // Load the deity roster for the "open chat with deity" picker.
+  useEffect(() => {
+    api.listVoiceProfiles()
+      .then(r => {
+        const profiles = r?.profiles ?? r ?? {};
+        setDeities(
+          Object.entries(profiles).map(([key, v]) => ({
+            key, label: v?.label || key, emoji: v?.emoji || "",
+          })),
+        );
+      })
+      .catch(() => { /* dropdown just shows New/Last if this fails */ });
+  }, []);
 
   function refreshHistory() {
     setHistoryLoading(true);
@@ -122,6 +150,9 @@ export default function NotificationsPage() {
     setBody(tpl.body);
     if (tpl.route === "custom") { setRouteSel("custom"); setCustomRoute(tpl.customRoute || ""); }
     else { setRouteSel(tpl.route); setCustomRoute(""); }
+    // Chat templates default to a fresh chat (never dump the user into a random
+    // old session); non-chat templates reset to the legacy last-chat value.
+    setChatMode(tpl.chatMode || "last");
     setConfirming(false);
   }
 
@@ -168,11 +199,16 @@ export default function NotificationsPage() {
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+    // Single-scroller layout: this OUTER div is the only thing that scrolls
+    // (height:100% of the flex:1 <main>, overflowY:auto). No nested flex:1
+    // scroll child — that pattern kept clipping the send button when flex
+    // height didn't propagate. Content below flows at its natural height and
+    // the container scrolls it; the header is sticky so it stays pinned.
+    <div style={{ height: "100%", overflowY: "auto" }}>
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
 
-      {/* Header */}
-      <div style={{ padding: "12px 20px", borderBottom: `1px solid ${t.border}`, background: t.bgAlt, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      {/* Header — sticky so it stays visible while the body scrolls */}
+      <div style={{ position: "sticky", top: 0, zIndex: 5, padding: "12px 20px", borderBottom: `1px solid ${t.border}`, background: t.bgAlt, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: t.text, margin: 0, fontFamily: "'Instrument Serif',Georgia,serif" }}>
             Notification Broadcasts
@@ -184,10 +220,8 @@ export default function NotificationsPage() {
         <Badge color="warning">all users</Badge>
       </div>
 
-      {/* minHeight: 0 is required — without it this flex child refuses to
-          shrink below its content height, the parent clips the overflow, and
-          the page becomes unscrollable (send button unreachable). */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Body — natural height, flows below the sticky header */}
+      <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
 
         {/* Templates */}
         <div style={card}>
@@ -234,6 +268,18 @@ export default function NotificationsPage() {
                   <div style={label}>Custom route (must start with /app/)</div>
                   <input value={customRoute} onChange={e => setCustomRoute(e.target.value)}
                     placeholder="/app/puja?puja_id=khatu-shyam" style={inp} />
+                </div>
+              )}
+              {isChatRoute && (
+                <div style={{ minWidth: 240 }}>
+                  <div style={label}>Chat opens</div>
+                  <select value={chatMode} onChange={e => setChatMode(e.target.value)} style={{ ...inp, width: "auto", minWidth: 240 }}>
+                    <option value="new">New chat — user picks the deity</option>
+                    <option value="last">User's last chat (whichever deity)</option>
+                    {deities.map(d => (
+                      <option key={d.key} value={d.key}>Chat with {d.emoji} {d.label}</option>
+                    ))}
+                  </select>
                 </div>
               )}
             </div>
