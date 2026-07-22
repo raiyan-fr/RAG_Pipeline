@@ -184,7 +184,10 @@ export default function NotificationsPage() {
         <Badge color="warning">all users</Badge>
       </div>
 
-      <div style={{ flex: 1, overflowY: "auto", padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* minHeight: 0 is required — without it this flex child refuses to
+          shrink below its content height, the parent clips the overflow, and
+          the page becomes unscrollable (send button unreachable). */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
 
         {/* Templates */}
         <div style={card}>
