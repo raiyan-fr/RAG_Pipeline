@@ -37,9 +37,12 @@ from __future__ import annotations
 
 import asyncio
 import json as _json
+import os
 import pathlib
 import re
 import uuid
+
+import httpx
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Optional
 
@@ -2634,3 +2637,103 @@ async def list_clients() -> dict[str, Any]:
         ],
         "note": "Clients collection not yet implemented. This data is mocked.",
     }
+
+
+# ── Notification broadcasts ───────────────────────────────────────────────────
+# The panel's "Notifications" page. The FCM send itself lives on the MAIN
+# server (which owns the device-token registry); this endpoint is a thin
+# authenticated proxy so the admin secret never reaches the browser.
+#
+# Env (rag-engine service):
+#   MAIN_SERVER_URL          — base URL of the main server Cloud Run service
+#   MAIN_SERVER_ADMIN_SECRET — must equal the server's ADMIN_SECRET_KEY
+#
+# Every send is journaled to Firestore `broadcast_log` so the panel can show
+# who sent what, when, and how many devices received it.
+
+_BROADCAST_LOG_COLLECTION = "broadcast_log"
+
+
+class BroadcastSendRequest(BaseModel):
+    title: str
+    body: str
+    route: str = "/app/home"
+    # Optional: send only to this uid's devices (safe test mode — local dev
+    # shares the production Firestore token registry).
+    test_uid: str = ""
+
+
+@router.post("/notifications/broadcast")
+async def send_notification_broadcast(req: BroadcastSendRequest, request: Request) -> dict[str, Any]:
+    """Send a custom push notification to ALL app users. Super-admin only."""
+    identity = await _resolve_identity(request)
+    if identity.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Super admin only")
+
+    title = req.title.strip()
+    body = req.body.strip()
+    route = req.route.strip() or "/app/home"
+    if not title or not body:
+        raise HTTPException(status_code=400, detail="title and body are required")
+    if not route.startswith("/app/"):
+        raise HTTPException(status_code=400, detail="route must start with /app/")
+
+    server_url = os.getenv("MAIN_SERVER_URL", "").rstrip("/")
+    secret = os.getenv("MAIN_SERVER_ADMIN_SECRET", "")
+    if not server_url or not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Broadcast not configured — set MAIN_SERVER_URL and MAIN_SERVER_ADMIN_SECRET on the rag-engine service",
+        )
+
+    # Generous timeout: the server fans out to every registered device token.
+    try:
+        async with httpx.AsyncClient(timeout=300) as client:
+            resp = await client.post(
+                f"{server_url}/api/notifications/broadcast-custom",
+                json={"title": title, "body": body, "route": route, "test_uid": req.test_uid.strip()},
+                # NB: the server's require_admin_secret reads X-Admin-Key
+                # (its docstring says X-Admin-Secret — the code wins).
+                headers={"X-Admin-Key": secret},
+            )
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Could not reach main server: {e}")
+
+    if resp.status_code != 200:
+        raise HTTPException(status_code=resp.status_code, detail=f"Server rejected broadcast: {resp.text[:300]}")
+
+    sent = (resp.json() or {}).get("sent", 0)
+
+    # Journal the send — best-effort, never fail the request over logging.
+    try:
+        db = get_firestore_client()
+        await db.collection(_BROADCAST_LOG_COLLECTION).add({
+            "title": title,
+            "body": body,
+            "route": route,
+            "sent": sent,
+            "test_uid": req.test_uid.strip(),  # non-empty = test send, not a real broadcast
+            "sent_by": identity.get("email") or identity.get("name") or "unknown",
+            "sent_at": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception as e:  # pragma: no cover
+        logger.warning("broadcast_log write failed: %s", e)
+
+    return {"status": "ok", "sent": sent}
+
+
+@router.get("/notifications/broadcasts")
+async def list_notification_broadcasts(request: Request, limit: int = 20) -> dict[str, Any]:
+    """Recent broadcast history (newest first) for the panel."""
+    identity = await _resolve_identity(request)
+    if identity.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Super admin only")
+
+    db = get_firestore_client()
+    query = (
+        db.collection(_BROADCAST_LOG_COLLECTION)
+        .order_by("sent_at", direction="DESCENDING")
+        .limit(max(1, min(limit, 100)))
+    )
+    items = [{"id": doc.id, **(doc.to_dict() or {})} async for doc in query.stream()]
+    return {"broadcasts": items}

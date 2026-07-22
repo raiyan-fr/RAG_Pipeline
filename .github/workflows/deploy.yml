@@ -152,6 +152,8 @@ jobs:
           GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
           SUGGESTIONS_PROVIDER: ${{ secrets.SUGGESTIONS_PROVIDER }}
           VERTEX_SUGGESTIONS_MODEL: ${{ secrets.VERTEX_SUGGESTIONS_MODEL }}
+          MAIN_SERVER_URL: ${{ secrets.MAIN_SERVER_URL }}
+          MAIN_SERVER_ADMIN_SECRET: ${{ secrets.MAIN_SERVER_ADMIN_SECRET }}
         run: |
           envsubst < cloudrun.yaml > cloudrun-resolved.yaml
           echo "✅ Resolved cloudrun.yaml"

@@ -18,6 +18,17 @@
 from __future__ import annotations
 
 import os
+
+from dotenv import load_dotenv
+
+# Load .env only if it exists — same pattern as the server (src/app.py).
+# Works for local `make dev`; harmless on Cloud Run, which injects env vars
+# directly. Runs BEFORE the app imports below so modules that read os.getenv
+# at import time see the values. NB: load_dotenv never overrides variables
+# already set in the shell/Cloud Run environment.
+if os.path.exists(".env"):
+    load_dotenv()
+
 import firebase_admin
 
 from contextlib import asynccontextmanager
