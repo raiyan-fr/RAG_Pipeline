@@ -21,6 +21,7 @@ import DeityMappingsPage from "./pages/DeityMappingsPage.jsx";
 import DeityPersonasPage from "./pages/DeityPersonasPage.jsx";
 import FeedbackPage from "./pages/FeedbackPage.jsx";
 import HindiRomanWordsPage from "./pages/HindiRomanWordsPage.jsx";
+import NotificationsPage from "./pages/NotificationsPage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
 export const AuthContext = createContext();
@@ -103,6 +104,7 @@ export default function App() {
             {page === "deity-persona" && <DeityPersonasPage />}
             {page === "feedback"     && <FeedbackPage />}
             {page === "hindi-words"  && <HindiRomanWordsPage />}
+            {page === "notifications" && <NotificationsPage />}
             {page === "settings"     && <SettingsPage />}
             {page === "clients"      && <ClientsPage />}
           </main>

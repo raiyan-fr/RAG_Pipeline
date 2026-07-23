@@ -17,12 +17,15 @@ export default defineConfig({
   build: {
     outDir: process.env.OUT_DIR || "dist",
     emptyOutDir: true,
-    // Produce a single file structure that can be dropped into static/
+    // Hashed filenames — the panel is served without cache headers, so a
+    // stable "assets/index.js" name let browsers keep replaying stale bundles
+    // after every rebuild (new tab included). A content hash makes each build
+    // a brand-new URL; index.html (revalidated on reload) points at it.
     rollupOptions: {
       output: {
-        entryFileNames: "assets/[name].js",
-        chunkFileNames: "assets/[name].js",
-        assetFileNames: "assets/[name].[ext]",
+        entryFileNames: "assets/[name]-[hash].js",
+        chunkFileNames: "assets/[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash].[ext]",
       },
     },
   },

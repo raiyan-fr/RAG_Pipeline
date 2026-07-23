@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && cp dist/index.html ../static/index.html && cp dist/assets/index.js ../static/assets/index.js",
+    "build": "vite build && rm -rf ../static/assets && cp -R dist/assets ../static/assets && cp dist/index.html ../static/index.html",
     "preview": "vite preview",
     "deploy": "vite build && echo 'Built to dist/ — copy to rag-engine/static/'"
   },

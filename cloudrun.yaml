@@ -35,6 +35,12 @@ spec:
               value: "${VERTEX_LLM_MODEL}"
             - name: ALLOWED_ORIGINS
               value: "https://harehare.in,https://www.harehare.in,https://localhost,http://localhost,capacitor://localhost"
+            # Notification broadcast proxy (panel → main server). The secret must
+            # equal the MAIN server's ADMIN_SECRET_KEY; it never reaches the browser.
+            - name: MAIN_SERVER_URL
+              value: "${MAIN_SERVER_URL}"
+            - name: MAIN_SERVER_ADMIN_SECRET
+              value: "${MAIN_SERVER_ADMIN_SECRET}"
             # Enforcement is DELIBERATELY OFF in prod (2026-05-28 decision):
             #   When enforce=1, APIKeyMiddleware blocks every non-exempt HTTP path,
             #   including `/` (admin panel landing) and `/favicon.svg`, because the

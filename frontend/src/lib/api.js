@@ -213,6 +213,14 @@ export const api = {
   // Clients (skeleton / mock)
   listClients: () => request("/admin/api/clients"),
 
+  // Notification broadcasts — proxied to the MAIN server, which owns the FCM
+  // device-token registry. Super-admin only. Route must start with /app/.
+  // test_uid non-empty = deliver only to that uid's devices (safe test mode).
+  sendBroadcast: (title, body, route, testUid = "") => request("/admin/api/notifications/broadcast", {
+    method: "POST", body: JSON.stringify({ title, body, route, test_uid: testUid }),
+  }),
+  listBroadcasts: (limit = 20) => request(`/admin/api/notifications/broadcasts?limit=${limit}`),
+
   // Voice profiles — per-deity TTS voice / tempo / style overrides
   listVoiceProfiles: () => request("/admin/api/voice-profiles"),
   createVoiceProfile: (data) => request("/admin/api/voice-profiles", {
