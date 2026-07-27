@@ -159,11 +159,17 @@ The live roster is the **8 gods that also have a voice profile**: `krishna`,
 `shiva`, `khatoo_shyam`, `kali`, `ganesh`, `lakshmi`, `ambe_maa`,
 `bangla_muki_baba`. Keep the two sides paired — a persona with no voice profile
 falls back to the default TTS voice; a voice profile with no persona falls back to
-the guard-less `DEFAULT_PERSONA` (no canon). `krishna` and `shiva` are fully
-authored; the other six have identity + canon + forbidden guard but still need
-worked `examples`. `GOD_ALIASES` routes alternates (`durga`/`ambe` → `ambe_maa`,
-`laxmi` → `lakshmi`, `ganesha` → `ganesh`, `khatushyam` → `khatoo_shyam`, …) onto
-these canonical ids.
+the guard-less `DEFAULT_PERSONA` (no canon). `krishna`, `shiva`, `khatoo_shyam`,
+`kali` and `ambe_maa` are fully authored (identity + canon + guard + worked
+`examples` + `practice_source`); `ganesh`, `lakshmi` and `bangla_muki_baba` have
+identity + canon + forbidden guard but still need worked `examples`.
+`GOD_ALIASES` routes alternates (`durga`/`ambe` → `ambe_maa`, `laxmi` →
+`lakshmi`, `ganesha` → `ganesh`, `khatushyam` → `khatoo_shyam`, `sai`/`shirdi_sai`
+→ `sai_baba`, …) onto these canonical ids.
+
+**`sai_baba` is a full V3 persona but is NOT yet on the live roster** — he has no
+voice profile, no `deity_mappings` doc, no frontend `ALL_GODS` entry, and his
+Knowledge Base is not ingested. See the Sai Baba checklist under Go-live.
 
 ## Go-live
 
@@ -174,7 +180,37 @@ through `resolve_live_prompt()` (base + optional festival overlay; see
 `deity_mappings` overlay) ships with the code on deploy. What remains for a
 full go-live is the deploy itself
 (rag-engine + rebuilt admin static bundle) and authoring worked `examples` for the
-six deities that only have identity + canon so far.
+three deities that only have identity + canon so far.
+
+### Sai Baba — remaining go-live steps
+
+The persona, canon guard, aliases and citation aliases are in code and tested.
+Everything below is data/config that a deploy alone does NOT create:
+
+1. **Ingest the Knowledge Base.** `rag_prompt_versions/present/"Sai Baba — Knowledge
+   Base v3.md"` — 53 teachings written twice (SECTION A English A1-A53, SECTION B
+   Hindi B1-B53). This is his ONLY wisdom text; he composes none. Tag the chunks
+   `god="sai_baba"` — if you tag them anything else, add the mapping to
+   `retrieval._CORPUS_GOD_ALIASES` or retrieval silently returns zero chunks
+   (the RG-H14 failure mode).
+2. ~~**Voice profile**~~ — DONE in code (`_GEMINI_DEITY_CFG`, `_GOD_VOICE_CFG`,
+   `_ONBOARDING_SCRIPT_DEFAULTS`). He ships **`enabled: False`**, which is what
+   puts him in the panel's deity picker as "· test only" while keeping him out of
+   `GET /api/gods` (`server/src/routes/gods_router.py` filters on exactly that
+   field). **Flipping `enabled` to true in the Voice Profiles tab is the go-live
+   switch — do it last**, after 1, 3 and 4.
+3. **`deity_mappings/sai_baba` Firestore doc** — needed for the scripture pin and
+   for the admin Deity Personas tab. Note RG-M89: if you set `display_name` there
+   it permanently shadows the code value.
+4. **Frontend `ALL_GODS` entry + artwork** — he is invisible to users until then.
+   RG-M59's TEST ONLY badge lets you test him in the panel before this step. Use
+   `sai_baba` as the frontend id too: `server/src/services/deity_id_map.py` passes
+   unmapped keys straight through, so a matching id needs no entry there (only
+   `khatoo_shyam`/`khatu_shyam` disagree today).
+
+Note that none of this reaches the deployed admin panel until rag-engine is
+deployed — the deity picker reads `GET /admin/api/voice-profiles` from the
+running service, not from local code.
 
 ## Phase B — admin-editable deity personas (SHIPPED)
 
