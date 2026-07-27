@@ -271,13 +271,32 @@ class TestLLMDeityAliasNormalisation:
     # Canonical chat deities = the gods on the voice profile page
     # (rag-engine admin _GEMINI_DEITY_CFG). A god gets a chat persona ONLY if it
     # is a voice profile — rama/vishnu/hanuman/devi are intentionally absent.
-    @pytest.mark.parametrize("god", [
-        "krishna", "shiva", "ganesh", "khatoo_shyam",
-        "kali", "lakshmi", "ambe_maa", "bangla_muki_baba",
-    ])
-    def test_all_canonical_gods_have_personality_entry(self, god):
+    #
+    # DERIVED, not hardcoded: this used to be a literal list of 8 that had to be
+    # hand-edited for every new deity, which is exactly the drift the pairing rule
+    # exists to prevent (GOD_PROMPT_AUTHORING_TEMPLATE: "add BOTH a DeityPersona
+    # AND a voice profile"). Reading _GEMINI_DEITY_CFG makes the next deity fail
+    # loudly instead of silently falling back to DEFAULT_PERSONA (RG-H14).
+    def test_every_voice_profile_god_has_a_personality_entry(self):
+        from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG
         from app.services.llm import _DEITY_PERSONALITY
-        assert god in _DEITY_PERSONALITY, f"Missing personality entry for '{god}'"
+        missing = sorted(g for g in _GEMINI_DEITY_CFG if g not in _DEITY_PERSONALITY)
+        assert not missing, f"voice profile without a chat persona: {missing}"
+
+    def test_every_voice_profile_god_has_tts_pitch_and_rate(self):
+        from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG, _GOD_VOICE_CFG
+        missing = sorted(g for g in _GEMINI_DEITY_CFG if g not in _GOD_VOICE_CFG)
+        assert not missing, f"voice profile without a Cloud-TTS fallback voice: {missing}"
+
+    def test_sai_baba_ships_disabled_so_he_cannot_reach_real_users(self):
+        """`enabled` IS the app roster switch — server/gods_router.get_enabled_gods()
+        filters on exactly this field. Sai Baba has a full persona but no artwork,
+        no ALL_GODS entry and no ingested Knowledge Base, so a default of True
+        would put a half-built deity in front of real users on the next deploy.
+        He must stay panel-only ("· test only") until an admin flips it in the
+        Voice Profiles tab."""
+        from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG
+        assert _GEMINI_DEITY_CFG["sai_baba"]["enabled"] is False
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -235,6 +235,15 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # "श्री देवी गीता" / "श्रीमद् देवी गीता". Without these, every Hindi/Hinglish
     # WISDOM turn loses its verse — the RG-H22 / RG-H32 / RG-H52 bug, 4th time.
     "devi gita": ("devi geeta", "देवी गीता", "देवीगीता"),
+    # Sai Baba's ONLY wisdom source. His attribution line is the bare book name
+    # (his KB forbids chapter/verse numbers), written "Shri Sai Satcharitra" in
+    # English/Hinglish and "श्री साईं सत्चरित्र" in Devanagari — and he is
+    # Hindi-first, so the Devanagari form is the common case. The bare
+    # "satcharitra" probe also covers "Sai Satcharitra" / "साईं सत्चरित्र" /
+    # "श्री साई सत्चरित्र" (the ई/इ spelling both scripts use interchangeably).
+    "shri sai satcharitra": (
+        "sai satcharitra", "satcharitra", "सत्चरित्र", "सच्चरित्र",
+    ),
 }
 
 

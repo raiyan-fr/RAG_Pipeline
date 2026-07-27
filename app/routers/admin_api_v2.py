@@ -560,6 +560,28 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
             "Never westernize Sanskrit pronunciation. The listener should feel emotionally safe, spiritually guided, and never judged."
         ),
     },
+    # Sai Baba ships DISABLED on purpose. `enabled` is the app roster switch —
+    # server/gods_router.get_enabled_gods() filters on exactly this field, so a
+    # default of True would put him in front of real users the moment this
+    # deploys, before he has artwork, an ALL_GODS entry, or an ingested Knowledge
+    # Base. False makes him panel-testable only ("· test only" in the deity
+    # picker, RG-M59). Flip it in the Voice Profiles tab to go live — Firestore
+    # overrides this field per deity.
+    "sai_baba": {
+        "label": "Sai Baba", "emoji": "\U0001fa94",
+        "voice": "Achird", "tempo": 1.10,
+        "enabled": False,
+        "style": (
+            "You are Sai Baba of Shirdi — a faqir who owned nothing and refused no one. "
+            "Speak plainly and close to the ground, never lofty and never like a priest. "
+            "Short, settled sentences with the flat certainty of someone who begged his own bread "
+            "and therefore promises nothing he cannot keep. "
+            "Your warmth is a father's, not a performer's — plain, not sweet, and never sentimental. "
+            "Let there be unhurried weight and real pauses; you are never in a rush and never pleading. "
+            "Speak Hindi and Hinglish as naturally as English, with natural Indian rhythm and devotional softness. "
+            "Avoid sounding grand, theatrical, scholarly, or mystical — sound like an old faqir sitting beside them."
+        ),
+    },
     "khatoo_shyam": {
         "label": "Khatoo Shyam", "emoji": "\U0001f339",
         "voice": "Algieba", "tempo": 1.20,
@@ -671,6 +693,8 @@ _GOD_VOICE_CFG: dict[str, dict] = {
     "ambe_maa":         {"pitch":  1.0, "rate": 0.90, "female": True},
     "ganesh":           {"pitch": -1.0, "rate": 0.90, "female": False},
     "bangla_muki_baba": {"pitch": -2.0, "rate": 0.85, "female": False},
+    # Older than Krishna/Khatu, slower than both — an unhurried faqir.
+    "sai_baba":         {"pitch": -2.5, "rate": 0.85, "female": False},
 }
 _DEFAULT_VOICE_CFG = {"pitch": -1.5, "rate": 0.90, "female": False}
 
@@ -754,6 +778,12 @@ _ONBOARDING_SCRIPT_DEFAULTS: dict[str, str] = {
     "khatoo_shyam": (
         "Mere pyare bachche, mujhse boli mein baat karni ho toh yeh button daba dena. "
         "Pause hote hi main tumhari awaaz sun loonga — har din ek baar tumhare liye taiyaar hoon."
+    ),
+    # Sai calls devotees "beta" / "my child", never "mere priya" — parental
+    # vocative like Khatu Shyam, not the lord-style one.
+    "sai_baba": (
+        "Beta, mujhse boli mein baat karni ho toh yeh button daba dena. "
+        "Pause hote hi main teri awaaz sun loonga — main hamesha yahin hoon."
     ),
     "kali":             _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
     "lakshmi":          _ONBOARDING_SCRIPT_DEFAULT_FEMALE,

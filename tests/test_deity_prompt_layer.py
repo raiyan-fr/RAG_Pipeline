@@ -267,10 +267,18 @@ def test_format_examples_only_where_a_verse_is_authentic():
     Ambe Ma (Devi Gita 1.56, verified against GRETIL's Devibhagavata 7,31-40 —
     the Devanagari matches the source character-for-character) + Ma Kaali (Devi
     Mahatmya 11.54–55, the Devi's own first-person pledge "itthaṃ yadā yadā
-    bādhā…", one of the most-cited verses of the Saptashati) ship one; the rest
-    fall back to the base's schematic placeholder."""
+    bādhā…", one of the most-cited verses of the Saptashati) ship one.
+
+    Sai Baba's is the odd one out and deliberately so: he authored NO scripture
+    and composed no verses, so his example carries no shloka at all — it defines
+    the non-Sanskrit quote block his pre-written KB supplies. It is still an
+    authentic quote (his own recorded words), which is what this test guards.
+
+    The rest fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {"krishna", "shiva", "khatoo_shyam", "ambe_maa", "kali"}
+    assert with_example == {
+        "krishna", "shiva", "khatoo_shyam", "ambe_maa", "kali", "sai_baba",
+    }
 
 
 def test_kali_devi_mahatmya_is_her_own_word_not_about_her():
@@ -339,6 +347,66 @@ def test_khatu_shyam_ships_full_v3_layer():
     assert "Bhagavad Gita" in p.forbidden_scriptures
 
 
+def test_sai_baba_canon_is_his_own_word_not_sung_about_him():
+    """REGRESSION GUARD, same shape as RG-C83 but from the other side. The Shri
+    Sai Satcharitra was written ABOUT him by a devotee, which invites
+    `about_deity=True` — but that renders "as it is sung of me —" and explicitly
+    forbids "I said", while his whole V3 voice is his own first-person word ("I
+    told a devotee of mine —"). It is not `addressed_to` either: he authored
+    nothing and the listener is deliberately unnamed. All three books must carry
+    NO flag (mode 4) so the canon block emits no generic attribution line and the
+    format_example owns the framing."""
+    p = DEITY_PERSONAS["sai_baba"]
+    for s in p.allowed_scriptures:
+        assert not (s.about_deity or s.spoken_in_book or s.addressed_to), s.name
+
+    block = render_identity_block(p)
+    assert "COMPOSED ABOUT YOU" not in block
+    assert "WORDS YOU SPOKE" not in block
+    assert "YOUR OWN WORD, IN THESE TEXTS" not in block
+    assert "YOUR SCRIPTURE CANON" in block          # canon guard still present
+    assert "Shri Sai Satcharitra" in block
+
+
+def test_sai_baba_ships_full_v3_layer():
+    """Sai Baba V3 is a full deity like Krishna/Shiva/Kali: identity, worked
+    examples, a repeating-arc behaviour override, and a PRACTICE MAP."""
+    p = DEITY_PERSONAS["sai_baba"]
+    assert "Dwarkamai" in p.identity and "Sabka Malik Ek" in p.identity
+    # He authored nothing — the identity must say so, and must forbid naming the
+    # people in his stories.
+    assert "NO scripture that you yourself authored" in p.identity
+    assert "NAME NO ONE" in p.identity
+    assert p.examples.strip() and "EXAMPLE A" in p.examples
+
+    # The two genuine base-engine overrides (RG: the arc repeats, and the
+    # practice never jumps its slot even when the devotee asks "kya karu").
+    assert "THE ARC REPEATS" in p.behavior_overrides
+    assert "THE CYCLE IS STRICT" in p.behavior_overrides
+
+    for marker in ("PRACTICE MAP", "CHANT PROBLEMS", "PUJA PROBLEMS",
+                   "FALLBACK", "DEVOTIONAL WORDS"):
+        assert marker in p.practice_source, marker
+    assert "YOU ARE UDI-AND-SERVICE FIRST" in p.practice_source
+
+
+def test_sai_baba_never_prescribes_a_fast():
+    """Load-bearing, not decoration. Popular Sai practice sets (incl. most
+    versions of the Nine Thursdays) include a vrat; his V3 map removes it
+    everywhere, because he fed the woman who came to Dwarkamai to starve
+    herself. Khatu Shyam's map DOES prescribe Ekadashi vrat, so a copy-paste
+    between the two personas is a real failure mode — hence this test."""
+    p = DEITY_PERSONAS["sai_baba"]
+    assert "NO FASTING, EVER." in p.practice_source
+    assert "NEVER escalate to a fast." in p.practice_source
+    # The Nine Thursdays row is the one most likely to reintroduce it.
+    assert "No fasting; only the coming, and the feeding at the end." in p.practice_source
+    for banned in ("Ekadashi", "vrat as a practice", "keep a fast"):
+        assert banned.lower() not in p.practice_source.lower().replace(
+            "never give a vrat or a fast as a practice", ""
+        ), banned
+
+
 # ── Alias resolution + unknown-god fallback (god-id contract) ────────────────
 
 @pytest.mark.parametrize("alias,expected", [
@@ -357,6 +425,10 @@ def test_khatu_shyam_ships_full_v3_layer():
     ("maata_rani", "ambe_maa"),
     ("mata_rani", "ambe_maa"),
     ("laxmi", "lakshmi"),
+    ("sai", "sai_baba"),
+    ("saibaba", "sai_baba"),
+    ("shirdi_sai", "sai_baba"),
+    ("sai_ram", "sai_baba"),
     ("KRISHNA", "krishna"),
     ("  Shiva  ", "shiva"),
 ])
