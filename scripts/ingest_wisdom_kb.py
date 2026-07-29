@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-ISOLATED block-aligned ingest for the Khatu Shyam Knowledge Base v3.
+ISOLATED block-aligned ingest for a hand-authored deity Knowledge Base
+(Khatu Shyam v3 `BLOCK n` format, Sai Baba v3 `A1./B1.` entry format).
 
 WHY A SEPARATE SCRIPT (not scripts/ingest_bulk.py):
   The KB is not scripture prose — it is a set of pre-composed WISDOM blocks, one
@@ -28,8 +29,10 @@ WHAT IT PRODUCES:
   one documents/{doc_id} parent record + one chunk per KB block.
 
 Usage:
-  python scripts/ingest_khatushaam_kb.py --project harehare-d441a --dry-run
-  python scripts/ingest_khatushaam_kb.py --project harehare-d441a
+  python scripts/ingest_wisdom_kb.py --project harehare-d441a --dry-run
+  python scripts/ingest_wisdom_kb.py --project harehare-d441a \
+      --god saibaba --book "shri sai satcharitra" --title "Shri Sai Satcharitra" \
+      --kb data/sai_baba/Sai_Baba_V3/Sai_Baba_KnowledgeBase_V3.md
 """
 from __future__ import annotations
 
@@ -53,22 +56,18 @@ except Exception:
     pass
 
 DEFAULT_KB = PROJECT_ROOT / "data" / "khatushaam_kb_v3" / "khatushaam_wisdomkb.txt"
-GOD = "khatushaam"
-# BOOK is BOTH the retrieval filter key (deity_mappings.allowed_books) AND the
-# user-facing source: the app's ScriptureTicker reads allowed_books and title-
-# cases it ("skanda puran" → "Skanda Puran"). Keep it lowercase so the retrieval
-# filter (which lowercases allowed_books) matches the stored metadata.book.
-BOOK = "skanda puran"
-# Human title shown on the per-message source chip (Chat.tsx prefers `title`).
-SOURCE_TITLE = "Skanda Puran"
 
 _SEP_RE = re.compile(r"^[═=]{3,}\s*$")            # ═══ / === separator lines
-_BLOCK_HEADER_RE = re.compile(r"^(BLOCK\s+\S|FALLBACK\b)", re.IGNORECASE)
-_MATCH_RE = re.compile(r"^MATCH:\s*(.*)$", re.IGNORECASE)
+# A block header is `BLOCK n` / `FALLBACK` (Khatu Shyam) or `A17.` / `B17.`
+# (Sai Baba — one entry per teaching per language). The letter prefix is
+# REQUIRED: a bare `1.` is a numbered HOW-TO-USE line, not an entry.
+_BLOCK_HEADER_RE = re.compile(r"^(BLOCK\s+\S|FALLBACK\b|[A-Z]\d+\.\s)", re.IGNORECASE)
+# The retrieval trigger line, whatever the KB calls it.
+_MATCH_RE = re.compile(r"^(?:MATCH|FOR WHEN|कब):\s*(.*)$", re.IGNORECASE)
 _SOURCE_RE = re.compile(r"^SOURCE:", re.IGNORECASE)
 # meta section headers that are neither blocks nor content
 _META_LINE_RE = re.compile(
-    r"^(SINGLE-VARIANT BLOCKS|APPENDIX|Verses used|NOTE ON \{variant\}|HOW TO USE)",
+    r"^(SINGLE-VARIANT BLOCKS|APPENDIX|Verses used|NOTE ON \{variant\}|HOW TO USE|SECTION [AB]\b)",
     re.IGNORECASE,
 )
 
@@ -123,7 +122,7 @@ def parse_blocks(raw: str) -> list[KBBlock]:
             return
         text = "\n".join(cur).strip()
         if text and cur_title:
-            m = re.match(r"^(?:BLOCK\s+)?([0-9]+[a-z]?|FALLBACK)", cur_title, re.IGNORECASE)
+            m = re.match(r"^(?:BLOCK\s+)?([A-Z]?[0-9]+[a-z]?|FALLBACK)", cur_title, re.IGNORECASE)
             bid = (m.group(1) if m else cur_title).lower()
             blocks.append(KBBlock(bid, cur_title, cur_match, text))
         cur, cur_title, cur_match = None, "", ""
@@ -154,7 +153,17 @@ def parse_blocks(raw: str) -> list[KBBlock]:
     return blocks
 
 
-async def run(project: str, region: str, database: str, kb_path: Path, dry_run: bool) -> None:
+async def run(
+    project: str,
+    region: str,
+    database: str,
+    kb_path: Path,
+    dry_run: bool,
+    god: str,
+    book: str,
+    source_title: str,
+    language: str,
+) -> None:
     raw = kb_path.read_text(encoding="utf-8")
     blocks = parse_blocks(raw)
 
@@ -191,23 +200,23 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
 
     for idx, (b, emb) in enumerate(zip(blocks, embeddings)):
         meta = {
-            "title": SOURCE_TITLE,
+            "title": source_title,
             "source": source,
             "filename": kb_path.name,
-            "god": GOD,
-            "book": BOOK,
-            "scripture": BOOK,
+            "god": god,
+            "book": book,
+            "scripture": book,
             "block": b.block_id,
-            "language": "mul",
+            "language": language,
         }
         chunk = DocumentChunk(
             chunk_id=str(uuid.uuid4()),
             doc_id=doc_id,
             text=b.text,
             embedding=emb,
-            language="mul",
-            god=GOD,
-            scripture=BOOK,
+            language=language,
+            god=god,
+            scripture=book,
             chunk_index=idx,
             char_start=0,
             char_end=len(b.text),
@@ -219,18 +228,18 @@ async def run(project: str, region: str, database: str, kb_path: Path, dry_run: 
     # Parent document record (so list_scriptures / analytics show the book).
     doc = Document(
         doc_id=doc_id,
-        title=SOURCE_TITLE,
+        title=source_title,
         source=source,
-        language="mul",
+        language=language,
         total_chunks=len(blocks),
         status="ready",
-        metadata={"god": GOD, "book": BOOK, "scripture": BOOK,
-                  "filename": kb_path.name, "language": "mul"},
+        metadata={"god": god, "book": book, "scripture": book,
+                  "filename": kb_path.name, "language": language},
     )
     doc.updated_at = datetime.utcnow()
     await db.collection("documents").document(doc_id).set(doc.model_dump())
 
-    print(f"\n✅ Ingested {len(blocks)} blocks as god={GOD!r} book={BOOK!r} doc_id={doc_id}")
+    print(f"\n✅ Ingested {len(blocks)} blocks as god={god!r} book={book!r} doc_id={doc_id}")
 
 
 def main() -> None:
@@ -239,6 +248,15 @@ def main() -> None:
     ap.add_argument("--region", default=os.getenv("GOOGLE_CLOUD_REGION") or "asia-south1")
     ap.add_argument("--database", default=os.getenv("FIRESTORE_AI_DATABASE") or "harehare-ai")
     ap.add_argument("--kb", type=Path, default=DEFAULT_KB)
+    ap.add_argument("--god", default="khatushaam", help="metadata.god / deity_mappings corpus_god")
+    # --book is BOTH the retrieval filter key (deity_mappings.allowed_books) AND the
+    # user-facing source: the app's ScriptureTicker title-cases it ("skanda puran" →
+    # "Skanda Puran"). Keep it lowercase so the retrieval filter (which lowercases
+    # allowed_books) matches the stored metadata.book.
+    ap.add_argument("--book", default="skanda puran", help="lowercase book id used by retrieval")
+    # Human title shown on the per-message source chip (Chat.tsx prefers `title`).
+    ap.add_argument("--title", default=None, help="display title (default: title-cased --book)")
+    ap.add_argument("--language", default="mul")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -246,7 +264,11 @@ def main() -> None:
         print(f"KB file not found: {args.kb}")
         sys.exit(1)
 
-    asyncio.run(run(args.project, args.region, args.database, args.kb, args.dry_run))
+    asyncio.run(run(
+        args.project, args.region, args.database, args.kb, args.dry_run,
+        args.god.lower().strip(), args.book.lower().strip(),
+        args.title or args.book.title(), args.language,
+    ))
 
 
 if __name__ == "__main__":

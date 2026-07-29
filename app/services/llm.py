@@ -222,12 +222,17 @@ _DEITY_BEHAVIOR_OVERRIDES: dict[str, str] = {
 _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     "gita": ("geeta", "गीता"),
     "bhagwat_gita": ("gita", "geeta", "bhagavad gita", "गीता"),
-    # Khatu Shyam's verses are the Skanda Purāṇa (ch. 66). The model writes the
-    # attribution in three scripts — "Skanda Purāṇa" (diacritics), "Skanda Purana"
-    # (romanized), "स्कन्द पुराण" (Devanagari). Diacritic folding (below) collapses
-    # the first two; the Devanagari form is unreachable by folding so it is listed
-    # here explicitly.
+    # Khatu Shyam's V3 attribution is his OWN tradition, not the Purana: the KB
+    # entries end "— Khatu Shyam katha" / "— खाटू श्याम कथा", and the persona
+    # forbids citing the Skanda Purana to a devotee at all. Devanagari is the
+    # common case (he is Hindi-first) and is unreachable by diacritic folding, so
+    # both Devanagari spellings of "Khatu" are listed explicitly — without them
+    # every Hindi/Hinglish WISDOM turn loses its quote block to the sanitizer.
+    "khatu shyam katha": ("khatu shyam", "खाटू श्याम कथा", "खाटूश्याम", "खाटू श्याम"),
+    # Kept for the pre-V3 corpus: the Skanda Purana still appears in his canon as
+    # where the story is written down, and other deities may cite it directly.
     "skanda purāṇa": ("skanda purana", "स्कन्द पुराण"),
+    "skanda puran": ("skanda purana", "स्कन्द पुराण"),
     # Ambe Ma's WISDOM verses are the Devi Gita, and HareHare is Hindi-first, so
     # her attribution lands in Devanagari far more often than not. Two probes
     # cover every spelling the model produces: the unspaced "देवीगीता" is also a
