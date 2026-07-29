@@ -335,16 +335,53 @@ def test_kali_ships_full_v3_layer():
 
 
 def test_khatu_shyam_ships_full_v3_layer():
-    """Khatu Shyam V3 is a full deity like Krishna/Shiva: identity, worked
-    examples, a behaviour override that executes the retrieved KB (with the
-    {variant} slot), and a PRACTICE MAP in practice_source."""
+    """Khatu Shyam V3 (2026-07-28 KB re-authoring) is a full deity like
+    Krishna/Shiva/Sai: identity, worked examples, a repeating-arc behaviour
+    override that executes the retrieved KB, and a PRACTICE MAP."""
     p = DEITY_PERSONAS["khatoo_shyam"]
-    assert "Haare ka Sahara" in p.identity
+    assert "HAARE KA SAHARA" in p.identity.upper()
     assert p.examples.strip()
-    assert "{variant}" in p.behavior_overrides           # wired by llm._compute_variant
     assert "WISDOM IS PRE-WRITTEN" in p.behavior_overrides
+    assert "THE ARC REPEATS" in p.behavior_overrides
     assert "MANNAT" in p.practice_source.upper()
     assert "Bhagavad Gita" in p.forbidden_scriptures
+
+
+def test_khatu_shyam_v3_kb_is_two_sections_not_variants():
+    """The KB was re-authored from `BLOCK n` + [V1/V2/V3] variants to SECTION A
+    (English, A1-A40) / SECTION B (Hindi, B1-B40). Persona and KB are a matched
+    pair: a stale "{variant}" or "[V1]" instruction here would tell the model to
+    look for labels the KB no longer contains, and llm._compute_variant would
+    silently substitute a number into a prompt nothing reads."""
+    p = DEITY_PERSONAS["khatoo_shyam"]
+    layer = render_identity_block(p) + p.behavior_overrides
+    assert "{variant}" not in layer
+    assert "[V1]" not in layer
+    assert "SECTION A" in layer and "SECTION B" in layer
+
+
+def test_khatu_shyam_addresses_bhakt_never_beta():
+    """He died a youth — a father's word in his mouth rings false. "beta" may
+    appear ONLY inside the prohibition, never as an address in a worked example
+    (which is exactly how the pre-V3 persona spoke it)."""
+    p = DEITY_PERSONAS["khatoo_shyam"]
+    layer = render_identity_block(p)
+    assert 'never "beta"' in layer
+    spoken = [ln for ln in layer.splitlines() if "beta" in ln and 'never "beta"' not in ln]
+    assert not spoken, f"'beta' used as an address: {spoken[:2]}"
+
+
+def test_khatu_shyam_safety_rows_and_vrat_gate_present():
+    """His devotee base is overwhelmingly traders and speculators, and "Haare ka
+    Sahara" invites people at the absolute bottom — so the no-bet line and the
+    no-outcome mannat line are mandatory, not stylistic. The vrat is permitted
+    (unlike Sai) but must stay gated behind the health check."""
+    src = DEITY_PERSONAS["khatoo_shyam"].practice_source
+    assert "Main sauda nahi karta" in src                    # promises no outcome
+    assert "SPECULATION AND BETTING" in src.upper()
+    assert 'NEVER give a mantra "for winning"' in src
+    assert "HEALTH GATE APPLIES" in src
+    assert "A VRAT IS PERMITTED BUT GATED" in src
 
 
 def test_sai_baba_canon_is_his_own_word_not_sung_about_him():
