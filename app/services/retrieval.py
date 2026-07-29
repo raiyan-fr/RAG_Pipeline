@@ -59,6 +59,10 @@ _CORPUS_GOD_ALIASES: dict[str, str] = {
     "kaali":           "kali",
     "kali_maa":        "kali",
     "maa_kali":        "kali",
+    # Sai Baba's KB is tagged god="saibaba" on the chunks; his canonical app key
+    # is "sai_baba" (prompt_deities.DEITY_PERSONAS). Same shape as ambe_maa→ambe.
+    "sai_baba":        "saibaba",
+    "shirdi_sai":      "saibaba",
 }
 
 
@@ -160,7 +164,16 @@ class RetrievalService:
             doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity).get()
             if doc.exists:
                 data = doc.to_dict() or {}
-                corpus_god = (data.get("corpus_god") or deity).lower().strip()
+                # Fall back to the alias table, NOT to `deity`, when the document
+                # exists but carries no corpus_god. deity_profile_service writes
+                # persona overrides onto THIS SAME document, so an admin persona
+                # edit creates a mapping doc with no retrieval fields — and the
+                # old `or deity` then filtered on a god value no chunk carries,
+                # returning zero chunks with no error (the sai_baba → saibaba
+                # failure). The alias table is the right answer in both cases.
+                corpus_god = (
+                    data.get("corpus_god") or _CORPUS_GOD_ALIASES.get(deity, deity)
+                ).lower().strip()
                 allowed_books = [b.lower().strip() for b in data.get("allowed_books", []) if b]
                 logger.info(
                     "deity_mapping_resolved",

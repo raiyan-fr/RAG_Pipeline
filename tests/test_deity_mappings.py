@@ -161,6 +161,39 @@ async def test_resolve_deity_mapping_strips_and_lowercases():
     assert allowed_books == ["skanda_purana"]
 
 
+@pytest.mark.asyncio
+async def test_resolve_deity_mapping_persona_only_doc_still_uses_alias():
+    """A mapping doc that exists but carries NO corpus_god must fall back to the
+    alias table, not to the deity key.
+
+    deity_profile_service writes persona overrides onto deity_mappings/{god} —
+    the same document retrieval reads. So editing Sai Baba's persona in the admin
+    panel created a doc with persona fields and no retrieval fields; the old
+    `or deity` then filtered chunks on god=="sai_baba" while the corpus is tagged
+    "saibaba", returning zero chunks silently.
+    """
+    db = MagicMock()
+    db.collection.return_value.document.return_value.get = AsyncMock(
+        return_value=_mapping_doc(exists=True, data={"personality": "PERSONALITY: ..."})
+    )
+    svc = _make_retrieval_svc(db)
+    corpus_god, allowed_books = await svc._resolve_deity_mapping("sai_baba")
+    assert corpus_god == "saibaba"
+    assert allowed_books == []
+
+
+@pytest.mark.asyncio
+async def test_resolve_deity_mapping_unaliased_god_still_falls_back_to_key():
+    """The alias fallback must not change behaviour for gods with no alias."""
+    db = MagicMock()
+    db.collection.return_value.document.return_value.get = AsyncMock(
+        return_value=_mapping_doc(exists=True, data={"display_name": "Shiva"})
+    )
+    svc = _make_retrieval_svc(db)
+    corpus_god, _ = await svc._resolve_deity_mapping("shiva")
+    assert corpus_god == "shiva"
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # RetrievalService._knn_query
 # ─────────────────────────────────────────────────────────────────────────────
