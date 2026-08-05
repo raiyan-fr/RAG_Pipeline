@@ -136,7 +136,11 @@ class TestDeityMediaServiceGCS:
             url = await dms.upload_file("proj", "b", "deity_media/krishna.webp", b"data", "image/webp")
 
         # URL is constructed client-side (no make_public — uniform bucket-level access)
-        assert url == "https://storage.googleapis.com/b/deity_media/krishna.webp"
+        # and carries a ?v= cache-buster so a re-upload to the same fixed object
+        # path is not masked by GCS's 1-hour public cache-control.
+        base, _, version = url.partition("?v=")
+        assert base == "https://storage.googleapis.com/b/deity_media/krishna.webp"
+        assert version.isdigit()
         fake_blob.upload_from_string.assert_called_once_with(b"data", content_type="image/webp")
 
     @pytest.mark.asyncio

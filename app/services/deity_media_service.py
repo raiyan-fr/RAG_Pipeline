@@ -57,7 +57,16 @@ def _upload_sync(project: str, bucket_name: str, object_name: str, data: bytes, 
     # Construct the public URL without calling make_public() — that API
     # requires storage.objects.getIamPolicy which is blocked on buckets
     # with uniform bucket-level access enabled.
-    return f"https://storage.googleapis.com/{bucket_name}/{object_name}"
+    #
+    # ?v= is a cache-buster, not a GCS parameter (the object serves fine with
+    # it, and GCS ignores it). Object names are FIXED per deity — re-uploading
+    # overwrites the same path — and GCS serves public objects with
+    # `cache-control: public, max-age=3600`, so without this stamp a replaced
+    # image kept serving the old bytes for an hour, longer inside the Android
+    # WebView's own cache. The stamp changes on every upload, so the new URL
+    # is a cache miss everywhere and the new artwork appears immediately.
+    version = int(datetime.now(timezone.utc).timestamp())
+    return f"https://storage.googleapis.com/{bucket_name}/{object_name}?v={version}"
 
 
 def _delete_sync(project: str, bucket_name: str, object_name: str) -> bool:
