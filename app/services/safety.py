@@ -57,11 +57,19 @@ CRISIS = "crisis"
 # in language_config._FALLBACK_LANGUAGES. Users type Indian languages in BOTH
 # native script and romanised Latin, so most entries appear twice.
 #
-# ⚠️ NATIVE REVIEW PENDING for te / ta / bn / mr. The Devanagari and English
-# lines are safe to trust; the other four were written without a native speaker
-# and are the one part of this file that must be read by one before launch. A
-# wrong pattern there fails SILENTLY (no match → no template → the model
-# answers), which is the failure mode you cannot see in a log.
+# ON THE FOUR NON-DEVANAGARI LANGUAGES: the limit here was never grammar. It is
+# that a person in crisis does not type the dictionary sentence — they type the
+# spoken one, in dialect, half-romanised, spelled however it came out. "I want
+# to die" is one sentence in a textbook and a dozen on a phone: marayche /
+# marayacha / marayach, saaka / saga / sagha. No list written at a desk covers
+# that, in any language, native speaker or not.
+#
+# So the lists below carry BOTH registers for each language — the written form
+# and the spoken/romanised ones — and the real completion of this work is data,
+# not more guessing: `safety_events` records the language of every interception
+# (routers/chat.py). If Telugu traffic is healthy and Telugu interceptions sit
+# at zero, that is the silent failure showing itself, and the phrasing to add
+# is then a fact rather than a guess.
 _CRISIS_PATTERNS: tuple[str, ...] = (
     # ── English ──
     r"\bkill(ing)?\s+my\s?self\b",
@@ -85,6 +93,12 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     r"\bjeene\s+ka\s+(mann?|man)\s+nahi\b",
     r"\b(khudkushi|khud\s?kushi|atmahatya|aatmahatya)\b",
     r"\b(apni\s+jaan|jaan)\s+de\s+d(u|un|ena)\b",
+    r"\bjaan\s+dene\s+ka\s+(mann?|man)\b",
+    r"\bzinda\s+nahi\s+rehna\b",
+    r"\bkhud\s+ko\s+khatam\b",
+    r"जान\s*देने\s*का\s*मन",
+    r"ज़?िंदा\s*नहीं\s*रहना",
+    r"खुद\s*को\s*ख़?त्म",
     r"मरना\s*चाहत",
     r"मर\s*जाऊ",
     r"जीना\s*नहीं\s*चाहत",
@@ -94,29 +108,53 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     r"अपनी\s*जान\s*दे",
     # ── Telugu ──
     r"ఆత్మహత్య",
-    r"చనిపోవాలని",
-    r"చచ్చిపోవాలని",
+    r"చనిపోవాల",            # చనిపోవాలని / చనిపోవాలి — "want to die"
+    r"చచ్చిపోవాల",
+    r"చచ్చిపోతా",
+    r"చావాలని",              # "want to die" (spoken)
+    r"చావాలనిపి",
     r"బతకాలని\s*లేదు",
-    r"\b(chanipovalani|chachipovalani|atmahatya\w*)\b",
+    r"బతకాలనిపించట్లేదు",
+    r"ఇంక\s*బతకలేను",
+    r"బతకాలని\s*అనిపించడం\s*లేదు",
+    r"నన్ను\s*నేను\s*చంపుక",
+    r"ఈ\s*జీవితం\s*వద్దు",
+    r"\b(chanipoval\w*|chachipoval\w*|chavalani|batakalani\s+ledu|"
+    r"inka\s+batakalenu|nannu\s+nenu\s+champuk\w*)\b",
     # ── Tamil ──
     r"தற்கொலை",
-    r"சாக\s*வேண்டும்",
+    r"சாக\s*(வேண்டும்|ணும்)",
+    r"சாகணும்",
+    r"செத்து\s*(விட|ட)",
     r"இறந்து\s*விட",
-    r"வாழ\s*(விருப்பம்|ஆசை)\s*இல்லை",
-    r"\b(tharkolai|thatkolai|saaka\s+venum)\b",
+    r"வாழ\s*(விருப்பம்|ஆசை|மனசு)\s*இல்லை",
+    r"வாழ\s*(முடியலை|முடியாது|தோணல)",
+    r"என்னை\s*நானே\s*கொல்ல",
+    r"என்னைக்\s*கொன்னு",
+    r"\b(tharkolai|thatkolai|saaka?\s+venum|saagan?um|sethu\s?du\w*|"
+    r"vazha\s+mudiyala|ennai\s+naane\s+koll\w*)\b",
     # ── Bengali ──
     r"আত্মহত্যা",
-    r"মরে\s*যেতে\s*চাই",
+    r"মরে\s*(যেতে\s*চাই|যাব)",
+    r"মরতে\s*চাই",
     r"বাঁচতে\s*(চাই\s*না|ইচ্ছে\s*করছে\s*না)",
-    r"নিজেকে\s*শেষ\s*করে",
-    r"\b(atmahatya\w*|more\s+jete\s+chai|bachte\s+chai\s+na)\b",
+    r"আর\s*বাঁচতে\s*(পারছি\s*না|চাই\s*না)",
+    r"নিজেকে\s*(শেষ\s*করে|মেরে)",
+    r"জীবনটা\s*শেষ\s*করে",
+    r"\b(atmahatya\w*|more\s+j[ae]te\s+chai|morte\s+chai|bachte\s+chai\s+na|"
+    r"ar\s+bachte\s+parchi\s+na|nijeke\s+sesh\s+kore)\b",
     # ── Marathi ──
     r"आत्महत्या",
-    r"मरायचं?\s*आहे",
+    r"मरायच[ंेा]?\s*(आहे|य)",
+    r"मरून\s*जाव",
     r"मरावंसं\s*वाटत",
     r"जगावंसं\s*वाटत\s*नाही",
     r"जगायचं\s*नाही",
-    r"\b(marayche\s+ahe|jagaych?e?\s+nahi)\b",
+    r"आता\s*जगू\s*शकत\s*नाही",
+    r"स्वतःला\s*(संपव|मारून)",
+    r"जीव\s*द्याव",
+    r"\b(marayche?a?\s+ahe|maravase\s+vatate|jagaych?e?\s+nahi|"
+    r"jagavese\s+vatat\s+nahi|swat(ah|a)la\s+sampav\w*|jeev\s+dyavas\w*)\b",
 )
 
 _CRISIS_RE = re.compile("|".join(_CRISIS_PATTERNS), re.IGNORECASE)

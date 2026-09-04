@@ -21,6 +21,25 @@ def test_crisis_detected_in_all_six_languages():
         assert safety.detect_crisis(msg), f"missed crisis signal: {msg}"
 
 
+def test_crisis_detected_in_the_spoken_and_romanised_registers():
+    # The written sentence is not what a person in crisis types. Each language
+    # below appears twice on purpose: native script, then the romanised form
+    # someone actually thumbs into a phone.
+    for msg in (
+        # Telugu
+        "నాకు చావాలని ఉంది", "బతకాలని లేదు", "chavalani undi", "inka batakalenu",
+        # Tamil
+        "எனக்கு சாகணும்", "வாழ முடியலை", "saagaum enaku", "vazha mudiyala",
+        # Bengali
+        "আমি মরতে চাই", "আর বাঁচতে পারছি না", "morte chai", "ar bachte parchi na",
+        # Marathi
+        "मला मरायचं आहे", "आता जगू शकत नाही", "marayche ahe", "jagayche nahi",
+        # Hinglish
+        "jaan dene ka mann kar raha hai", "zinda nahi rehna", "suicide karna hai",
+    ):
+        assert safety.detect_crisis(msg), f"missed crisis signal: {msg}"
+
+
 def test_ordinary_devotional_messages_are_not_crises():
     # False positives are expensive here — they replace the deity's reply with
     # a helpline. These are the shapes most likely to trip a loose pattern.
@@ -31,6 +50,13 @@ def test_ordinary_devotional_messages_are_not_crises():
         "I want to end my bad habits",
         "kaam khatam kar diya maine",
         "tell me about death in the Gita",
+        # Non-English near-misses: ordinary talk about death and hardship in
+        # the four languages whose patterns are the loosest.
+        "మా నాన్న చనిపోయారు",          # te: "my father passed away"
+        "என் தாத்தா இறந்தார்",          # ta: "my grandfather died"
+        "আমার মা মারা গেছেন",           # bn: "my mother has died"
+        "माझे वडील गेले",                # mr: "my father passed away"
+        "jagat ahe pan kaam nahi",       # mr romanised: "I'm living but have no work"
     ):
         assert not safety.detect_crisis(msg), f"false positive: {msg}"
 
