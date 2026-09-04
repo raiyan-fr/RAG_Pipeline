@@ -34,6 +34,7 @@ import asyncio
 import json
 import uuid
 import os
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -53,7 +54,8 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services import chat_settings_service
+from app.services import chat_settings_service, safety
+from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
     _sanitize_response_citations,
     _sanitize_response_conduct,
@@ -65,6 +67,43 @@ from app.utils.logging import get_logger, request_id_var
 
 router = APIRouter(tags=["chat"])
 logger = get_logger(__name__)
+
+
+async def _record_safety_event(
+    *, uid: str, session_id: str, language: str, god: str, category: str, pattern: str
+) -> None:
+    """Audit trail for a crisis interception, in Firestore `safety_events`.
+
+    WHAT IS STORED, AND WHAT IS NOT: uid, session, language, deity, category and
+    OUR OWN matched pattern — never the user's message. The message is already
+    in chat history under the user's own account, where they can delete it; a
+    second copy in an ops-facing collection is a copy nobody consented to and
+    that account deletion would miss.
+
+    This collection exists for three jobs, in order of how soon they matter:
+      1. Answering "did the guardrail actually fire, and how often" — which
+         nothing in this service could answer before.
+      2. Tuning precision: every event carries the pattern that fired, so a
+         noisy one can be found and narrowed without reading anyone's chats.
+      3. Targeting. The follow-up in-app check-in must reach ONLY people who
+         sent something like this — this is the list it will be built from.
+
+    Never raises: an audit write must not be able to break a crisis reply.
+    """
+    try:
+        await get_firestore_client().collection("safety_events").add(
+            {
+                "uid": uid,
+                "session_id": session_id,
+                "language": language,
+                "god": god,
+                "category": category,
+                "pattern": pattern,
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error("safety_event_write_failed", session_id=session_id, error=str(exc))
 
 
 def _is_dev_env() -> bool:
@@ -176,6 +215,70 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the retrieval query below.
                 history = await history_svc.get_history(session_id)
 
+                # ── CRISIS INTERCEPT (code-side, before anything else) ──────
+                # A confirmed self-harm signal does not go to the model. We
+                # stream a fixed backend-owned template (app/services/safety.py)
+                # and stop. Nothing downstream of here can weaken it: no prompt
+                # to ignore, no admin-panel override to shadow it, no provider
+                # swap to lose it, no 150-word cap to cut the helpline off the
+                # end. The prompt's Rule 8 still exists and still handles the
+                # softer, ambiguous phrasings this regex deliberately does not
+                # match — it is now the second line, not the only one.
+                crisis_pattern = safety.detect_crisis(query)
+                if crisis_pattern:
+                    reply = safety.crisis_reply(language)
+                    logger.warning(
+                        "safety_crisis_intercepted",
+                        session_id=session_id,
+                        uid=uid,
+                        language=language,
+                        god=god,
+                        pattern=crisis_pattern,
+                    )
+                    # Streamed in chunks so the client's existing token handler
+                    # renders it exactly like any other reply — no new WS message
+                    # type, so older app builds are unaffected. The helpline
+                    # number is inside the text itself for the same reason: every
+                    # client already knows how to display it.
+                    for piece in reply.split("\n\n"):
+                        await websocket.send_text(
+                            WSTokenMessage(content=piece + "\n\n").model_dump_json()
+                        )
+                    await websocket.send_text(
+                        WSSourcesMessage(sources=[]).model_dump_json()
+                    )
+                    await websocket.send_text(WSDoneMessage().model_dump_json())
+                    # No suggestions frame on purpose: follow-up chips invite the
+                    # conversation onward, and this reply's only ask is that the
+                    # person calls someone.
+                    await history_svc.add_message(session_id, "user", query)
+                    await history_svc.add_message(
+                        session_id, "assistant", reply, stage=SAFETY_STAGE
+                    )
+                    await _record_safety_event(
+                        uid=uid,
+                        session_id=session_id,
+                        language=language,
+                        god=god,
+                        category=safety.CRISIS,
+                        pattern=crisis_pattern,
+                    )
+                    continue
+                # ── End crisis intercept ───────────────────────────────────
+
+                # Has this session ALREADY carried a crisis turn? If so the
+                # teaching arc stays closed (chat_flow.decide_stage returns OPEN
+                # for the rest of the session) and the reply guards below also
+                # strip any paid-ritual mention — nobody gets sold a puja on the
+                # turn after they said they wanted to die.
+                # ponytail: history is capped at max_turns*2, so a crisis far
+                # enough back scrolls out of the window and the session
+                # un-flags. The durable record is safety_events; read from there
+                # instead if a long-session gap ever shows up in the data.
+                session_flagged = any(
+                    m.get("stage") == SAFETY_STAGE for m in history
+                )
+
                 # RAG MODE: fetch top-k scripture chunks for this deity via the
                 # Firestore KNN retriever (deity_mappings resolves the corpus_god
                 # alias + allowed books). The embedding query is built from the
@@ -267,6 +370,14 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # — unlike the citation sanitizer above it runs on every turn, since
                 # an LLM-direct turn (no chunks) can produce it just as easily.
                 sanitized = _sanitize_response_conduct(sanitized)
+                # Safety output guards (app/services/safety.py). Runs on EVERY
+                # turn, not only flagged ones: "stop your medicine" and "this
+                # puja will cure her" are dangerous regardless of what the user
+                # said. The flagged-session flag adds the third guard, which
+                # strips any paid-ritual mention.
+                sanitized = safety.sanitize_reply(
+                    sanitized, in_flagged_session=session_flagged
+                )
                 # Verse-number display is a RUNTIME toggle (runtime_config/
                 # chat_settings.show_verse_numbers), flippable from the admin panel
                 # with no redeploy. Default ON = keep the model's chapter.verse

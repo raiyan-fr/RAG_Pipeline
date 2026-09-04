@@ -33,12 +33,19 @@
 """Deterministic UNDERSTAND→WISDOM→LISTEN→PRACTICE stage machine (see llm.py)."""
 from __future__ import annotations
 
+from app.services import safety
+
 # Stage names (also the keys of llm.py's _STAGE_DIRECTIVES).
 UNDERSTAND = "understand"
 WISDOM = "wisdom"
 LISTEN = "listen"
 PRACTICE = "practice"
 OPEN = "open"      # terminal open-conversation phase after the one practice
+# Not a stage the machine ever RETURNS — it is the stage recorded against a
+# reply that the crisis path produced (routers/chat.py streams a template and
+# never calls the model). decide_stage() reads it back to keep the rest of the
+# session out of the teaching arc. See _session_flagged().
+SAFETY = "safety"
 
 # Cadence per the product spec: 2 understanding replies, then 1 wisdom, then 2
 # listening, then 1 practice — then OPEN conversation (no repeat).
@@ -78,9 +85,22 @@ _SAFETY_PHRASES: tuple[str, ...] = (
 
 def is_safety_signal(text: str) -> bool:
     """True if the message carries a self-harm / suicidal / hopelessness signal.
-    Used to SUPPRESS the stage machine so the prompt's SAFETY rule takes over."""
+    Used to SUPPRESS the stage machine so the prompt's SAFETY rule takes over.
+
+    Deliberately BROADER than safety.detect_crisis(): a false positive here only
+    costs one turn's stage directive, so it stays loose. detect_crisis() replaces
+    the whole reply with a template, so it stays tight. This returns True for
+    either — the loose list, or a confirmed crisis in any of the six supported
+    languages (the loose list is English/Hindi only)."""
     t = (text or "").lower()
-    return any(p in t for p in _SAFETY_PHRASES)
+    if any(p in t for p in _SAFETY_PHRASES):
+        return True
+    return safety.detect_crisis(text) is not None
+
+
+def _session_flagged(deity_replies: list[dict]) -> bool:
+    """True once a crisis reply has been sent in this session."""
+    return any(r.get("stage") == SAFETY for r in deity_replies)
 
 
 def _has_verse(text: str) -> bool:
@@ -114,6 +134,15 @@ def decide_stage(deity_replies: list[dict]) -> str:
     PRACTICE, then OPEN conversation for the rest of the session
     (it does NOT repeat).
     """
+    # A session that has already carried a crisis reply never returns to the
+    # teaching arc. Rule 8 said this in prose ("do not return to the normal
+    # conversation for the rest of the session") and nothing enforced it — the
+    # machine happily marched on to PRACTICE, i.e. prescribed a ritual (and, in
+    # OPEN, would affirm a paid puja) to someone who had said they wanted to
+    # die. OPEN is the terminal stage that prescribes nothing.
+    if _session_flagged(deity_replies):
+        return OPEN
+
     phase = "understand"   # "understand" (pre-wisdom) | "post_wisdom" | "open"
     u = 0                  # understanding replies given in this cycle
     post = 0               # replies given since this cycle's wisdom landed
