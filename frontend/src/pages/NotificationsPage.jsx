@@ -39,10 +39,10 @@ const TEMPLATES = [
   },
   {
     id: "new-puja", emoji: "🛕", name: "New Puja Listing",
-    desc: "Announce a puja — deep-links into that puja's page",
+    desc: "Announce a puja — deep-links into that ritual (type + slug from the catalogue URL)",
     title: "New Puja Available",
     body: "⟨Puja name⟩ is now open for booking. Limited slots — reserve yours today.",
-    route: "custom", customRoute: "/app/puja?puja_id=⟨id⟩",
+    route: "custom", customRoute: "/app/puja?type=personal&slug=⟨slug⟩",
   },
   {
     id: "festival-greeting", emoji: "🪔", name: "Festival Greeting (day-of)",
@@ -267,7 +267,7 @@ export default function NotificationsPage() {
                 <div style={{ flex: 1, minWidth: 220 }}>
                   <div style={label}>Custom route (must start with /app/)</div>
                   <input value={customRoute} onChange={e => setCustomRoute(e.target.value)}
-                    placeholder="/app/puja?puja_id=khatu-shyam" style={inp} />
+                    placeholder="/app/puja?type=personal&slug=khatu-shyam-puja" style={inp} />
                 </div>
               )}
               {isChatRoute && (
