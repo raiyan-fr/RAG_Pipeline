@@ -8,7 +8,9 @@ spec:
   template:
     metadata:
       annotations:
-        autoscaling.knative.dev/minScale: "0"
+        # 1, not 0: a cold start costs 5-15s on the first request after idle (seen
+        # on the first chat after idle, 2026-09-24). One warm instance removes it.
+        autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "5"
         run.googleapis.com/sessionAffinity: "true"
         run.googleapis.com/cpu-throttling: "false"
@@ -20,7 +22,11 @@ spec:
         - image: ${IMAGE_URI}
           resources:
             limits:
-              cpu: "2"
+              # 1 vCPU, not 2: the chat path is I/O-bound (await on Vertex), so a
+              # second core never shortened a reply. CPU-heavy work (lameenc,
+              # Pillow->WebP, tiktoken chunking) is admin/ingestion, bursty, and
+              # nobody waits on it. Halves the always-on cost of the warm instance.
+              cpu: "1"
               memory: 2Gi
           env:
             - name: GOOGLE_CLOUD_PROJECT
