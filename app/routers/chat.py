@@ -421,7 +421,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # already safe above, so a timeout here costs nothing but chips.
                 try:
                     suggestions = await asyncio.wait_for(
-                        llm_svc.generate_suggestions(query, answer, language), timeout=5.0
+                        llm_svc.generate_suggestions(query, answer, language, history=history),
+                        timeout=5.0,
                     )
                     if suggestions:
                         await websocket.send_text(
