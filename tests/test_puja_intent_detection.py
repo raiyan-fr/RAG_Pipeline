@@ -168,7 +168,8 @@ class TestLanguageInstructionDetection:
         )
         assert "HINGLISH" not in prepend
         assert "DEVANAGARI" not in prepend
-        assert "USER'S OWN LANGUAGE" in prepend
+        # Clear English (i, my, what, to) is now hard-set, not left to the model.
+        assert "ENGLISH" in prepend
 
     def test_genuine_hinglish_with_loanword_still_hinglish(self):
         """Stripping the loanword must NOT suppress real Hindi grammar around it."""

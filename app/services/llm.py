@@ -156,6 +156,99 @@ def set_language_neutral_words(words: list[str]) -> None:
     global _LANGUAGE_NEUTRAL_WORDS  # noqa: PLW0603
     _LANGUAGE_NEUTRAL_WORDS = {str(w).strip().lower() for w in words if str(w).strip()}
 
+
+# English function words — the mirror of the Hindi signal. A Roman message counts
+# as clearly English only with >=2 of these AND zero Hindi signal, so "ok",
+# "thank you" or abbreviated Hinglish ("m bhut presan hu") stay UNCLEAR instead
+# of flipping a Hinglish chat to English. Words in the neutral list (do, me, are,
+# main, hi, na) are masked out before this is counted.
+_ENGLISH_FUNCTION_WORDS = frozenset(
+    "i i'm im my the is am was were you your to and what how why when it this that "
+    "have has had feel can can't cant not don't dont with for of be will should "
+    "would want know she he they we our their been".split()
+)
+
+# Other Indic scripts (Tamil, Telugu, ...) — reply-language for these is left to
+# the model; the Hindi/English stickiness below does not apply to them.
+_OTHER_INDIC_RE = re.compile("|".join(p for _, p in _INDIC_SCRIPT_TAGS))
+
+
+def _classify_message(text: str) -> str | None:
+    """"hindi" (Devanagari) | "hinglish" | "en" | None (too short/unclear to tell)."""
+    if re.search(r"[ऀ-ॿ]", text):
+        return "hindi"
+    words = [w for w in re.findall(r"[a-zA-Z']+", text.lower()) if w not in _LANGUAGE_NEUTRAL_WORDS]
+    hindi = len(set(words) & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(" ".join(words)))
+    if hindi >= 2:
+        return "hinglish"
+    if hindi == 0 and len(set(words) & _ENGLISH_FUNCTION_WORDS) >= 2:
+        return "en"
+    return None
+
+
+def _resolve_chat_language(query: str, history: list[dict] | None) -> str | None:
+    """The language to reply in, from the WHOLE conversation, not one message.
+
+    - The first clear message sets the language.
+    - Switching between English and Hindi/Hinglish needs TWO clear messages in a
+      row in the new language — one "I don't know what to do" in a Hinglish chat,
+      or one Hinglish line in an English chat, does not flip the reply.
+    - Unclear messages ("ok", "hmm", "thank you", "🙏") keep the current language.
+    - Hindi vs Hinglish is the same spoken language, only the script differs, so
+      the script follows the user's latest clear Hindi-family message at once.
+    Returns None when nothing clear has been said yet (caller falls back).
+    """
+    msgs = [m.get("content") or "" for m in (history or []) if m.get("role") == "user"]
+    family = prev_family = hi_script = None
+    for label in map(_classify_message, [*msgs, query]):
+        if label is None:
+            continue
+        fam = "en" if label == "en" else "hi"
+        if fam == "hi":
+            hi_script = label
+        if family is None or (fam != family and fam == prev_family):
+            family = fam
+        prev_family = fam
+    if family is None:
+        return None
+    return "en" if family == "en" else hi_script
+
+
+# Which pronoun each deity uses for the devotee in Hindi/Hinglish. One form, never
+# mixed — drifting between "aap", "tum" and "tu" inside one conversation is what
+# makes the god sound machine-written. "aap" is never used: it puts distance
+# between a god and their child. Pronoun ONLY — endearments (beta / bhakt /
+# mere bachche) are a deliberate per-persona choice and stay in the persona.
+# Keyed by the canonical persona id from prompt_deities.
+_DEITY_ADDRESS: dict[str, str] = {
+    # Sakha — the friend who teaches Arjun as an equal.
+    "krishna": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Speak like a close "
+               "friend who also knows everything.",
+    # Haare ka Sahara — steady, protective.
+    "khatoo_shyam": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Steady and "
+                    "protective.",
+    # Adiyogi / Bholenath — few words, calm, still.
+    "shiva": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Few words, calm and "
+             "direct.",
+    # Fierce mother — 'tu' is the intimate register a mother uses with her own child.
+    "kali": "Always call the user 'tu' (tujhe, tera, teri) — never 'aap', never switch to 'tum'. The fierce, "
+            "intimate way a mother talks to her own child.",
+    "ambe_maa": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Soft and motherly.",
+    # Fakir of Shirdi — plain, earthy speech.
+    "sai_baba": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu', even if an example "
+                "above uses another form. Plain, earthy words like an old fakir, never polished.",
+}
+_DEFAULT_ADDRESS = "Address the user as 'tum' — never 'aap' — and never switch forms mid-conversation."
+
+# Hindi verbs carry gender ("thak gaya" / "thak gayi"). The chat gets no profile
+# gender, and none is needed: the user's own first-person verbs reveal it.
+_GENDER_RULE = (
+    "GENDER: Use the user's gender ONLY from how they speak about THEMSELVES (main thak gaya/gayi, "
+    "karta/karti hoon, थक चुका/चुकी हूँ). People they talk about (boyfriend, papa, didi) say nothing "
+    "about the user. Until the user's own words show it, phrase lines so gender doesn't show "
+    "(e.g. 'tumhe kaisa lag raha hai?' instead of 'tum kaisa mehsoos kar rahe ho?')."
+)
+
 # ─────────────────────────────────────────────────────────────────────────────
 # PER-DEITY IDENTITY LAYER
 # The per-deity "who am I + my scripture canon" half of the layered prompt lives
@@ -986,80 +1079,91 @@ class LLMService:
             messages.append({"role": role, "content": msg["content"]})
         return messages
 
-    def _detect_lang_instruction(self, query: str, language: str, lang_name: str) -> tuple[str, str]:
+    def _detect_lang_instruction(
+        self,
+        query: str,
+        language: str,
+        lang_name: str,
+        history: list[dict] | None = None,
+        god_id: str | None = None,
+    ) -> tuple[str, str]:
         """
-        Return (lang_instruction, prepend_override) based on the user's ACTUAL message text.
+        Return (lang_instruction, prepend_override) for this turn.
 
-        RULE: Always detect from the actual query first, regardless of the `language` parameter.
-        The `language` param is only a fallback for ambiguous/unrecognised inputs (<=2 words OR
-        no clear language signal in either direction).
-        This ensures "I feel very lonely" -> English even when language="hi-en",
-        and "Agar aawaz na sunai de?" -> Hinglish even when language="en".
+        The reply language comes from the whole conversation (_resolve_chat_language):
+        sticky, switches only after two clear messages in a row. `language` (the app
+        UI language) is used only while nothing clear has been said yet — e.g. a
+        first "hi" or "ok" — and only to pick English vs Hinglish within the script
+        the user is typing in; it never forces Devanagari on a Roman-script typer.
         """
-        # Detect from what the user actually wrote. The `language` param is only a
-        # weak hint and is no longer used to force a language.
-        has_devanagari = bool(re.search(r'[\u0900-\u097F]', query))
-
-        # Mask out language-NEUTRAL words (universal devotional loanwords like "puja",
-        # "aarti", "mantra" + ambiguous commons like "do"/"me") BEFORE measuring the
-        # Hindi signal. They are used in every Indian language and in Indian English,
-        # so they carry no signal \u2014 a lone "puja" must not flip an English sentence to
-        # Hinglish. Devanagari (script) is checked above and is unaffected by this.
-        all_words = [w for w in re.findall(r"[a-zA-Z']+", query.lower()) if w]
-        query_words = {w for w in all_words if w not in _LANGUAGE_NEUTRAL_WORDS}
-        signal_text = " ".join(w for w in all_words if w not in _LANGUAGE_NEUTRAL_WORDS)
-
-        # Romanized-Hindi signal strength. Require >=2 hits before forcing Hinglish
-        # so a single stray token can't flip an English sentence; weaker signals are
-        # left to the model to classify (handles abbreviated/phonetic Hinglish).
-        hindi_signal = len(query_words & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(signal_text))
-
-        # Devanagari \u2192 pure Hindi (unambiguous, hard-set).
-        if has_devanagari:
+        if _OTHER_INDIC_RE.search(query) or (
+            (language or "").lower() == "mr" and re.search(r"[ऀ-ॿ]", query)
+        ):
+            # Regional language (incl. Marathi, which shares Devanagari with Hindi).
             return (
-                "- LANGUAGE (MANDATORY): The user wrote in Hindi Devanagari. "
-                "Respond in pure Hindi using Devanagari script only. Do NOT use Roman script.",
-                "[RESPOND IN HINDI DEVANAGARI SCRIPT]\n",
+                "- LANGUAGE (MANDATORY): Reply in the same language and script the user wrote in. "
+                "Use everyday spoken words, not literary ones.",
+                "[RESPOND IN THE USER'S OWN LANGUAGE AND SCRIPT]\n",
             )
 
-        # Clear romanized-Hindi signal \u2192 Hinglish (hard-set, fast path).
-        if hindi_signal >= 2:
+        resolved = _resolve_chat_language(query, history)
+        address = " ".join((_DEITY_ADDRESS.get(god_id or "", _DEFAULT_ADDRESS), _GENDER_RULE))
+
+        if resolved == "hindi":
             return (
-                "- LANGUAGE (MANDATORY): The user wrote in Hinglish (Roman-script Hindi mixed with "
-                "English). Respond in Hinglish using Roman script ONLY -- no Devanagari. Mix Hindi "
-                "and English the way urban Indians text. "
-                "VOCABULARY RULE: Urban Hinglish avoids heavy literary/Sanskrit Hindi words \u2014 use the "
-                "English equivalent instead (e.g. 'decision' not 'nirnay', 'situation' not 'paristhiti', "
-                "'relation' not 'sambandh', 'nature' not 'prakarti', 'behavior' not 'vyavhar'). "
-                "If a formal Hindi word is unavoidable, immediately follow it with the English in brackets "
-                "\u2014 e.g. 'nirnay (decision)'. Likewise, if a heavy English word appears, follow it with "
-                "simple Hindi in brackets \u2014 e.g. 'consequences (nataije)'. "
-                "CRITICAL SCRIPT RULE: EVERY single word of your reply must be in Roman script \u2014 this "
-                "includes questions, emotional lines, and words of emphasis. Do NOT switch to Devanagari for "
-                "any part of a sentence, not even the closing question. Write the whole reply like "
-                "'tumhe kis baat ka dar sabse zyada sata raha hai?' in Roman \u2014 never render any word, "
-                "especially the question, in Devanagari script.",
-                "[RESPOND IN HINGLISH -- Roman script only, EVERY word incl. questions; absolutely NO Devanagari anywhere]\n",
+                "- LANGUAGE (MANDATORY): This conversation is in Hindi, Devanagari script. Reply in "
+                "Devanagari only. Write the everyday Hindi people actually speak at home — NOT "
+                "textbook/shuddh Hindi. English words Indians normally use stay as they are, written "
+                "in Devanagari (ऑफिस, टेंशन, जॉब, बॉस, एग्ज़ाम). Prefer the spoken word over the "
+                "literary one: हालात not परिस्थिति, फ़ैसला not निर्णय, रिश्ता not संबंध, बहुत not "
+                "अत्यंत, मुश्किल not कठिन, लेकिन not परंतु/किंतु, और not तथा. Never put a translation "
+                "in brackets. The plain-language meaning after a verse is in this same Hindi too. " + address,
+                "[RESPOND IN HINDI DEVANAGARI SCRIPT — everyday spoken Hindi]\n",
             )
 
-        # Roman script with weak/no signal: could be plain English OR abbreviated/
-        # phonetic Hinglish that no wordlist catches. Let the model read the WHOLE
-        # message and mirror the user's language \u2014 this fixes both "100% English got
-        # Hinglish" and "typed Hinglish got English".
+        if resolved == "hinglish":
+            return (
+                "- LANGUAGE (MANDATORY): This conversation is in Hinglish — Roman-script Hindi mixed "
+                "with English, the way Indians text. Reply in Hinglish, Roman script ONLY; EVERY word, "
+                "including the closing question, in Roman — no Devanagari anywhere. "
+                "WORD CHOICE: for each idea use the ONE word a Hinglish speaker would actually say — "
+                "sometimes that is English (decision, situation, tension, job, result, stress), "
+                "sometimes Hindi (rishta, faisla, mushkil, bharosa, thakaan, dil). Avoid literary "
+                "Hindi (nirnay, paristhiti, sambandh, vyavhar, atyant). NEVER add a translation in "
+                "brackets like 'nirnay (decision)' and never say the same word twice in two languages "
+                "— just pick the natural one. If YOUR persona above gives its own fixed Hindi word "
+                "list (e.g. vachan, faisla, nateeja), that list wins over this general rule. The meaning "
+                "line after a verse is in Hinglish too, never English. " + address,
+                "[RESPOND IN HINGLISH — Roman script only, EVERY word; no Devanagari; no bracketed translations]\n",
+            )
+
+        if resolved == "en":
+            return (
+                "- LANGUAGE (MANDATORY): This conversation is in English. Reply ONLY in English — "
+                "no Hindi or Hinglish sentences. Devotional words (puja, mantra, aarti, bhakti) stay "
+                "as they are. Don't assume the user's gender (no 'son', 'daughter', 'brother') unless "
+                "they have told you.",
+                "[RESPOND IN ENGLISH]\n",
+            )
+
+        # Nothing clear yet (first message is "hi", "ok", "🙏", or phonetic Hinglish
+        # no wordlist catches): the model reads the message itself. If it genuinely
+        # can't tell, the app language decides English vs Hinglish.
+        ui = (language or "").lower()
+        default = (
+            "English" if ui == "en"
+            else "Hinglish (Roman script)" if ui in ("hi", "hi-en", "hinglish")
+            else "the language of the message"
+        )
         return (
             "- LANGUAGE (MANDATORY): The user wrote in Roman script. Read the WHOLE message and decide "
             "whether it is English or romanized Hindi (Hinglish), then reply in that SAME language and "
             "script. Romanized, abbreviated or phonetic Hindi counts as Hinglish -- e.g. 'm bhut presan "
             "hu' or 'kaise ho' is Hinglish; 'tell me the answer' or 'how are you doing' is English. "
-            "If the message is English, reply ONLY in English and never default to Hindi/Hinglish. "
-            "If it is Hinglish, reply in Hinglish using Roman script only (no Devanagari). "
-            "VOCABULARY RULE for Hinglish: avoid heavy literary/Sanskrit Hindi words \u2014 use the English "
-            "equivalent instead (e.g. 'decision' not 'nirnay', 'situation' not 'paristhiti', "
-            "'relation' not 'sambandh'). If a formal Hindi word is unavoidable, follow it with the "
-            "English in brackets \u2014 e.g. 'nirnay (decision)'. "
-            "CRITICAL SCRIPT RULE for Hinglish: EVERY word \u2014 including the closing question and any "
-            "emotional line \u2014 must be in Roman script. Never switch to Devanagari for any part of a "
-            "sentence (e.g. write 'tumhe kis baat ka dar hai?' in Roman, never in Devanagari).",
+            f"If the message is too short to tell (hi, ok, hmm, an emoji), reply in {default}. "
+            "If it is Hinglish: Roman script only, EVERY word (no Devanagari); pick the word a "
+            "Hinglish speaker would actually say, English or Hindi, and NEVER add a translation in "
+            "brackets. " + address,
             "[RESPOND IN THE USER'S OWN LANGUAGE -- match their message: English or Hinglish, Roman script only EVERY word, no Devanagari]\n",
         )
 
@@ -1069,6 +1173,7 @@ class LLMService:
         query: str,
         answer: str,
         language: str = "en",
+        history: list[dict] | None = None,
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language."""
         # Suggestions run on the configured provider: native Vertex (Google flash
@@ -1085,27 +1190,51 @@ class LLMService:
         if provider is None:
             return []
 
-        # Script is derived from the QUERY (not the answer) — the query is always
-        # available and unambiguous. Devanagari chars in the query → Devanagari reply;
-        # Roman script query → Roman reply (English or Hinglish matching the query).
+        # Chips follow the CONVERSATION's language (same sticky resolver as the
+        # reply), not the last message alone — after "ok" or "thank you" the query
+        # says nothing, and chips in a different language from the god's reply are
+        # the most visible flip in the UI. With no clear signal yet (or no history
+        # passed) fall back to reading the query's script.
+        resolved = _resolve_chat_language(query, history)
         has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
-        if has_devanagari:
+        if resolved == "hindi":
+            script_rule = (
+                "Write the questions in everyday spoken Hindi, Devanagari script only."
+            )
+        elif resolved == "hinglish":
+            script_rule = (
+                "Write the questions in Hinglish — Roman-script Hindi mixed with English the way "
+                "Indians text (e.g. 'Ab main kya karu?', 'Ghar walon se kaise baat karu?'). Roman "
+                "script ONLY, no Devanagari, no translations in brackets."
+            )
+        elif resolved == "en":
+            script_rule = "Write the questions in English only."
+        elif has_devanagari:
             script_rule = (
                 "Write the questions in Hindi using Devanagari script only."
             )
         else:
+            # Nothing clear yet ("hi", "ok"): the reply already applied the app-
+            # language fallback, so matching the answer keeps chips and reply aligned.
             script_rule = (
-                "Write the questions in Roman script ONLY — absolutely NO Devanagari characters. "
-                "If the user's message is Hinglish (Roman-script Hindi like 'kya karu', 'batao'), "
-                "write Hinglish. If it is English, write English. Mirror the user's exact mix."
+                "Write the questions in the SAME language as the assistant's answer above — English "
+                "or Hinglish — in Roman script ONLY, absolutely NO Devanagari characters."
             )
+        # Language rule goes LAST: a short query like "ha" or "ok" otherwise pulls
+        # the chips to English despite the rule (seen in scripts/lang_eval.py).
         prompt = (
             f"A user asked: {query!r}\n"
             f"The assistant answered: {answer[:400]!r}\n\n"
             f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) the user "
-            f"might naturally ask next. {script_rule} "
+            f"might naturally ask next. "
             f"Keep them punchy — like chip labels, not full sentences. "
-            f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"]."
+            f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"].\n\n"
+            f"LANGUAGE (MANDATORY): {script_rule}"
+            + (
+                " This is the language of the whole conversation — use it even if the user's "
+                "last message above is short or in a different language."
+                if resolved else ""
+            )
         )
         try:
             call = provider.complete(
@@ -1407,7 +1536,14 @@ class LLMService:
         # an explicit instruction — avoids the model guessing and defaulting to
         # Hindi when the deity personality block is written in Hindi/Sanskrit style.
         lang_name = self._lang_config.get_language_name(language) if language not in ("auto", "hi-en") else language
-        lang_instruction, lang_prepend = self._detect_lang_instruction(query, language, lang_name)
+        lang_instruction, lang_prepend = self._detect_lang_instruction(
+            query, language, lang_name, history=history, god_id=persona.id
+        )
+        # Language the conversation is actually in (hi / hinglish / en), for the
+        # code-appended fallback question — the app UI language is often not it.
+        chat_lang = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
+            _resolve_chat_language(query, history) or "", language
+        )
 
         # Inject into system_prompt so Gemini's system_instruction enforces it
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
@@ -1715,12 +1851,13 @@ class LLMService:
             # word cap broke out of the loop above, so a capped reply cannot lose
             # its question either. See _needs_wisdom_question().
             if stage_used == chat_flow.WISDOM and _needs_wisdom_question(emitted_text):
-                question = "\n\n" + _wisdom_question_fallback(language)
+                question = "\n\n" + _wisdom_question_fallback(chat_lang)
                 token_count += 1
                 emitted_text += question
                 logger.info(
                     "wisdom_question_appended",
                     language=language,
+                    chat_lang=chat_lang,
                     served_model=served.get("model"),
                     prose_words=_count_prose_words(emitted_text),
                 )
@@ -1744,6 +1881,7 @@ class LLMService:
                 fell_back=served.get("fell_back"),
                 cache=use_cache,
                 language=language,
+                chat_lang=chat_lang,
                 lang_tag=lang_tag,
                 active_profile=active_profile_id,
             )

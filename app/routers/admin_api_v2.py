@@ -1813,7 +1813,9 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
 
             # Suggested follow-up queries
             try:
-                suggestions = await llm_svc.generate_suggestions(req.query, answer, effective_language)
+                suggestions = await llm_svc.generate_suggestions(
+                    req.query, answer, effective_language, history=history
+                )
                 if suggestions:
                     yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
             except Exception as exc:
