@@ -135,7 +135,7 @@ export default function PromptEditorPage() {
   // Compose only when the open profile is part of the active base/festival test
   // pair; otherwise preview the open profile alone (e.g. editing an inactive one).
   const openInTestPair = (activeBase && profileId === activeBase.id) || (activeFestival && profileId === activeFestival.id);
-  let previewSys, previewAug, previewGrt, previewName;
+  let previewSys, previewAug, previewGrt, previewName, previewProfileId;
   if (openInTestPair && (activeBase || activeFestival)) {
     const baseSys = partFor(activeBase, "system");
     const festSys = partFor(activeFestival, "system");
@@ -147,11 +147,14 @@ export default function PromptEditorPage() {
     previewAug = festAug.trim() ? festAug : partFor(activeBase, "augmented");
     previewGrt = festGrt.trim() ? festGrt : partFor(activeBase, "greeting");
     previewName = [activeBase?.name, activeFestival?.name].filter(Boolean).join(" + ");
+    // The base profile decides the conversation flow (v14 = mood flow) — see llm._MOOD_FLOW_PROFILES.
+    previewProfileId = activeBase?.id;
   } else {
     previewSys = sectionsToText(sys);
     previewAug = sectionsToText(aug);
     previewGrt = sectionsToText(grt);
     previewName = activeProfile?.name;
+    previewProfileId = profileId;
   }
 
   async function handleSave() {
@@ -319,6 +322,7 @@ export default function PromptEditorPage() {
               augTxt={previewAug}
               grtTxt={previewGrt}
               profileName={previewName}
+              profileId={previewProfileId}
             />
           </div>
         )}

@@ -19,7 +19,7 @@ const DEFAULT_GODS = [
   { value: "", label: "All Deities" },
 ];
 
-export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
+export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profileId }) {
   const t = useTheme();
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
@@ -192,6 +192,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName }) {
         system_prompt_override: sysTxt || undefined,
         augmented_query_template_override: augTxt || undefined,
         greeting_template_override: grtTxt || undefined,
+        profile_id: profileId || undefined,  // picks the conversation flow (v14 = mood flow)
         god: god || undefined,
         session_id: sessionId.current,
         model: testModel,             // panel-only test model — never affects production

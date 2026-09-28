@@ -54,13 +54,18 @@ SAFETY = "safety"
 # 100-word WISDOM or a new probing question onto a one-word nod — the least
 # natural turns in scripts/lang_eval.py.
 ACK = "ack"
+# V14 flow (profile v14+, see llm._MOOD_FLOW_PROFILES): no fixed arc. Each reply
+# the model reads what the devotee needs — a way forward, to be heard, or the
+# deity's word — per the V14 prompt's READ THE MOMENT section. Code keeps only
+# the guardrails: the practice turn, ACK, safety, and "never two questions in a row".
+MOOD = "mood"
 
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
     "thanks thank you thx ty dhanyavad dhanyawad shukriya sahi yes yeah ya right "
     "ठीक है हाँ हां जी अच्छा धन्यवाद शुक्रिया हम्म".split()
 )
-_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE)
+_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD)
 
 
 def is_acknowledgment(text: str) -> bool:
@@ -202,3 +207,40 @@ def decide_stage(deity_replies: list[dict]) -> str:
     if phase == "post_wisdom":
         return PRACTICE if post >= LISTEN_TURNS else LISTEN
     return OPEN
+
+
+# ── V14 mood flow ────────────────────────────────────────────────────────────
+# The practice comes at the same point as in the arc (the 6th deity reply:
+# greeting/understand ×2, wisdom, listen ×2, then practice), or earlier when the
+# devotee asks for one — once they have had at least one reply.
+MOOD_PRACTICE_AFTER = UNDERSTAND_TURNS + 1 + LISTEN_TURNS
+_PRACTICE_ASK = re.compile(
+    r"\b(upay|upaay|upaya|upaye|mantra|mantr|puja|pooja|jaap|jap|vrat|remedy|ritual|chant)\b"
+    r"|उपाय|मंत्र|पूजा|जाप|व्रत",
+    re.IGNORECASE,
+)
+
+
+def decide_mood_stage(deity_replies: list[dict], query: str) -> str:
+    """Stage for the next reply under the V14 mood flow: MOOD, or PRACTICE when due."""
+    if _session_flagged(deity_replies):
+        return OPEN
+    replies = [r for r in deity_replies if r.get("stage") != ACK]
+    if any(r.get("stage") == PRACTICE for r in replies):
+        return MOOD                      # one practice per session; the prompt handles "another puja?"
+    if replies and _PRACTICE_ASK.search(query or ""):
+        return PRACTICE
+    if len(replies) >= MOOD_PRACTICE_AFTER:
+        return PRACTICE
+    return MOOD
+
+
+def questions_in_a_row(deity_replies: list[dict]) -> int:
+    """How many of the deity's latest replies, back to back, ended on a question."""
+    n = 0
+    for r in reversed(deity_replies):
+        if (r.get("content") or "").rstrip().rstrip("*_ ").endswith(("?", "？")):
+            n += 1
+        else:
+            break
+    return n

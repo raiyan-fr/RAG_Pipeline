@@ -105,6 +105,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V13_SYSTEM_PROMPT,
     V13_AUGMENTED_TEMPLATE,
     V13_GREETING_TEMPLATE,
+    V14_SYSTEM_PROMPT,
+    V14_AUGMENTED_TEMPLATE,
+    V14_GREETING_TEMPLATE,
 )
 
 
@@ -224,6 +227,14 @@ PROFILES = {
         system_prompt=V13_SYSTEM_PROMPT,
         augmented=V13_AUGMENTED_TEMPLATE,
         greeting=V13_GREETING_TEMPLATE,
+    ),
+    "v14": _profile_record(
+        name="V14 (Read the moment)", type_="base", users="all",
+        desc="V14 — replaces v13's fixed turn-count arc with READ THE MOMENT: each reply meets what the devotee needs now (a way forward, to be heard, or the deity's word). Closing questions optional (max one, never two in a row — code-enforced); counsellor template questions removed; shorter length ceilings. Kept from live v13: identity, language, verse format, safety, the PRACTICE block and one practice per problem. Code runs the mood flow for this profile id (llm._MOOD_FLOW_PROFILES): practice on request or at the arc's usual point, ACK, crisis. INACTIVE until approved — activate by pointing production at v14; roll back by pointing at v13.",
+        active=False,
+        system_prompt=V14_SYSTEM_PROMPT,
+        augmented=V14_AUGMENTED_TEMPLATE,
+        greeting=V14_GREETING_TEMPLATE,
     ),
 }
 
