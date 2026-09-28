@@ -1523,7 +1523,7 @@ class ProfileTestRequest(BaseModel):
     language: str = "en"
     session_id: Optional[str] = None   # enables multi-turn history in the preview chat
     god: Optional[str] = None         # narrow retrieval to a specific deity
-    profile_id: Optional[str] = None
+    profile_id: Optional[str] = None    # the profile being previewed — picks its conversation flow (v14 = mood flow)
     system_prompt_override: Optional[str] = None
     augmented_query_template_override: Optional[str] = None
     greeting_template_override: Optional[str] = None
@@ -1738,6 +1738,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 chat_model_override=test_model_override,
                 apply_production_model=False,
                 stage_result=stage_result,
+                flow_profile_id=req.profile_id,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"

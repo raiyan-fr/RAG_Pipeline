@@ -750,6 +750,19 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # One directive per flow stage, injected per-turn so the model executes exactly
 # the stage the machine chose (see chat_flow.decide_stage). Each defers to the
 # SAFETY rule (Rule 8), which stays a prompt-level override.
+# Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
+# profile id (not a Firestore field) so an admin-panel edit of the profile can
+# never silently drop it. Rollback = point production back at v13.
+_MOOD_FLOW_PROFILES = frozenset({"v14"})
+
+# Appended in the mood flow when the deity's previous reply ended on a question:
+# never two in a row. lang_eval (tune set): fit 3.96 → 4.24, replies ending on a
+# question 64% → 36%.
+_NO_QUESTION_NOTE = (
+    "\n\n[Your last reply asked a question. This reply asks NONE — offer something instead: "
+    "presence, guidance, or your word.]"
+)
+
 _STAGE_DIRECTIVES: dict[str, str] = {
     chat_flow.UNDERSTAND: (
         "\n\n[STAGE — UNDERSTAND: Do NOT quote a verse or give any teaching, advice, "
@@ -824,6 +837,13 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "Do NOT end with a question — end on warmth, so they speak again when they are ready "
         "(this overrides the closing-question rule for this one reply). "
         "EXCEPTION: if a self-harm/hopelessness signal is present, follow the SAFETY rule.]"
+    ),
+    chat_flow.MOOD: (
+        "\n\n[READ THE MOMENT (see CONVERSATION — READ THE MOMENT): from their last message and "
+        "the whole chat, decide what they need right now — a way forward, to be heard, or your word — "
+        "and answer that way. Presence first; a loving elder, never a counsellor. A question only if a "
+        "real person would ask one. EXCEPTION: if a self-harm/hopelessness signal is present, follow "
+        "the SAFETY rule.]"
     ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
@@ -1457,6 +1477,7 @@ class LLMService:
         chat_model_override: dict | None = None,
         apply_production_model: bool = True,
         stage_result: dict | None = None,
+        flow_profile_id: str | None = None,
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -1536,6 +1557,11 @@ class LLMService:
         augmented_template  = profile["augmented_query_template"]
         greeting_template   = profile["greeting_template"]
         active_profile_id   = profile["id"]
+        # "v14+diwali" = base v14 with a festival overlay — the base decides the flow.
+        # flow_profile_id: the admin preview sends prompt TEXT as overrides (id
+        # "override"), so it names the profile it is previewing — otherwise a v14
+        # preview would run the v14 prompt on the old arc.
+        mood_flow = (flow_profile_id or active_profile_id).split("+")[0] in _MOOD_FLOW_PROFILES
 
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
@@ -1580,7 +1606,13 @@ class LLMService:
         system_prompt = deity_block + "\n\n" + system_prompt
         if persona.examples.strip():
             system_prompt += (
-                "\n\nWORKED EXAMPLES — copy these patterns, in your own voice:\n"
+                (
+                    "\n\nWORKED EXAMPLES — for your VOICE and words only. Their question-after-question "
+                    "shape comes from an older conversation flow: how to shape THIS reply comes from "
+                    "READ THE MOMENT above.\n"
+                    if mood_flow else
+                    "\n\nWORKED EXAMPLES — copy these patterns, in your own voice:\n"
+                )
                 + persona.examples
             )
         if persona.behavior_overrides:
@@ -1684,7 +1716,10 @@ class LLMService:
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            stage_used = chat_flow.decide_stage(deity_replies)
+            stage_used = (
+                chat_flow.decide_mood_stage(deity_replies, query)
+                if mood_flow else chat_flow.decide_stage(deity_replies)
+            )
             stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
@@ -1722,6 +1757,8 @@ class LLMService:
         # Last word goes to the stage directive (see ORDERING above).
         if stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used]
+            if stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
+                augmented_query += _NO_QUESTION_NOTE
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})

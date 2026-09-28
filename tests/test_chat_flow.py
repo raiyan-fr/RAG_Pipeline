@@ -185,3 +185,42 @@ def test_ack_never_overrides_open_or_crisis():
     flagged = [_r(chat_flow.SAFETY)]
     assert chat_flow.decide_stage(flagged) == chat_flow.OPEN
     assert chat_flow.apply_ack_exception("ok", flagged, chat_flow.decide_stage(flagged)) == chat_flow.OPEN
+
+
+# ── V14 mood flow ─────────────────────────────────────────────────────────────
+
+def test_mood_flow_defaults_to_mood():
+    assert chat_flow.decide_mood_stage([], "mera mann pareshan hai") == chat_flow.MOOD
+
+
+def test_mood_flow_practice_on_request_after_first_reply():
+    assert chat_flow.decide_mood_stage([], "koi upay batao") == chat_flow.MOOD  # nothing heard yet
+    assert chat_flow.decide_mood_stage([_r(chat_flow.MOOD)], "koi upay batao") == chat_flow.PRACTICE
+    assert chat_flow.decide_mood_stage([_r(chat_flow.MOOD)], "कोई उपाय बताओ") == chat_flow.PRACTICE
+
+
+def test_mood_flow_practice_at_the_arcs_usual_point():
+    replies = [_r(chat_flow.MOOD)] * chat_flow.MOOD_PRACTICE_AFTER
+    assert chat_flow.decide_mood_stage(replies, "hmm theek") == chat_flow.PRACTICE
+    # ACK replies don't count toward it
+    assert chat_flow.decide_mood_stage(replies[:-1] + [_r(chat_flow.ACK)], "achha") == chat_flow.MOOD
+
+
+def test_mood_flow_one_practice_per_session():
+    replies = [_r(chat_flow.MOOD), _r(chat_flow.PRACTICE)] + [_r(chat_flow.MOOD)] * 6
+    assert chat_flow.decide_mood_stage(replies, "koi aur puja?") == chat_flow.MOOD
+
+
+def test_mood_flow_crisis_session_stays_open():
+    assert chat_flow.decide_mood_stage([_r(chat_flow.SAFETY)], "koi upay") == chat_flow.OPEN
+
+
+def test_ack_applies_in_mood_flow():
+    assert chat_flow.apply_ack_exception("ok", [_r(chat_flow.MOOD)], chat_flow.MOOD) == chat_flow.ACK
+
+
+def test_questions_in_a_row():
+    q = {"content": "Kya hua?", "stage": "mood"}
+    s = {"content": "Main yahin hoon.", "stage": "mood"}
+    assert chat_flow.questions_in_a_row([s, q, q]) == 2
+    assert chat_flow.questions_in_a_row([q, s]) == 0

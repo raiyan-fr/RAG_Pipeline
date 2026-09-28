@@ -329,3 +329,29 @@ def test_prompt_test_non_puja_query_no_override():
 
     # Non-puja query should still stream normally
     assert any(e["type"] == "token" for e in events)
+
+
+def test_prompt_test_passes_previewed_profile_to_pick_the_flow():
+    """The panel previews prompt TEXT as overrides; the profile id it names must reach
+    generate_stream, or a v14 preview would run the v14 prompt on the old arc."""
+    app = _make_app()
+    captured = {}
+
+    async def _capture_gen(query, context_chunks, history, language, **kwargs):
+        captured.update(kwargs)
+        yield "ok"
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+
+    with patch("app.dependencies.get_retrieval_service", return_value=_mock_retrieval([])), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm):
+        with TestClient(app) as client:
+            client.post("/admin/api/profiles/test", json={
+                "query": "mann pareshan hai", "profile_id": "v14",
+                "system_prompt_override": "V14 TEXT",
+            })
+
+    assert captured.get("flow_profile_id") == "v14"
+    assert captured.get("system_prompt_override", "").endswith("V14 TEXT")

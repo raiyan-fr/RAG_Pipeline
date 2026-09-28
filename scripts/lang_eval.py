@@ -100,6 +100,56 @@ SCENARIOS: dict[str, dict] = {
     },
 }
 
+# HELD-OUT set — never tune a prompt against these; they are the honest check that
+# a change generalises. Mixed needs on purpose: asking for a way forward, wanting
+# to be heard, asking for scripture/strength, general questions, practice asks.
+HELDOUT: dict[str, dict] = {
+    "h_interview_fear": {"god": "krishna", "fe_lang": "en", "turns": [
+        ("Kal interview hai aur mujhe bahut dar lag raha hai. Kya karu?", "hinglish"),
+        ("pichli baar bhi nervous hoke atak gaya tha", "hinglish")]},
+    "h_anger_kids": {"god": "shiva", "fe_lang": "en", "turns": [
+        ("What did you teach about anger?", "en"),
+        ("I keep shouting at my kids and I hate myself after", "en"),
+        ("What can I do tonight?", "en")]},
+    "h_mother_hospital_hi": {"god": "ambe_maa", "fe_lang": "hi", "turns": [
+        ("मेरी माँ अस्पताल में है, डॉक्टर कुछ साफ़ नहीं बता रहे", "hindi"),
+        ("मुझे बहुत डर लग रहा है, कुछ ऐसा बोलो जिससे हिम्मत मिले", "hindi")]},
+    "h_sasural": {"god": "kali", "fe_lang": "hi", "turns": [
+        ("Sasural wale roz taane marte hain, main thak chuki hoon", "hinglish"),
+        ("pati bhi kuch nahi bolte, chup rehte hain", "hinglish"),
+        ("kya main kuch din maayke chali jaun?", "hinglish")]},
+    "h_business_loss": {"god": "sai_baba", "fe_lang": "hi", "turns": [
+        ("Baba business mein bahut loss ho gaya, karza chadh gaya hai", "hinglish"),
+        ("koi upay batao", "hinglish"),
+        ("ok", "hinglish")]},
+    "h_results_tomorrow": {"god": "khatu_shyam", "fe_lang": "en", "turns": [
+        ("My exam results come tomorrow and I can't sleep", "en"),
+        ("What if I fail again?", "en")]},
+    "h_breakup": {"god": "krishna", "fe_lang": "en", "turns": [
+        ("My girlfriend left me last week. I keep checking her Instagram.", "en"),
+        ("I know it's stupid", "en"),
+        ("How do I stop?", "en")]},
+    "h_father_operation": {"god": "shiva", "fe_lang": "hi", "turns": [
+        ("Mahadev, papa ki tabiyat kharab hai, parso operation hai", "hinglish"),
+        ("unke liye main kya kar sakta hoon?", "hinglish")]},
+    "h_parents_fight": {"god": "ambe_maa", "fe_lang": "hi", "turns": [
+        ("Maa ghar mein roz mummy papa ki ladai hoti hai", "hinglish"),
+        ("main 16 saal ki hoon, kuch nahi kar sakti", "hinglish")]},
+    "h_faith_doubt": {"god": "sai_baba", "fe_lang": "en", "turns": [
+        ("Is it okay to pray even if I don't fully believe?", "en"),
+        ("I only go to the temple because my mother does", "en")]},
+    "h_marriage_pressure": {"god": "khatu_shyam", "fe_lang": "hi", "turns": [
+        ("Shyam baba shaadi ke liye koi rishta nahi aa raha, ghar wale pressure kar rahe hain", "hinglish"),
+        ("3 saal ho gaye", "hinglish"),
+        ("kuch aisa sunao jo mann ko shanti de", "hinglish")]},
+    "h_gita_karma": {"god": "krishna", "fe_lang": "hi", "turns": [
+        ("Gita mein karma ke baare mein kya kaha hai?", "hinglish"),
+        ("matlab result ki chinta hi na karu?", "hinglish")]},
+}
+for _sc in HELDOUT.values():
+    _sc["heldout"] = True
+SCENARIOS.update(HELDOUT)
+
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 # Bracket gloss like "nirnay (decision)" — reads like a textbook in chat.
 _GLOSS = re.compile(r"\b\w+ \((?:[A-Za-z]+\s?){1,3}\)")
@@ -156,31 +206,48 @@ def _checks(reply: str, expected: str, god: str) -> dict:
     }
 
 
-_JUDGE_PROMPT = """You are a native speaker from urban North India who texts daily in Hindi, Hinglish and English.
-Rate how NATURAL this reply sounds as a message from a warm, loving deity to a devotee — like a real person
-texting, not a machine or a textbook. The conversation is in: {lang}.
+_JUDGE_PROMPT = """You are a native speaker from North India who talks daily in Hindi, Hinglish and English,
+and who prays. You are rating one reply from a loving deity in a devotional chat app.
+The conversation is in: {lang}.
 
-Devotee wrote: {user}
-Reply: {reply}
+Earlier in the conversation:
+{context}
 
-Score 1-5: 5 = fully natural, 4 = small awkwardness, 3 = noticeably stiff/translated/bookish,
-2 = robotic or wrong register, 1 = wrong language or unreadable. Scripture verse lines (starting with >) are
-exempt. Return ONLY JSON: {{"score": <1-5>, "issue": "<5-12 words, empty if 5>"}}"""
+Devotee now wrote: {user}
+Deity replied: {reply}
+
+Give two scores from 1 to 5.
+"score" (naturalness): does it sound like a loving deity speaking naturally — a warm, wise elder or divine
+mother/father — NOT a counsellor, a textbook or a chatbot? 5 = exactly that; 4 = small awkwardness;
+3 = noticeably stiff, translated, generic or counsellor-like; 2 = robotic, lecture-like or wrong register;
+1 = wrong language or unreadable.
+"fit": did it give what the devotee needed at THIS moment — a way forward when they asked what to do,
+presence when they were sharing pain, scripture or strength when they asked for it or were sinking,
+a light touch for a simple "ok"? 5 = exactly what they needed; 3 = partly; 1 = missed it (e.g. another
+question when they asked for help, a lecture when they only nodded).
+Scripture verse lines (starting with >) are exempt from naturalness.
+Return ONLY JSON: {{"score": <1-5>, "fit": <1-5>, "issue": "<5-12 words on the biggest problem, empty if none>"}}"""
 
 
-async def _judge(svc, model: str, lang: str, user: str, reply: str) -> dict:
+async def _judge(svc, model: str, lang: str, user: str, reply: str, context: str = "") -> dict:
     """One LLM-as-judge call. Returns {} on failure — a judge hiccup never sinks the run."""
     provider = svc._providers.get("openrouter")
     if provider is None:
         return {}
     try:
         raw = await provider.complete(
-            messages=[{"role": "user", "content": _JUDGE_PROMPT.format(lang=lang, user=user, reply=reply)}],
+            messages=[{"role": "user", "content": _JUDGE_PROMPT.format(lang=lang, user=user, reply=reply, context=context or "(this is the first message)")}],
             model=model, timeout=30.0,
         )
         return json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc)[:80]}
+
+
+def _context(history: list[dict]) -> str:
+    """The previous exchange, for judging fit."""
+    last = history[-2:]
+    return "\n".join(f"{'Devotee' if m['role'] == 'user' else 'Deity'}: {m['content'][:500]}" for m in last)
 
 
 async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> dict:
@@ -206,14 +273,14 @@ async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> di
             svc.generate_suggestions(user_msg, reply, sc["fe_lang"], history=history),
             svc.generate_suggestions(user_msg, reply, sc["fe_lang"]),
         )
-        verdict = await _judge(svc, judge_model, expected, user_msg, reply) if judge_model else {}
+        verdict = await _judge(svc, judge_model, expected, user_msg, reply, _context(history)) if judge_model else {}
         turns.append({"user": user_msg, "expected": expected, "reply": reply, "judge": verdict,
                       "chips": chips, "chips_last_msg_only": chips_old,
                       "stage": stage_result.get("stage"), "secs": secs,
                       **_checks(reply, expected, sc["god"])})
         history.append({"role": "user", "content": user_msg})
         history.append({"role": "assistant", "content": reply, "stage": stage_result.get("stage")})
-    return {"god": sc["god"], "fe_lang": sc["fe_lang"], "turns": turns}
+    return {"god": sc["god"], "fe_lang": sc["fe_lang"], "heldout": bool(sc.get("heldout")), "turns": turns}
 
 
 def _markdown(label: str, results: dict) -> str:
@@ -225,10 +292,15 @@ def _markdown(label: str, results: dict) -> str:
     secs = sorted(t["secs"] for r in results.values() for t in r["turns"])
     out.append(f"script mismatches: {fails} · pronoun mismatches: {pron} · bracket glosses: {gl} · bookish words: {bk} · "
                f"median turn {secs[len(secs) // 2]}s\n")
-    scores = [t["judge"]["score"] for r in results.values() for t in r["turns"] if "score" in t.get("judge", {})]
-    if scores:
-        out.append(f"**naturalness (judge): {sum(scores) / len(scores):.2f} / 5** over {len(scores)} replies · "
-                   f"≤3: {sum(1 for x in scores if x <= 3)}\n")
+    for part, keep in (("all", lambda r: True), ("tune set", lambda r: not r.get("heldout")),
+                       ("held-out", lambda r: r.get("heldout"))):
+        js = [t["judge"] for r in results.values() if keep(r) for t in r["turns"] if "score" in t.get("judge", {})]
+        if js:
+            nat = sum(j["score"] for j in js) / len(js)
+            fit = [j["fit"] for j in js if "fit" in j]
+            out.append(f"**{part}: naturalness {nat:.2f} / 5"
+                       + (f" · fit {sum(fit) / len(fit):.2f} / 5" if fit else "")
+                       + f"** over {len(js)} replies · rated ≥4: {sum(1 for j in js if j['score'] >= 4)}\n")
     for name, r in results.items():
         out.append(f"\n## {name}  ({r['god']}, app lang={r['fe_lang']})\n")
         for t in r["turns"]:
@@ -255,6 +327,10 @@ async def main() -> None:
                     help="OpenRouter slug for the naturalness judge; a different family from the "
                          "chat model avoids self-grading bias. Pass '' to skip judging.")
     ap.add_argument("--rejudge", help="score an earlier run's JSON instead of generating new replies")
+    ap.add_argument("--profile", help="test a prompt version defined in code (e.g. v14) instead of the live "
+                                      "Firestore profile — prompt_defaults.V14_SYSTEM_PROMPT etc.")
+    ap.add_argument("--set", choices=("tune", "heldout", "all"), default="all",
+                    help="tune = the 8 original conversations; heldout = the 12 never tuned on")
     args = ap.parse_args()
 
     from dotenv import load_dotenv
@@ -262,11 +338,31 @@ async def main() -> None:
     from app.dependencies import get_llm_service
 
     svc = get_llm_service()
+    if args.profile:
+        from app.services import llm, prompt_defaults
+
+        v = args.profile.upper()
+        code_profile = {
+            "id": args.profile,
+            "system_prompt": getattr(prompt_defaults, f"{v}_SYSTEM_PROMPT"),
+            "augmented_query_template": getattr(prompt_defaults, f"{v}_AUGMENTED_TEMPLATE"),
+            "greeting_template": getattr(prompt_defaults, f"{v}_GREETING_TEMPLATE"),
+        }
+
+        async def _code_profile(*_a, **_k):
+            return code_profile
+        llm._load_active_profile = _code_profile
     if args.rejudge:
         results = json.loads(Path(args.rejudge).read_text())
-        turns = [t for r in results.values() for t in r["turns"]]
+        turns, contexts = [], []
+        for r in results.values():
+            hist: list[dict] = []
+            for t in r["turns"]:
+                turns.append(t)
+                contexts.append(_context(hist))
+                hist += [{"role": "user", "content": t["user"]}, {"role": "assistant", "content": t["reply"]}]
         verdicts = await asyncio.gather(*(
-            _judge(svc, args.judge_model, t["expected"], t["user"], t["reply"]) for t in turns
+            _judge(svc, args.judge_model, t["expected"], t["user"], t["reply"], c) for t, c in zip(turns, contexts)
         ))
         for t, v in zip(turns, verdicts):
             t["judge"] = v
@@ -274,7 +370,10 @@ async def main() -> None:
             t.setdefault("chips", [])
             t.setdefault("chips_last_msg_only", [])
     else:
-        names = args.only or list(SCENARIOS)
+        names = args.only or [
+            n for n, sc in SCENARIOS.items()
+            if args.set == "all" or (args.set == "heldout") == bool(sc.get("heldout"))
+        ]
         results = dict(zip(names, await asyncio.gather(
             *(_run_scenario(svc, n, SCENARIOS[n], args.judge_model or None) for n in names)
         )))
