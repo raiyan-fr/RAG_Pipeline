@@ -97,3 +97,21 @@ async def test_chips_follow_conversation_not_last_message():
     await svc.generate_suggestions("ok", "answer", "en", history=h)
     prompt = provider.complete.call_args.kwargs["messages"][0]["content"]
     assert "Hinglish" in prompt and "English only" not in prompt
+
+
+def test_devanagari_must_dominate():
+    assert _classify_message("Jai Shri Krishna, mera mann bahut pareshan hai 🙏 राधे") == "hinglish"
+    assert _classify_message("boss हर दिन सबके सामने डांटता है") == "hindi"
+
+
+def test_word_on_both_lists_counts_once():
+    # "kya" is in the regex AND the wordlist — one word is not clear Hinglish.
+    assert _classify_message("kya?") is None
+
+
+def test_pronoun_follows_persona():
+    for god, form in (("sai_baba", "'tu'"), ("khatoo_shyam", "'tu'"), ("kali", "'tu'"),
+                      ("krishna", "'tum'"), ("shiva", "'tum'"), ("ambe_maa", "'tum'")):
+        assert form in llm._address_rule(god), god
+    assert "'tum'" in llm._address_rule("some_new_god")
+

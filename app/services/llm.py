@@ -175,13 +175,18 @@ _OTHER_INDIC_RE = re.compile("|".join(p for _, p in _INDIC_SCRIPT_TAGS))
 
 def _classify_message(text: str) -> str | None:
     """"hindi" (Devanagari) | "hinglish" | "en" | None (too short/unclear to tell)."""
-    if re.search(r"[ऀ-ॿ]", text):
+    # Devanagari must be the main script: "Jai Shri Krishna 🙏 राधे" or an English
+    # line quoting a mantra is still a Roman-script message.
+    devanagari = len(re.findall(r"[ऀ-ॿ]", text))
+    if devanagari and devanagari >= len(re.findall(r"[a-zA-Z]", text)):
         return "hindi"
-    words = [w for w in re.findall(r"[a-zA-Z']+", text.lower()) if w not in _LANGUAGE_NEUTRAL_WORDS]
-    hindi = len(set(words) & _HINDI_ROMAN_WORDS) + len(_LATIN_HINDI_RE.findall(" ".join(words)))
+    words = {w for w in re.findall(r"[a-zA-Z']+", text.lower()) if w not in _LANGUAGE_NEUTRAL_WORDS}
+    # DISTINCT Hindi words — a word on both lists ("kya", "accha") used to count
+    # twice, so a lone "kya?" read as clear Hinglish.
+    hindi = sum(1 for w in words if w in _HINDI_ROMAN_WORDS or _LATIN_HINDI_RE.fullmatch(w))
     if hindi >= 2:
         return "hinglish"
-    if hindi == 0 and len(set(words) & _ENGLISH_FUNCTION_WORDS) >= 2:
+    if hindi == 0 and len(words & _ENGLISH_FUNCTION_WORDS) >= 2:
         return "en"
     return None
 
@@ -217,28 +222,36 @@ def _resolve_chat_language(query: str, history: list[dict] | None) -> str | None
 # Which pronoun each deity uses for the devotee in Hindi/Hinglish. One form, never
 # mixed — drifting between "aap", "tum" and "tu" inside one conversation is what
 # makes the god sound machine-written. "aap" is never used: it puts distance
-# between a god and their child. Pronoun ONLY — endearments (beta / bhakt /
-# mere bachche) are a deliberate per-persona choice and stay in the persona.
+# between a god and their child. Pronoun ONLY — tone and endearments (beta /
+# bhakt / mere bachche) are deliberate per-persona choices and stay in the persona.
+# Follows the persona MDs in rag_prompt_versions/present/: Kali (a mother to her
+# own child), Sai Baba ("main tere saath hoon") and Khatu Shyam (rustic, "tu akela
+# nahi rahega") are written in "tu"; Krishna (sakha), Shiva and Ambe Maa in "tum".
 # Keyed by the canonical persona id from prompt_deities.
-_DEITY_ADDRESS: dict[str, str] = {
-    # Sakha — the friend who teaches Arjun as an equal.
-    "krishna": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Speak like a close "
-               "friend who also knows everything.",
-    # Haare ka Sahara — steady, protective.
-    "khatoo_shyam": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Steady and "
-                    "protective.",
-    # Adiyogi / Bholenath — few words, calm, still.
-    "shiva": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Few words, calm and "
-             "direct.",
-    # Fierce mother — 'tu' is the intimate register a mother uses with her own child.
-    "kali": "Always call the user 'tu' (tujhe, tera, teri) — never 'aap', never switch to 'tum'. The fierce, "
-            "intimate way a mother talks to her own child.",
-    "ambe_maa": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu'. Soft and motherly.",
-    # Fakir of Shirdi — plain, earthy speech.
-    "sai_baba": "Always call the user 'tum' (tumhe, tumhara) — never 'aap', never 'tu', even if an example "
-                "above uses another form. Plain, earthy words like an old fakir, never polished.",
+_DEITY_PRONOUN: dict[str, str] = {
+    "kali": "tu",
+    "sai_baba": "tu",
+    "khatoo_shyam": "tu",
+    "krishna": "tum",
+    "shiva": "tum",
+    "ambe_maa": "tum",
 }
-_DEFAULT_ADDRESS = "Address the user as 'tum' — never 'aap' — and never switch forms mid-conversation."
+# Both scripts: with only Roman examples, Devanagari replies drifted ("तेरे लिए"
+# from a "tum" deity — caught by scripts/lang_eval.py).
+_PRONOUN_FORMS = {
+    "tu": "'tu' / 'तू' (tujhe/तुझे, tera/तेरा, teri/तेरी, tere/तेरे)",
+    "tum": "'tum' / 'तुम' (tumhe/तुम्हें, tumhara/तुम्हारा, tumhari/तुम्हारी, tumhare/तुम्हारे)",
+}
+
+
+def _address_rule(god_id: str | None) -> str:
+    form = _PRONOUN_FORMS[_DEITY_PRONOUN.get(god_id or "", "tum")]
+    return (
+        f"Always call the user {form} — never 'aap'/'आप', and never switch forms mid-conversation, "
+        "even if an example above uses another form. (Plural 'tum dono' for the user plus someone "
+        "else is fine.)"
+    )
+
 
 # Hindi verbs carry gender ("thak gaya" / "thak gayi"). The chat gets no profile
 # gender, and none is needed: the user's own first-person verbs reveal it.
@@ -246,7 +259,7 @@ _GENDER_RULE = (
     "GENDER: Use the user's gender ONLY from how they speak about THEMSELVES (main thak gaya/gayi, "
     "karta/karti hoon, थक चुका/चुकी हूँ). People they talk about (boyfriend, papa, didi) say nothing "
     "about the user. Until the user's own words show it, phrase lines so gender doesn't show "
-    "(e.g. 'tumhe kaisa lag raha hai?' instead of 'tum kaisa mehsoos kar rahe ho?')."
+    "(e.g. 'kaisa lag raha hai?' instead of 'kaisa mehsoos kar rahe/rahi ho?')."
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1107,7 +1120,7 @@ class LLMService:
             )
 
         resolved = _resolve_chat_language(query, history)
-        address = " ".join((_DEITY_ADDRESS.get(god_id or "", _DEFAULT_ADDRESS), _GENDER_RULE))
+        address = " ".join((_address_rule(god_id), _GENDER_RULE))
 
         if resolved == "hindi":
             return (
@@ -1541,8 +1554,11 @@ class LLMService:
         )
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.
+        # Nothing clear yet on a Hindi-UI app: the reply went out in Roman Hinglish
+        # (see _detect_lang_instruction), so the question must too — not Devanagari.
         chat_lang = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
-            _resolve_chat_language(query, history) or "", language
+            _resolve_chat_language(query, history) or "",
+            "hi-en" if (language or "").lower() in ("hi", "hinglish") else language,
         )
 
         # Inject into system_prompt so Gemini's system_instruction enforces it
@@ -1711,7 +1727,7 @@ class LLMService:
             re.IGNORECASE,
         )
         _ANSWER_START_RE = re.compile(
-            r"^\s*[\"“']?(main|mein|mera|mere|mujhe|tum|aap|i|dear|my\s+dear|[\u0900-\u097F])\b",
+            r"^\s*[\"“']?(main|mein|mera|mere|mujhe|tum|tu|tujhe|tera|teri|aap|i|dear|my\s+dear|[\u0900-\u097F])\b",
             re.IGNORECASE,
         )
         _PARTIAL_MARKERS = (
