@@ -147,3 +147,41 @@ def test_tagged_wisdom_with_verse_behaves_same_as_untagged():
     # tagged and legacy paths agree.
     replies = [TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_UNDERSTAND, TAGGED_WISDOM_WITH_VERSE]
     assert decide_stage(replies) == LISTEN
+
+
+# ── ACK exception: a bare "ok" gets a short reply outside the arc ─────────────
+from app.services import chat_flow  # noqa: E402
+
+def _r(stage):
+    return {"content": "...", "stage": stage}
+
+
+def test_is_acknowledgment():
+    for t in ("ok", "thank you", "haan ji", "🙏", "हाँ", "theek hai", "Thanks!"):
+        assert chat_flow.is_acknowledgment(t), t
+    for t in ("ok but what should I do", "mera boss", "thank you, par ab kya karu main"):
+        assert not chat_flow.is_acknowledgment(t), t
+
+
+def test_ack_replaces_due_arc_stage():
+    replies = [_r(chat_flow.UNDERSTAND), _r(chat_flow.UNDERSTAND)]
+    assert chat_flow.decide_stage(replies) == chat_flow.WISDOM
+    assert chat_flow.apply_ack_exception("ok", replies, chat_flow.WISDOM) == chat_flow.ACK
+    assert chat_flow.apply_ack_exception("mera boss daantta hai", replies, chat_flow.WISDOM) == chat_flow.WISDOM
+
+
+def test_ack_reply_does_not_advance_the_arc():
+    replies = [_r(chat_flow.UNDERSTAND), _r(chat_flow.UNDERSTAND), _r(chat_flow.ACK)]
+    assert chat_flow.decide_stage(replies) == chat_flow.WISDOM  # wisdom still due
+
+
+def test_second_ack_in_a_row_resumes_the_arc():
+    replies = [_r(chat_flow.UNDERSTAND), _r(chat_flow.UNDERSTAND), _r(chat_flow.ACK)]
+    assert chat_flow.apply_ack_exception("ok", replies, chat_flow.WISDOM) == chat_flow.WISDOM
+
+
+def test_ack_never_overrides_open_or_crisis():
+    assert chat_flow.apply_ack_exception("ok", [], chat_flow.OPEN) == chat_flow.OPEN
+    flagged = [_r(chat_flow.SAFETY)]
+    assert chat_flow.decide_stage(flagged) == chat_flow.OPEN
+    assert chat_flow.apply_ack_exception("ok", flagged, chat_flow.decide_stage(flagged)) == chat_flow.OPEN

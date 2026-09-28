@@ -33,6 +33,8 @@
 """Deterministic UNDERSTAND→WISDOM→LISTEN→PRACTICE stage machine (see llm.py)."""
 from __future__ import annotations
 
+import re
+
 from app.services import safety
 
 # Stage names (also the keys of llm.py's _STAGE_DIRECTIVES).
@@ -46,6 +48,37 @@ OPEN = "open"      # terminal open-conversation phase after the one practice
 # never calls the model). decide_stage() reads it back to keep the rest of the
 # session out of the teaching arc. See _session_flagged().
 SAFETY = "safety"
+# A short reply to a bare "ok" / "haan" / "thank you". It sits OUTSIDE the arc:
+# decide_stage() skips these replies, so the next real message gets exactly the
+# stage that was due. Product exception (2026-09-28): the arc forced a full
+# 100-word WISDOM or a new probing question onto a one-word nod — the least
+# natural turns in scripts/lang_eval.py.
+ACK = "ack"
+
+_ACK_WORDS = frozenset(
+    "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
+    "thanks thank you thx ty dhanyavad dhanyawad shukriya sahi yes yeah ya right "
+    "ठीक है हाँ हां जी अच्छा धन्यवाद शुक्रिया हम्म".split()
+)
+_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE)
+
+
+def is_acknowledgment(text: str) -> bool:
+    """True for "ok", "thank you", "haan ji", "🙏", "हाँ" — a nod, not new information."""
+    words = re.findall(r"[a-zA-Z]+|[\u0900-\u097F]+", (text or "").lower())
+    return len(words) <= 4 and all(w in _ACK_WORDS for w in words)
+
+
+def apply_ack_exception(query: str, deity_replies: list[dict], stage: str) -> str:
+    """ACK instead of the due arc stage when the user only nodded. Never twice in a
+    row — a second "ok" means "go on", so the arc resumes and nothing can stall."""
+    if (
+        stage in _ARC_STAGES
+        and is_acknowledgment(query)
+        and not (deity_replies and deity_replies[-1].get("stage") == ACK)
+    ):
+        return ACK
+    return stage
 
 # Cadence per the product spec: 2 understanding replies, then 1 wisdom, then 2
 # listening, then 1 practice — then OPEN conversation (no repeat).
@@ -148,6 +181,8 @@ def decide_stage(deity_replies: list[dict]) -> str:
     post = 0               # replies given since this cycle's wisdom landed
 
     for reply in deity_replies:
+        if reply.get("stage") == ACK:
+            continue                             # outside the arc — see ACK
         if phase == "understand":
             if _wisdom_landed(reply):
                 phase, post = "post_wisdom", 0   # wisdom actually landed
