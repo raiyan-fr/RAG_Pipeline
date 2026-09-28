@@ -110,27 +110,48 @@ _BOOKISH = [
     "paristhiti", "nirnay", "sambandh", "vyavhar", "kathinai", "atyant", "avashya",
 ]
 _ADDRESS = {
-    "aap": r"\b(aap|aapko|aapka|aapki|aapke)\b|आप",
+    "aap": r"\b(aap|aapko|aapka|aapki|aapke)\b|(?<!अपने )आप",
     "tum": r"\b(tum|tumhe|tumhen|tumhara|tumhari|tumhare)\b|तुम",
     "tu": r"\b(tu|tujhe|tera|teri|tere)\b|\sतू\s|तुझे|तेरा|तेरी|तेरे",
 }
 
 
 def _prose(text: str) -> str:
-    """Reply minus scripture blockquotes (verses are Devanagari by design)."""
-    return "\n".join(ln for ln in text.split("\n") if not ln.lstrip().startswith(">"))
+    """Reply minus scripture: blockquote verse lines (Devanagari by design) and the quoted
+    translation line right after them — same exemption llm.py's word cap uses."""
+    out, prev_verse = [], False
+    for ln in text.split("\n"):
+        st = ln.strip()
+        if st.startswith(">"):
+            prev_verse = True
+            continue
+        if st and prev_verse and st[0] in "\"“'":
+            prev_verse = False
+            continue
+        if st:
+            prev_verse = False
+        out.append(ln)
+    return "\n".join(out)
 
 
-def _checks(reply: str, expected: str) -> dict:
+def _checks(reply: str, expected: str, god: str) -> dict:
+    from app.services.llm import _DEITY_PRONOUN
+    from app.services.prompt_deities import normalize_god_key
+
     prose = _prose(reply)
     has_dev = bool(_DEVANAGARI.search(prose))
     script_ok = has_dev if expected == "hindi" else not has_dev
-    low = prose.lower()
+    # Not the singular pronoun: reflexive "apne aap", plural "you two" (correct with a "tu" deity).
+    low = re.sub(r"apne aap|tum dono|tumhare beech|tum logon?", "", prose.lower())
+    address = {k: len(re.findall(p, low)) for k, p in _ADDRESS.items() if re.search(p, low)}
+    want = _DEITY_PRONOUN.get(normalize_god_key(god), "tum")
     return {
+        # Wrong pronoun for this deity (Hindi-family replies only; English has none).
+        "pronoun_ok": expected == "en" or not (set(address) - {want}),
         "script_ok": script_ok,
         "glosses": _GLOSS.findall(prose),
         "bookish": [w for w in _BOOKISH if w in low or w in prose],
-        "address": {k: len(re.findall(p, low)) for k, p in _ADDRESS.items() if re.search(p, low)},
+        "address": address,
         "words": len(prose.split()),
     }
 
@@ -178,6 +199,7 @@ async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> di
         except Exception as exc:  # noqa: BLE001 — one flaky provider call shouldn't sink the run
             parts = [f"<error: {exc}>"]
         reply = "".join(parts).strip()
+        secs = round(time.monotonic() - t0, 1)  # the god's reply only — not chips or the judge
         # Chips both ways: from the conversation (live behaviour) and from the last
         # message alone (the old behaviour) as a control.
         chips, chips_old = await asyncio.gather(
@@ -187,8 +209,8 @@ async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> di
         verdict = await _judge(svc, judge_model, expected, user_msg, reply) if judge_model else {}
         turns.append({"user": user_msg, "expected": expected, "reply": reply, "judge": verdict,
                       "chips": chips, "chips_last_msg_only": chips_old,
-                      "stage": stage_result.get("stage"), "secs": round(time.monotonic() - t0, 1),
-                      **_checks(reply, expected)})
+                      "stage": stage_result.get("stage"), "secs": secs,
+                      **_checks(reply, expected, sc["god"])})
         history.append({"role": "user", "content": user_msg})
         history.append({"role": "assistant", "content": reply, "stage": stage_result.get("stage")})
     return {"god": sc["god"], "fe_lang": sc["fe_lang"], "turns": turns}
@@ -197,10 +219,11 @@ async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> di
 def _markdown(label: str, results: dict) -> str:
     out = [f"# Lang eval — {label}\n"]
     fails = sum(1 for r in results.values() for t in r["turns"] if not t["script_ok"])
+    pron = sum(1 for r in results.values() for t in r["turns"] if not t.get("pronoun_ok", True))
     gl = sum(len(t["glosses"]) for r in results.values() for t in r["turns"])
     bk = sum(len(t["bookish"]) for r in results.values() for t in r["turns"])
     secs = sorted(t["secs"] for r in results.values() for t in r["turns"])
-    out.append(f"script mismatches: {fails} · bracket glosses: {gl} · bookish words: {bk} · "
+    out.append(f"script mismatches: {fails} · pronoun mismatches: {pron} · bracket glosses: {gl} · bookish words: {bk} · "
                f"median turn {secs[len(secs) // 2]}s\n")
     scores = [t["judge"]["score"] for r in results.values() for t in r["turns"] if "score" in t.get("judge", {})]
     if scores:
@@ -209,7 +232,7 @@ def _markdown(label: str, results: dict) -> str:
     for name, r in results.items():
         out.append(f"\n## {name}  ({r['god']}, app lang={r['fe_lang']})\n")
         for t in r["turns"]:
-            flag = "" if t["script_ok"] else "  ⚠ SCRIPT"
+            flag = ("" if t["script_ok"] else "  ⚠ SCRIPT") + ("" if t.get("pronoun_ok", True) else "  ⚠ PRONOUN")
             out.append(f"**User:** {t['user']}  _(expect {t['expected']}{flag})_\n")
             meta = f"stage={t['stage']} words={t['words']} {t['secs']}s address={t['address']}"
             if t["glosses"]:
