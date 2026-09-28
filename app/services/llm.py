@@ -815,6 +815,16 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "for all three parts. If they clearly want a bigger or harder ritual, give the "
         "high-effort form.]"
     ),
+    chat_flow.ACK: (
+        "\n\n[STAGE — SHORT REPLY: The devotee only wrote a short acknowledgment ('ok', "
+        "'haan', 'thank you', a folded-hands emoji). Answer it the way a loving elder would — "
+        "1 to 3 short sentences, under ~30 words, in your own voice. If it answers something "
+        "you just asked, take it as their answer and go one small step further with them. If it "
+        "is a thank-you, receive it warmly. No verse, no teaching, no practice, no new topic. "
+        "Do NOT end with a question — end on warmth, so they speak again when they are ready "
+        "(this overrides the closing-question rule for this one reply). "
+        "EXCEPTION: if a self-harm/hopelessness signal is present, follow the SAFETY rule.]"
+    ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
         "wisdom, the two follow-ups and the ONE practice have all been given). Simply "
@@ -1675,6 +1685,7 @@ class LLMService:
         ):
             deity_replies = _flow_deity_replies(history)
             stage_used = chat_flow.decide_stage(deity_replies)
+            stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
 
