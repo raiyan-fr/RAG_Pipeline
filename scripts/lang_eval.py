@@ -10,13 +10,17 @@ Hindi / Hinglish / English sounds. That needs a real model and a human (or
 Claude) reading the output — a unit test can only check the deterministic bits
 (those live in tests/test_lang_detection.py).
 
-Retrieval is skipped (chunks=[]) — language/register doesn't depend on it, and
-it keeps runs cheap and repeatable. Reads Firestore; never writes.
+Retrieval is skipped (chunks=[]) by default; pass --rag to retrieve the same
+passages production does (it always gets 5 per turn — 656/656 turns, Sep 2026).
+Compare prompt versions WITH --rag: a prompt that grounds verses in the passages
+behaves very differently without them. Reads Firestore; never writes.
 
 Usage:
     python scripts/lang_eval.py --label baseline --out /tmp/lang_eval
     python scripts/lang_eval.py --label after --out /tmp/lang_eval --only hinglish_short_acks
     python scripts/lang_eval.py --label quick --out /tmp/lang_eval --judge-model ''   # no judge
+    python scripts/lang_eval.py --label comp --out /tmp/lang_eval --rag --set heldout \
+        --profile companion --prompt-file companion_system_prompt.txt
 """
 import argparse
 import asyncio
@@ -250,7 +254,7 @@ def _context(history: list[dict]) -> str:
     return "\n".join(f"{'Devotee' if m['role'] == 'user' else 'Deity'}: {m['content'][:500]}" for m in last)
 
 
-async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> dict:
+async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None, retrieval=None) -> dict:
     history: list[dict] = []
     turns = []
     for user_msg, expected in sc["turns"]:
@@ -258,8 +262,12 @@ async def _run_scenario(svc, name: str, sc: dict, judge_model: str | None) -> di
         parts = []
         t0 = time.monotonic()
         try:
+            chunks = []
+            if retrieval is not None:  # same query building as routers/chat.py
+                from app.services.retrieval import build_contextual_query
+                chunks = await retrieval.retrieve(build_contextual_query(user_msg, history), god=sc["god"])
             async for tok in svc.generate_stream(
-                user_msg, [], history, sc["fe_lang"], god=sc["god"],
+                user_msg, chunks, history, sc["fe_lang"], god=sc["god"],
                 uid="lang-eval", stage_result=stage_result,
             ):
                 parts.append(tok)
@@ -329,6 +337,9 @@ async def main() -> None:
     ap.add_argument("--rejudge", help="score an earlier run's JSON instead of generating new replies")
     ap.add_argument("--profile", help="test a prompt version defined in code (e.g. v14) instead of the live "
                                       "Firestore profile — prompt_defaults.V14_SYSTEM_PROMPT etc.")
+    ap.add_argument("--rag", action="store_true", help="retrieve scripture passages per turn, like production")
+    ap.add_argument("--prompt-file", help="system prompt text for --profile (e.g. the companion prompt, not in "
+                                          "prompt_defaults); augmented/greeting templates come from V14")
     ap.add_argument("--set", choices=("tune", "heldout", "all"), default="all",
                     help="tune = the 8 original conversations; heldout = the 12 never tuned on")
     args = ap.parse_args()
@@ -338,16 +349,28 @@ async def main() -> None:
     from app.dependencies import get_llm_service
 
     svc = get_llm_service()
+    retrieval = None
+    if args.rag:
+        from app.dependencies import get_retrieval_service
+        retrieval = get_retrieval_service()
     if args.profile:
         from app.services import llm, prompt_defaults
 
         v = args.profile.upper()
-        code_profile = {
-            "id": args.profile,
-            "system_prompt": getattr(prompt_defaults, f"{v}_SYSTEM_PROMPT"),
-            "augmented_query_template": getattr(prompt_defaults, f"{v}_AUGMENTED_TEMPLATE"),
-            "greeting_template": getattr(prompt_defaults, f"{v}_GREETING_TEMPLATE"),
-        }
+        if args.prompt_file:  # e.g. --profile companion --prompt-file companion.txt
+            code_profile = {
+                "id": args.profile,
+                "system_prompt": Path(args.prompt_file).read_text(),
+                "augmented_query_template": prompt_defaults.V14_AUGMENTED_TEMPLATE,
+                "greeting_template": prompt_defaults.V14_GREETING_TEMPLATE,
+            }
+        else:
+            code_profile = {
+                "id": args.profile,
+                "system_prompt": getattr(prompt_defaults, f"{v}_SYSTEM_PROMPT"),
+                "augmented_query_template": getattr(prompt_defaults, f"{v}_AUGMENTED_TEMPLATE"),
+                "greeting_template": getattr(prompt_defaults, f"{v}_GREETING_TEMPLATE"),
+            }
 
         async def _code_profile(*_a, **_k):
             return code_profile
@@ -375,7 +398,7 @@ async def main() -> None:
             if args.set == "all" or (args.set == "heldout") == bool(sc.get("heldout"))
         ]
         results = dict(zip(names, await asyncio.gather(
-            *(_run_scenario(svc, n, SCENARIOS[n], args.judge_model or None) for n in names)
+            *(_run_scenario(svc, n, SCENARIOS[n], args.judge_model or None, retrieval) for n in names)
         )))
 
     out = Path(args.out)

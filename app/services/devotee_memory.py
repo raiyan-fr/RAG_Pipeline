@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from google.cloud.firestore_v1 import AsyncClient
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.utils.logging import get_logger
 
@@ -66,7 +67,14 @@ async def set_memory(db: AsyncClient, uid: str, god: str, memory: str) -> None:
         return
     try:
         await _ref(db, uid, god).set(
-            {"memory": (memory or "").strip(), "updated_at": datetime.now(timezone.utc)},
+            {
+                "memory": (memory or "").strip(),
+                "updated_at": datetime.now(timezone.utc),
+                # Stored so account deletion can find every deity's note by uid
+                # (see delete_memory) — never used for reads.
+                "uid": uid,
+                "god": god,
+            },
             merge=True,
         )
     except Exception as exc:  # noqa: BLE001
@@ -83,10 +91,11 @@ async def delete_memory(db: AsyncClient, uid: str, god: str | None = None) -> No
         if god:
             await _ref(db, uid, god).delete()
             return
-        # All deities for this uid: doc ids are f"{uid}__{god}".
-        stream = db.collection(_COLLECTION).where("__name__", ">=", f"{uid}__").where(
-            "__name__", "<", f"{uid}__"
-        ).stream()
+        # All deities for this uid. Match on the uid field every note carries
+        # (set_memory): Firestore rejects a __name__ range given as plain strings
+        # ("400 __key__ filter value must be a Key"), and the except below
+        # swallowed that, so account deletion silently removed nothing.
+        stream = db.collection(_COLLECTION).where(filter=FieldFilter("uid", "==", uid)).stream()
         async for doc in stream:
             await doc.reference.delete()
     except Exception as exc:  # noqa: BLE001
