@@ -326,6 +326,87 @@ def _markdown(label: str, results: dict) -> str:
     return "\n".join(out)
 
 
+# ── Two visits (memory v2) ────────────────────────────────────────────────────
+# Visit 1 → the real summariser writes the note (held in memory, never Firestore)
+# → visit 2 some days later, played WITH the note and WITHOUT it (control), so
+# the judge scores what memory adds. Needs a memory profile (--profile v14 or
+# companion; v13 never uses memory).
+VISITS: dict[str, dict] = {
+    "v_interview_returns": {"god": "krishna", "fe_lang": "en", "days": 4,
+        "visit1": ["Kal interview hai, bahut dar lag raha hai", "pichli baar bhi nervous hoke atak gaya tha",
+                   "koi upay batao"],
+        "visit2": ["Radhe Radhe"]},
+    "v_father_surgery_returns": {"god": "shiva", "fe_lang": "en", "days": 3,
+        "visit1": ["My father has surgery on Friday", "I'm scared something will go wrong"],
+        "visit2": ["hi Mahadev"]},
+    "v_new_problem": {"god": "sai_baba", "fe_lang": "hi", "days": 6,
+        "visit1": ["Baba business mein bahut loss ho gaya", "karza bhi chadh gaya hai", "koi upay batao"],
+        "visit2": ["Baba ek nayi pareshani hai, beti ki tabiyat kharab hai"]},
+}
+
+
+async def _turn(svc, retrieval, sc, history, msg, **kw) -> tuple[str, str | None]:
+    chunks = []
+    if retrieval is not None:
+        from app.services.retrieval import build_contextual_query
+        chunks = await retrieval.retrieve(build_contextual_query(msg, history), god=sc["god"])
+    stage_result: dict = {}
+    parts = [t async for t in svc.generate_stream(
+        msg, chunks, history, sc["fe_lang"], god=sc["god"], uid="lang-eval", stage_result=stage_result, **kw)]
+    return "".join(parts).strip(), stage_result.get("stage")
+
+
+async def _run_visits(svc, name, sc, judge_model, retrieval) -> dict:
+    import datetime as dt
+
+    from app.services import devotee_memory
+
+    history: list[dict] = []
+    v1 = []
+    for msg in sc["visit1"]:
+        reply, stage = await _turn(svc, retrieval, sc, history, msg)
+        v1.append({"user": msg, "reply": reply, "stage": stage})
+        history += [{"role": "user", "content": msg}, {"role": "assistant", "content": reply, "stage": stage}]
+    # Visit 1 happened `days` ago: date its note then, so "kal" resolves to a day
+    # that is already in the past by visit 2 (which runs on the real today).
+    visit1_day = dt.datetime.now(devotee_memory.IST).date() - dt.timedelta(days=sc["days"])
+    note = await devotee_memory.build_note("", history, svc.summarize_memory_note, visit1_day)
+    last_seen = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=sc["days"])
+    out = {"god": sc["god"], "visit1": v1, "note": note}
+    for arm, mem in (("with_memory", note), ("no_memory", "")):
+        h2: list[dict] = []
+        turns = []
+        for i, msg in enumerate(sc["visit2"]):
+            kw = {"memory": mem, "memory_last_seen": last_seen} if i == 0 and mem else {}
+            reply, stage = await _turn(svc, retrieval, sc, h2, msg, **kw)
+            ctx = (f"(The devotee is RETURNING after {sc['days']} days. Last visit:\n"
+                   + "\n".join(f"Devotee: {t['user']}" for t in v1) + ")")
+            verdict = await _judge(svc, judge_model, "same as the devotee", msg, reply, ctx) if judge_model else {}
+            turns.append({"user": msg, "reply": reply, "stage": stage, "judge": verdict})
+            h2 += [{"role": "user", "content": msg}, {"role": "assistant", "content": reply, "stage": stage}]
+        out[arm] = turns
+    return out
+
+
+def _visits_markdown(label: str, results: dict) -> str:
+    out = [f"# Two-visit memory test — {label}\n"]
+    for arm in ("with_memory", "no_memory"):
+        js = [t["judge"] for r in results.values() for t in r[arm] if "fit" in t.get("judge", {})]
+        if js:
+            out.append(f"**visit 2 {arm.replace('_', ' ')}: naturalness "
+                       f"{sum(j['score'] for j in js) / len(js):.2f} · fit {sum(j['fit'] for j in js) / len(js):.2f}**\n")
+    for name, r in results.items():
+        out.append(f"\n## {name} ({r['god']})\n")
+        for t in r["visit1"]:
+            out.append(f"**Visit 1 — Devotee:** {t['user']}\n\n**God:** {t['reply']}\n")
+        out.append(f"**Memory note written:**\n```\n{r['note']}\n```\n")
+        for arm in ("with_memory", "no_memory"):
+            for t in r[arm]:
+                out.append(f"**Visit 2 ({arm.replace('_', ' ')}) — Devotee:** {t['user']}\n\n"
+                           f"**God:** {t['reply']}\n\n`judge: {t.get('judge')}`\n")
+    return "\n".join(out)
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", required=True)
@@ -337,6 +418,8 @@ async def main() -> None:
     ap.add_argument("--rejudge", help="score an earlier run's JSON instead of generating new replies")
     ap.add_argument("--profile", help="test a prompt version defined in code (e.g. v14) instead of the live "
                                       "Firestore profile — prompt_defaults.V14_SYSTEM_PROMPT etc.")
+    ap.add_argument("--visits", action="store_true",
+                    help="two-visit memory test (needs --profile v14 or companion)")
     ap.add_argument("--rag", action="store_true", help="retrieve scripture passages per turn, like production")
     ap.add_argument("--prompt-file", help="system prompt text for --profile (e.g. the companion prompt, not in "
                                           "prompt_defaults); augmented/greeting templates come from V14")
@@ -375,6 +458,17 @@ async def main() -> None:
         async def _code_profile(*_a, **_k):
             return code_profile
         llm._load_active_profile = _code_profile
+    if args.visits:
+        names = args.only or list(VISITS)
+        results = dict(zip(names, await asyncio.gather(
+            *(_run_visits(svc, n, VISITS[n], args.judge_model or None, retrieval) for n in names)
+        )))
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{args.label}.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
+        (out / f"{args.label}.md").write_text(_visits_markdown(args.label, results))
+        print(out / f"{args.label}.md")
+        return
     if args.rejudge:
         results = json.loads(Path(args.rejudge).read_text())
         turns, contexts = [], []

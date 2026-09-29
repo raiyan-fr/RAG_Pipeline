@@ -224,9 +224,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the remedy?"). One Firestore read + one prompt injection per
                 # conversation — not per message — so the cost stays negligible.
                 # Within a session, the live history already carries the context.
-                devotee_note = ""
+                devotee_note, devotee_last_seen = "", None
                 if not history and uid and god:
-                    devotee_note = await devotee_memory.get_memory(
+                    devotee_note, devotee_last_seen = await devotee_memory.get_memory_record(
                         get_firestore_client(), uid, god
                     )
 
@@ -347,7 +347,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 ttft_ms = None
                 async for token in llm_svc.generate_stream(
                     query, chunks, history, language, god=god, uid=uid,
-                    memory=devotee_note, stage_result=stage_result
+                    memory=devotee_note, memory_last_seen=devotee_last_seen,
+                    stage_result=stage_result
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
@@ -437,28 +438,27 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     session_id, "assistant", answer, stage=stage_result.get("stage")
                 )
 
-                # Background: refresh THIS deity's memory of the devotee (the
-                # problem carried, the remedy given, whether it resolved, life
-                # facts). Fire-and-forget so it never delays this connection — the
-                # reply is already streamed and the turn already persisted above.
-                # Uses the cheap flash summariser; best-effort, never raises into
-                # the loop (update_memory swallows its own errors). Crisis turns
-                # took the early `continue` above and never reach here.
-                # GATED on the companion flow (stage_result["companion"], set by
-                # generate_stream): only write memory when companion is the live
-                # profile, so a deploy changes nothing for v13/v14 until you
-                # activate companion.
-                if uid and god and stage_result.get("companion"):
+                # Background: refresh THIS deity's memory of the devotee (problems,
+                # remedies, life facts) — only for the versions that use memory (v14,
+                # companion; stage_result["memory"], set by generate_stream), and only
+                # at the moments that matter (devotee_memory.should_update: their 2nd
+                # message, every 4th after, and the remedy turn) instead of after
+                # every reply. Fire-and-forget: never delays this connection. Crisis
+                # turns took the early `continue` above and never reach here.
+                if uid and god and stage_result.get("memory"):
+                    db = get_firestore_client()
+                    if not history:  # first message of a session — "last spoke N days ago"
+                        asyncio.create_task(devotee_memory.touch_last_seen(db, uid, god))
                     convo = history + [
                         {"role": "user", "content": query},
                         {"role": "assistant", "content": answer},
                     ]
-                    asyncio.create_task(
-                        devotee_memory.update_memory(
-                            get_firestore_client(), uid, god, convo,
-                            llm_svc.summarize_memory_note,
+                    if devotee_memory.should_update(convo, stage_result.get("stage")):
+                        asyncio.create_task(
+                            devotee_memory.update_memory(
+                                db, uid, god, convo, llm_svc.summarize_memory_note,
+                            )
                         )
-                    )
 
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is

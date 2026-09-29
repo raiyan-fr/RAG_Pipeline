@@ -758,6 +758,38 @@ _MOOD_FLOW_PROFILES = frozenset({"v14"})
 # → remedy (once a verse has landed) → stay. Driven by chat_flow.decide_companion_stage,
 # which reads the transcript — no turn count, no mood tag. See _STAGE_DIRECTIVES[EXPLAIN].
 _COMPANION_PROFILES = frozenset({"companion"})
+# Cross-session memory + the date line run with the NEW versions only — never
+# v13 — so the live version is untouched until production is switched.
+_MEMORY_PROFILES = _MOOD_FLOW_PROFILES | _COMPANION_PROFILES
+_IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
+
+
+def _date_line(now: "_dt.datetime") -> str:
+    """Follow-ups like "how did the interview go?" need today's date."""
+    return f"TODAY: {now.astimezone(_IST):%A, %d %B %Y, %I:%M %p} (India time)."
+
+
+def _memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datetime") -> str:
+    """What this deity remembers about this devotee, injected at session start."""
+    when = ""
+    if last_seen is not None:
+        days = (now.astimezone(_IST).date() - last_seen.astimezone(_IST).date()).days
+        when = (
+            "You last spoke with them earlier today.\n" if days <= 0
+            else "You last spoke with them yesterday.\n" if days == 1
+            else f"You last spoke with them {days} days ago.\n"
+        )
+    return (
+        "\n\nWHAT YOU REMEMBER ABOUT THIS DEVOTEE\n"
+        "This is your own memory of past conversations with them. Use it the way you "
+        "remember a friend's life. NEVER say you have notes or a memory, and never "
+        "invent anything not written here.\n"
+        f"{when}{memory.strip()}\n"
+        "IF their first message is only a greeting or small talk, open by warmly asking "
+        "how the problem from last time has been, and whether they kept up the remedy "
+        "you gave. IF they have brought something new, meet that first — touch the past "
+        "only if it connects."
+    )
 
 # Appended in the mood flow when the deity's previous reply ended on a question:
 # never two in a row. lang_eval (tune set): fit 3.96 → 4.24, replies ending on a
@@ -1530,6 +1562,7 @@ class LLMService:
         god: str | None = None,
         uid: str | None = None,
         memory: str = "",
+        memory_last_seen: "_dt.datetime | None" = None,
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
@@ -1623,6 +1656,7 @@ class LLMService:
         base_profile_id = (flow_profile_id or active_profile_id).split("+")[0]
         mood_flow = base_profile_id in _MOOD_FLOW_PROFILES
         companion_flow = base_profile_id in _COMPANION_PROFILES
+        memory_flow = base_profile_id in _MEMORY_PROFILES
         # Tell chat.py whether the companion flow is live this turn. Memory is
         # GATED on this: the background summary write (chat.py) and the memory
         # injection (below) only happen when companion is the active profile, so
@@ -1630,6 +1664,7 @@ class LLMService:
         # production profile to companion.
         if stage_result is not None:
             stage_result["companion"] = companion_flow
+            stage_result["memory"] = memory_flow
 
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
@@ -1694,24 +1729,17 @@ class LLMService:
         # including ones added later. See _CONDUCT_BOUNDARY_RULE (RG-H60).
         system_prompt += "\n\n" + _CONDUCT_BOUNDARY_RULE
 
-        # CROSS-SESSION MEMORY — what THIS deity remembers about THIS devotee.
-        # chat.py passes `memory` only at the START of a session (history empty),
-        # so this is a one-inject cost per conversation, not per message. Framed
-        # like TTG's memory block: use it naturally, never admit to notes, and on a
-        # returning devotee OPEN with the update-ask (how did the last problem go,
-        # did they keep up the remedy). Per-deity by construction — the note is
-        # stored per (uid, deity), so this is only ever this god's own history.
-        if memory and memory.strip() and companion_flow:
-            system_prompt += (
-                "\n\nWHAT YOU REMEMBER ABOUT THIS DEVOTEE\n"
-                "This is your own memory of past conversations with them. Use it the "
-                "way you remember a friend's life. NEVER say you have notes or a "
-                "memory, and never invent anything not written here.\n"
-                f"{memory.strip()}\n"
-                "Because you remember them, OPEN this conversation by warmly asking "
-                "how the problem from last time has been since, and whether they kept "
-                "up the remedy you gave — before anything else."
-            )
+        # CROSS-SESSION MEMORY (v14 + companion only, never v13 — see
+        # _MEMORY_PROFILES). Every turn gets today's date, so "kal interview hai"
+        # can be followed up correctly. chat.py passes `memory` (+ when they last
+        # visited) only at the START of a session, so the note is a one-inject
+        # cost per conversation. Per-deity by construction: the note is stored per
+        # (uid, deity), so this is only ever this god's own history.
+        if memory_flow:
+            _now = _dt.datetime.now(_dt.timezone.utc)
+            system_prompt += "\n\n" + _date_line(_now)
+            if memory and memory.strip():
+                system_prompt += _memory_block(memory, memory_last_seen, _now)
         system_prompt += lang_override_block
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
