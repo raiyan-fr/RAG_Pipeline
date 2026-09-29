@@ -116,15 +116,23 @@ class _QuotaProvider(FakeProvider):
 
 
 @pytest.mark.asyncio
-async def test_fallback_log_carries_google_error_code_and_wait():
-    # FE-H112: the fallback log must say WHY the primary failed (429 quota vs
+async def test_fallback_log_carries_google_error_code_and_wait(monkeypatch):
+    # RG-H112: the fallback log must say WHY the primary failed (429 quota vs
     # 404 region vs 5xx) and how long the user waited before the switch.
-    from structlog.testing import capture_logs
+    # A recording logger, not structlog's capture_logs: structlog caches loggers
+    # on first use, so capture_logs misses them once another test has logged.
+    import app.services.llm as llm_module
 
+    logs: list[dict] = []
+
+    class _Recorder:
+        def __getattr__(self, _level):
+            return lambda event, **kw: logs.append({"event": event, **kw})
+
+    monkeypatch.setattr(llm_module, "logger", _Recorder())
     gemini = FakeProvider("gemini")
     svc = _service([gemini, _QuotaProvider("glm")])
-    with capture_logs() as logs:
-        await _run(svc, "मुझे शांति चाहिए")
+    await _run(svc, "मुझे शांति चाहिए")
     fb = next(e for e in logs if e["event"] == "llm_provider_fallback")
     assert fb["error_code"] == 429 and fb["error_status"] == "RESOURCE_EXHAUSTED"
     assert fb["error_type"] == "_QuotaError" and fb["failed_after_ms"] >= 0
