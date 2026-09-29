@@ -24,7 +24,7 @@
 """Per-(devotee, deity) cross-session memory: store, retrieve, summarise."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from google.cloud.firestore_v1 import AsyncClient
 from google.cloud.firestore_v1.base_query import FieldFilter
@@ -116,22 +116,26 @@ You keep a short private note about a devotee this deity speaks with, so the \
 deity can remember them next time and ask how things have gone. Rewrite the note \
 to include anything new worth remembering from the latest conversation.
 
-Keep ONLY what a caring guru would remember:
-- The problem(s) the devotee is carrying (job, marriage, grief, health, money, fear, guilt, etc.).
-- The remedy the deity gave (which chant/puja), and whether the devotee seemed to act on it.
-- Whether the last problem seems ongoing or resolved.
-- Concrete life facts they stated: people they named and who they are, their work, their situation.
+Write the note in EXACTLY these sections, in this order, leaving out any that are empty:
+PERSON: facts about WHO they are — name, people they named and who those people are (e.g. "father"), work. NOT their problems (those go in ONGOING). Leave out if nothing is known.
+ONGOING: each problem they are carrying — "YYYY-MM-DD first mentioned: <problem> — <latest state: ongoing / better / resolved>".
+REMEDIES: each remedy the deity gave — "YYYY-MM-DD: <which chant/puja, count> — <done / not done / not yet known>". Write "not yet known" unless the devotee SAID whether they did it.
+NOTES: small things worth remembering (a fear, a hope, a festival they keep, something they love).
 
 Rules:
-- Write plain factual lines, newest understanding first. No flourish, no advice, no scripture.
+- Use TODAY'S DATE (given below) for anything new from the latest conversation; keep older dates as they are.
+- Turn relative days into real dates: "kal" / "tomorrow" = today + 1, "parso" = today + 2, "Friday" = the coming Friday — e.g. "interview on 2026-09-30", never "kal interview hai".
+- Record facts about the DEVOTEE only — never the deity's own words, blessings or promises.
 - Record ONLY what the devotee actually said or what the deity actually gave — never invent or infer.
+- Drop ONGOING items marked resolved more than 30 days before today.
 - Do NOT record anything about self-harm or a crisis — leave that out of the note entirely.
-- Keep it under 1000 characters. If over, drop the oldest lines.
-- Return ONLY the rewritten note text, nothing else.
+- Plain factual lines. No flourish, no advice, no scripture.
+- Keep it under 1000 characters; if over, shorten NOTES first, then the oldest items.
+- Return ONLY the rewritten note, nothing else.
 """
 
 
-def _format_transcript(history: list[dict], max_msgs: int = 12) -> str:
+def _format_transcript(history: list[dict], max_msgs: int = 20) -> str:
     lines: list[str] = []
     for m in history[-max_msgs:]:
         role = "Devotee" if m.get("role") == "user" else "Deity"
@@ -139,6 +143,37 @@ def _format_transcript(history: list[dict], max_msgs: int = 12) -> str:
         if content:
             lines.append(f"{role}: {content}")
     return "\n".join(lines)
+
+
+# When to refresh the note. PR #55 summarised after EVERY reply; TTGF's lesson
+# ([TG-M35]) is to skip throwaway sessions and not re-summarise constantly. The
+# server opens a new websocket per message, so the RAG engine can't see a
+# session "end" — instead refresh at the moments that matter: once the devotee
+# has said enough to name a problem (their 2nd message), every 4th message
+# after that, and on the turn a remedy is given (so the update-ask can name it).
+def should_update(convo: list[dict], stage: str | None) -> bool:
+    if stage == "practice":
+        return True
+    n = sum(1 for m in convo if m.get("role") == "user")
+    return n == 2 or (n >= 4 and n % 4 == 0)
+
+
+async def build_note(existing: str, history: list[dict], summarize_fn, today: date) -> str:
+    """Rewrite the note from this session's messages. No database — lang_eval uses
+    this directly to test two visits without writing to Firestore."""
+    transcript = _format_transcript(history)
+    if not transcript:
+        return ""
+    user_text = (
+        f"TODAY'S DATE: {today.isoformat()}\n\n"
+        f"EXISTING NOTE (may be empty):\n{existing or '(none yet)'}\n\n"
+        f"LATEST CONVERSATION:\n{transcript}\n\n"
+        f"Rewrite the note now."
+    )
+    note = ((await summarize_fn(MEMORY_SUMMARY_PROMPT, user_text)) or "").strip()
+    if len(note) > MEMORY_MAX_CHARS:
+        note = note[:MEMORY_MAX_CHARS].rsplit("\n", 1)[0]
+    return note
 
 
 async def update_memory(
@@ -151,29 +186,50 @@ async def update_memory(
     """Summarise the conversation into the running note and save it.
 
     Runs as a fire-and-forget background task (see chat.py) so it never slows a
-    reply. `summarize_fn(system_prompt, user_text) -> str` is an async callable
-    the caller provides (the cheap flash provider). Best-effort: on any failure
-    the existing note is left untouched.
+    reply. Best-effort: on any failure the existing note is left untouched.
     """
     if not uid or not god or not history:
         return
     try:
         existing = await get_memory(db, uid, god)
-        transcript = _format_transcript(history)
-        if not transcript:
-            return
-        user_text = (
-            f"EXISTING NOTE (may be empty):\n{existing or '(none yet)'}\n\n"
-            f"LATEST CONVERSATION:\n{transcript}\n\n"
-            f"Rewrite the note now."
-        )
-        note = await summarize_fn(MEMORY_SUMMARY_PROMPT, user_text)
-        note = (note or "").strip()
+        note = await build_note(existing, history, summarize_fn, _today_ist())
         if not note:
             return
-        if len(note) > MEMORY_MAX_CHARS:
-            note = note[:MEMORY_MAX_CHARS].rsplit("\n", 1)[0]
         await set_memory(db, uid, god, note)
         logger.info("devotee_memory_updated", uid=uid, god=god, chars=len(note))
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_update_failed", uid=uid, god=god, error=str(exc))
+
+
+# ── Last seen ────────────────────────────────────────────────────────────────
+# "You last spoke 4 days ago" needs the last visit, not the last summary (a short
+# session never summarises). Stamped once per session, at its first message.
+async def get_memory_record(db: AsyncClient, uid: str, god: str) -> tuple[str, datetime | None]:
+    """(note, last_seen_at) for this devotee and deity; ("", None) if none."""
+    if not uid or not god:
+        return "", None
+    try:
+        doc = await _ref(db, uid, god).get()
+        d = (doc.to_dict() or {}) if doc.exists else {}
+        return d.get("memory", "") or "", d.get("last_seen_at")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("devotee_memory_load_failed", uid=uid, god=god, error=str(exc))
+        return "", None
+
+
+async def touch_last_seen(db: AsyncClient, uid: str, god: str) -> None:
+    if not uid or not god:
+        return
+    try:
+        await _ref(db, uid, god).set(
+            {"last_seen_at": datetime.now(timezone.utc), "uid": uid, "god": god}, merge=True
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("devotee_memory_touch_failed", uid=uid, god=god, error=str(exc))
+
+
+IST = timezone(timedelta(hours=5, minutes=30))  # the app's users are in India
+
+
+def _today_ist() -> date:
+    return datetime.now(IST).date()
