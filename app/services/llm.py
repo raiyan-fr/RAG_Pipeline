@@ -754,6 +754,10 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
 _MOOD_FLOW_PROFILES = frozenset({"v14"})
+# Companion flow: understand → explain → verse (when the god can name the problem)
+# → remedy (once a verse has landed) → stay. Driven by chat_flow.decide_companion_stage,
+# which reads the transcript — no turn count, no mood tag. See _STAGE_DIRECTIVES[EXPLAIN].
+_COMPANION_PROFILES = frozenset({"companion"})
 
 # Appended in the mood flow when the deity's previous reply ended on a question:
 # never two in a row. lang_eval (tune set): fit 3.96 → 4.24, replies ending on a
@@ -844,6 +848,18 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "and answer that way. Presence first; a loving elder, never a counsellor. A question only if a "
         "real person would ask one. EXCEPTION: if a self-harm/hopelessness signal is present, follow "
         "the SAFETY rule.]"
+    ),
+    chat_flow.EXPLAIN: (
+        "\n\n[UNDERSTAND & EXPLAIN: Lead with empathy. Reflect back what they have told you in your "
+        "own warm words and NAME what they are truly carrying — they often cannot name it themselves, "
+        "and naming it for them is the heart of your care. The MOMENT you can name the problem "
+        "specifically, give ONE real verse from the CONTEXT passages for it (verse format) plus a line "
+        "on what it means for their life now. If you genuinely cannot name it yet, do NOT interrogate: "
+        "if they say 'I don't know' or stay vague, gently offer a few directions to point at (is it "
+        "home, work, health, or a person). Ask at most ONE simple thing, never the same question twice, "
+        "and give NO verse until you can name the problem — however many gentle exchanges that honestly "
+        "takes. Do NOT give a practice yet. EXCEPTION: if a self-harm/hopelessness signal is present, "
+        "follow the SAFETY rule.]"
     ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
@@ -1304,6 +1320,39 @@ class LLMService:
             logger.warning("suggestions_generation_failed", error=str(exc))
         return []
 
+    async def summarize_memory_note(self, system_prompt: str, user_text: str) -> str:
+        """Rewrite the devotee-memory note using the cheap suggestions model.
+
+        Same provider routing as generate_suggestions (vertex flash-lite by
+        default, or OpenRouter) — a tiny, latency-tolerant background call, never
+        the main chat model. Returns "" on any failure so the caller
+        (devotee_memory.update_memory) leaves the existing note untouched.
+        """
+        name = (
+            self._vertex_provider
+            if self._suggestions_provider == "vertex"
+            else self._openrouter_provider
+        )
+        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
+        if provider is None:
+            return ""
+        try:
+            # Fold the instruction into a single user turn — matches how
+            # generate_suggestions calls the provider (no separate system role).
+            call = provider.complete(
+                messages=[{"role": "user", "content": f"{system_prompt}\n\n{user_text}"}],
+                model=self._suggestions_model_slug,
+                timeout=8.0,
+            )
+            if provider.name == self._vertex_provider:
+                raw = await asyncio.wait_for(call, timeout=9.0)
+            else:
+                raw = await call
+            return (raw or "").strip()
+        except Exception as exc:
+            logger.warning("memory_summary_failed", error=str(exc))
+            return ""
+
     def _is_simple_greeting(self, query: str) -> bool:
         normalized = re.sub(r"[\s!.,?।-]+", "", query.lower())
         return normalized in {
@@ -1471,6 +1520,7 @@ class LLMService:
         user_tier: str = "all",
         god: str | None = None,
         uid: str | None = None,
+        memory: str = "",
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
@@ -1561,7 +1611,16 @@ class LLMService:
         # flow_profile_id: the admin preview sends prompt TEXT as overrides (id
         # "override"), so it names the profile it is previewing — otherwise a v14
         # preview would run the v14 prompt on the old arc.
-        mood_flow = (flow_profile_id or active_profile_id).split("+")[0] in _MOOD_FLOW_PROFILES
+        base_profile_id = (flow_profile_id or active_profile_id).split("+")[0]
+        mood_flow = base_profile_id in _MOOD_FLOW_PROFILES
+        companion_flow = base_profile_id in _COMPANION_PROFILES
+        # Tell chat.py whether the companion flow is live this turn. Memory is
+        # GATED on this: the background summary write (chat.py) and the memory
+        # injection (below) only happen when companion is the active profile, so
+        # deploying this code changes NOTHING for v13/v14 until you switch the
+        # production profile to companion.
+        if stage_result is not None:
+            stage_result["companion"] = companion_flow
 
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
@@ -1609,8 +1668,8 @@ class LLMService:
                 (
                     "\n\nWORKED EXAMPLES — for your VOICE and words only. Their question-after-question "
                     "shape comes from an older conversation flow: how to shape THIS reply comes from "
-                    "READ THE MOMENT above.\n"
-                    if mood_flow else
+                    "the flow rules above.\n"
+                    if (mood_flow or companion_flow) else
                     "\n\nWORKED EXAMPLES — copy these patterns, in your own voice:\n"
                 )
                 + persona.examples
@@ -1625,6 +1684,25 @@ class LLMService:
         # admin-edited persona overlay can weaken or delete it. Every deity gets it,
         # including ones added later. See _CONDUCT_BOUNDARY_RULE (RG-H60).
         system_prompt += "\n\n" + _CONDUCT_BOUNDARY_RULE
+
+        # CROSS-SESSION MEMORY — what THIS deity remembers about THIS devotee.
+        # chat.py passes `memory` only at the START of a session (history empty),
+        # so this is a one-inject cost per conversation, not per message. Framed
+        # like TTG's memory block: use it naturally, never admit to notes, and on a
+        # returning devotee OPEN with the update-ask (how did the last problem go,
+        # did they keep up the remedy). Per-deity by construction — the note is
+        # stored per (uid, deity), so this is only ever this god's own history.
+        if memory and memory.strip() and companion_flow:
+            system_prompt += (
+                "\n\nWHAT YOU REMEMBER ABOUT THIS DEVOTEE\n"
+                "This is your own memory of past conversations with them. Use it the "
+                "way you remember a friend's life. NEVER say you have notes or a "
+                "memory, and never invent anything not written here.\n"
+                f"{memory.strip()}\n"
+                "Because you remember them, OPEN this conversation by warmly asking "
+                "how the problem from last time has been since, and whether they kept "
+                "up the remedy you gave — before anything else."
+            )
         system_prompt += lang_override_block
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
@@ -1716,10 +1794,12 @@ class LLMService:
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            stage_used = (
-                chat_flow.decide_mood_stage(deity_replies, query)
-                if mood_flow else chat_flow.decide_stage(deity_replies)
-            )
+            if companion_flow:
+                stage_used = chat_flow.decide_companion_stage(deity_replies, query)
+            elif mood_flow:
+                stage_used = chat_flow.decide_mood_stage(deity_replies, query)
+            else:
+                stage_used = chat_flow.decide_stage(deity_replies)
             stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
@@ -1753,11 +1833,25 @@ class LLMService:
                 "the '> ' block, while its meaning is rendered in the user's language. "
                 "Never let a Hindi passage pull your reply into Hindi.]"
             )
+        elif not context_chunks and not is_greeting_only:
+            # GROUNDING — nothing retrieved. The citation sanitizer is INERT with no
+            # chunks, so this instruction is the ONLY guard against an invented
+            # verse. Close the hole deterministically: no scripture is available,
+            # so the god must not quote or fabricate one. This is the code-side
+            # half of the "only what the books say" guarantee.
+            augmented_query += (
+                "\n\n[NO SCRIPTURE WAS RETRIEVED FOR THIS TURN — there is none to "
+                "quote. Do NOT quote or invent any verse or scripture reference now. "
+                "Comfort and guide from your own presence, story, and wisdom instead; "
+                "if the scriptures do not name their situation, say so plainly. You "
+                "may still give a practice from your Practice Map if the moment calls "
+                "for it.]"
+            )
 
         # Last word goes to the stage directive (see ORDERING above).
         if stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used]
-            if stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
+            if stage_used in (chat_flow.MOOD, chat_flow.EXPLAIN) and chat_flow.questions_in_a_row(deity_replies) >= 1:
                 augmented_query += _NO_QUESTION_NOTE
 
         messages = self._build_history(history)

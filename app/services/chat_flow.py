@@ -59,13 +59,20 @@ ACK = "ack"
 # deity's word — per the V14 prompt's READ THE MOMENT section. Code keeps only
 # the guardrails: the practice turn, ACK, safety, and "never two questions in a row".
 MOOD = "mood"
+# Companion flow (profile "companion", see llm._COMPANION_PROFILES): no fixed arc
+# and no turn count. Each reply the god UNDERSTANDS and EXPLAINS the problem, and
+# gives the verse the moment it can name it; the remedy follows once a verse
+# exists in the transcript (decision B). EXPLAIN is the "still understanding /
+# give the verse when ready" stage. Progression is driven by what the god has
+# already produced (is there a verse yet? a remedy yet?), never by counting.
+EXPLAIN = "explain"
 
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
     "thanks thank you thx ty dhanyavad dhanyawad shukriya sahi yes yeah ya right "
     "ठीक है हाँ हां जी अच्छा धन्यवाद शुक्रिया हम्म".split()
 )
-_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD)
+_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD, EXPLAIN)
 
 
 def is_acknowledgment(text: str) -> bool:
@@ -233,6 +240,40 @@ def decide_mood_stage(deity_replies: list[dict], query: str) -> str:
     if len(replies) >= MOOD_PRACTICE_AFTER:
         return PRACTICE
     return MOOD
+
+
+# ── Companion flow ─────────────────────────────────────────────────────────────
+# No fixed arc, no turn count, no mood tag. The god UNDERSTANDS and EXPLAINS the
+# problem, gives the verse the moment it can name it, then the remedy once a verse
+# has landed (decision B), then stays present. Progression is read from what the
+# god has ALREADY produced in the transcript — deterministic and language-neutral.
+#
+# TEACHING SIGNAL = a "> " verse in a prior reply. Clean for every deity whose
+# wisdom IS a verse. A verse-LESS deity (Khatu Shyam — his wisdom is a story with
+# no verse, KB left unchanged by product decision 2026-09-29) never trips this
+# signal, so the code never forces his remedy: for him decide_companion_stage
+# only ever returns EXPLAIN, and his own persona / behaviour override owns when
+# the practice comes.
+def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
+    """Stage for the next reply under the Companion flow: EXPLAIN, PRACTICE, or OPEN."""
+    if _session_flagged(deity_replies):
+        return OPEN
+    replies = [r for r in deity_replies if r.get("stage") != ACK]
+    # One remedy per session — once given, stay present (the prompt handles
+    # "should I do another puja?").
+    if any(r.get("stage") == PRACTICE for r in replies):
+        return OPEN
+    # Has the god already taught (given a verse)? Deterministic, from the
+    # transcript — NOT a turn count. Once a verse has landed and the devotee has
+    # responded, the remedy is the god's next move (decision B). An explicit
+    # remedy ask needs no special case: if a verse exists this already returns
+    # PRACTICE, and if it does not we understand first and the verse+remedy follow.
+    taught = any(
+        _wisdom_landed(r) or _has_verse(r.get("content") or "") for r in replies
+    )
+    if taught:
+        return PRACTICE
+    return EXPLAIN
 
 
 def questions_in_a_row(deity_replies: list[dict]) -> int:
