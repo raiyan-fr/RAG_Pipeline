@@ -54,7 +54,7 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services import chat_settings_service, safety
+from app.services import chat_settings_service, devotee_memory, safety
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
     _sanitize_response_citations,
@@ -215,6 +215,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the retrieval query below.
                 history = await history_svc.get_history(session_id)
 
+                # CROSS-SESSION MEMORY: only at the START of a session (history
+                # empty) do we load what THIS deity remembers about THIS devotee
+                # and inject it, so a returning devotee's first reply opens with
+                # the update-ask ("how has the last problem been? did you keep up
+                # the remedy?"). One Firestore read + one prompt injection per
+                # conversation — not per message — so the cost stays negligible.
+                # Within a session, the live history already carries the context.
+                devotee_note = ""
+                if not history and uid and god:
+                    devotee_note = await devotee_memory.get_memory(
+                        get_firestore_client(), uid, god
+                    )
+
                 # ── CRISIS INTERCEPT (code-side, before anything else) ──────
                 # A confirmed self-harm signal does not go to the model. We
                 # stream a fixed backend-owned template (app/services/safety.py)
@@ -329,7 +342,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 stage_result: dict = {}
                 full_response = []
                 async for token in llm_svc.generate_stream(
-                    query, chunks, history, language, god=god, uid=uid, stage_result=stage_result
+                    query, chunks, history, language, god=god, uid=uid,
+                    memory=devotee_note, stage_result=stage_result
                 ):
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
@@ -415,6 +429,29 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 await history_svc.add_message(
                     session_id, "assistant", answer, stage=stage_result.get("stage")
                 )
+
+                # Background: refresh THIS deity's memory of the devotee (the
+                # problem carried, the remedy given, whether it resolved, life
+                # facts). Fire-and-forget so it never delays this connection — the
+                # reply is already streamed and the turn already persisted above.
+                # Uses the cheap flash summariser; best-effort, never raises into
+                # the loop (update_memory swallows its own errors). Crisis turns
+                # took the early `continue` above and never reach here.
+                # GATED on the companion flow (stage_result["companion"], set by
+                # generate_stream): only write memory when companion is the live
+                # profile, so a deploy changes nothing for v13/v14 until you
+                # activate companion.
+                if uid and god and stage_result.get("companion"):
+                    convo = history + [
+                        {"role": "user", "content": query},
+                        {"role": "assistant", "content": answer},
+                    ]
+                    asyncio.create_task(
+                        devotee_memory.update_memory(
+                            get_firestore_client(), uid, god, convo,
+                            llm_svc.summarize_memory_note,
+                        )
+                    )
 
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is
