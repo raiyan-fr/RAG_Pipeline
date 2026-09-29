@@ -1423,6 +1423,7 @@ class LLMService:
         """
         effort = reasoning_effort or self._reasoning_effort
         emitted = False
+        t0 = time.monotonic()
         if served is not None:
             served["provider"] = primary.name
             served["model"] = model or primary.default_model
@@ -1440,9 +1441,17 @@ class LLMService:
         except Exception as exc:
             fallback = self._providers.get(self._default_provider)
             if not emitted and fallback is not None and fallback.name != primary.name:
+                # code/status: google.genai APIError carries e.g. 429 +
+                # RESOURCE_EXHAUSTED (quota) vs 404 NOT_FOUND (model not in region)
+                # vs 5xx. failed_after_ms = time the user already waited before
+                # the fallback even started — the hidden cost of a failing primary.
                 logger.warning(
                     "llm_provider_fallback",
-                    primary=primary.name, fallback=fallback.name, error=str(exc),
+                    primary=primary.name, fallback=fallback.name, error=str(exc)[:500],
+                    error_type=type(exc).__name__,
+                    error_code=getattr(exc, "code", None),
+                    error_status=getattr(exc, "status", None),
+                    failed_after_ms=round((time.monotonic() - t0) * 1000),
                 )
                 if served is not None:
                     served["provider"] = fallback.name

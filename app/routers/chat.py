@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 import os
 from datetime import datetime, timezone
@@ -171,6 +172,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
             request_id_var.set(req_id)
 
             try:
+                turn_t0 = time.monotonic()
                 data = json.loads(raw)
                 query = data.get("query", "").strip()
                 session_id = data.get("session_id", "").strip()
@@ -328,13 +330,18 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # never register as "wisdom delivered").
                 stage_result: dict = {}
                 full_response = []
+                llm_t0 = time.monotonic()
+                ttft_ms = None
                 async for token in llm_svc.generate_stream(
                     query, chunks, history, language, god=god, uid=uid, stage_result=stage_result
                 ):
+                    if ttft_ms is None:
+                        ttft_ms = round((time.monotonic() - llm_t0) * 1000)
                     await websocket.send_text(
                         WSTokenMessage(content=token).model_dump_json()
                     )
                     full_response.append(token)
+                llm_ms = round((time.monotonic() - llm_t0) * 1000)
 
                 # Send sources
                 sources = [
@@ -419,6 +426,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is
                 # already safe above, so a timeout here costs nothing but chips.
+                sugg_t0 = time.monotonic()
                 try:
                     suggestions = await asyncio.wait_for(
                         llm_svc.generate_suggestions(query, answer, language, history=history),
@@ -431,12 +439,20 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 except Exception as exc:
                     logger.warning("suggestions_send_failed", error=str(exc))
 
+                # Per-turn latency split (FE-H112). pre_llm_ms = everything before
+                # the model call (history, safety, retrieval); the app's
+                # chat_reply_timing minus ttft_ms here = server + network overhead.
                 logger.info(
                     "ws_response_complete",
                     session_id=session_id,
                     uid=uid,
                     sources=len(sources),
                     response_len=len(answer),
+                    pre_llm_ms=round((llm_t0 - turn_t0) * 1000),
+                    ttft_ms=ttft_ms,
+                    llm_ms=llm_ms,
+                    suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),
+                    total_ms=round((time.monotonic() - turn_t0) * 1000),
                 )
 
             except json.JSONDecodeError:
