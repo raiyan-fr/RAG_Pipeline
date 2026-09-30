@@ -447,8 +447,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # turns took the early `continue` above and never reach here.
                 if uid and god and stage_result.get("memory"):
                     db = get_firestore_client()
-                    if not history:  # first message of a session — "last spoke N days ago"
-                        asyncio.create_task(devotee_memory.touch_last_seen(db, uid, god))
+                    if not history:  # first message of a session: "last spoke N days ago",
+                        # and the previous session gets its one-off summary row
+                        asyncio.create_task(devotee_memory.start_session(
+                            db, uid, god, session_id, llm_svc.summarize_memory_note,
+                        ))
                     convo = history + [
                         {"role": "user", "content": query},
                         {"role": "assistant", "content": answer},
