@@ -224,3 +224,27 @@ def test_questions_in_a_row():
     s = {"content": "Main yahin hoon.", "stage": "mood"}
     assert chat_flow.questions_in_a_row([s, q, q]) == 2
     assert chat_flow.questions_in_a_row([q, s]) == 0
+
+
+# ── Companion decision table (README §4) ──────────────────────────────────────
+def _r(stage, content="x"):
+    return {"role": "assistant", "stage": stage, "content": content}
+
+
+def test_companion_decision_table():
+    d = chat_flow.decide_companion_stage
+    assert d([], "i am sad") == chat_flow.C_FIND
+    assert d([], "i lost my job and my wife is angry with me") == chat_flow.C_CONFIRM
+    assert d([_r(chat_flow.C_FIND)], "pata nahi") == chat_flow.C_FIND_CHOICES
+    assert d([_r(chat_flow.C_FIND), _r(chat_flow.C_FIND)], "sad") == chat_flow.C_CONFIRM
+    assert d([], "give me a mantra") == chat_flow.C_FIND_ASK_FIRST
+    assert d([_r(chat_flow.C_CONFIRM)], "haan") == chat_flow.C_VERSE
+    assert d([_r(chat_flow.C_CONFIRM)], "no one talks to me") == chat_flow.C_VERSE
+    assert d([_r(chat_flow.C_CONFIRM)], "no") == chat_flow.C_FIND
+    assert d([_r(chat_flow.C_CONFIRM)], "no, it is that i feel it is my fault") == chat_flow.C_CONFIRM
+    assert d([_r(chat_flow.C_VERSE)], "that helps") == chat_flow.C_TALK_OFFER
+    assert d([_r(chat_flow.C_TALK_OFFER)], "yes") == chat_flow.PRACTICE
+    assert d([_r(chat_flow.C_TALK_OFFER)], "not now") == chat_flow.C_TALK
+    assert d([_r(chat_flow.C_VERSE)], "kya karu ab") == chat_flow.PRACTICE
+    assert d([_r(chat_flow.PRACTICE)], "anything") == chat_flow.OPEN
+    assert d([_r(chat_flow.C_TALK)], "bye") == chat_flow.C_CLOSE

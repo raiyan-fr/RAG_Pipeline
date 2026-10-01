@@ -59,20 +59,13 @@ ACK = "ack"
 # deity's word — per the V14 prompt's READ THE MOMENT section. Code keeps only
 # the guardrails: the practice turn, ACK, safety, and "never two questions in a row".
 MOOD = "mood"
-# Companion flow (profile "companion", see llm._COMPANION_PROFILES): no fixed arc
-# and no turn count. Each reply the god UNDERSTANDS and EXPLAINS the problem, and
-# gives the verse the moment it can name it; the remedy follows once a verse
-# exists in the transcript (decision B). EXPLAIN is the "still understanding /
-# give the verse when ready" stage. Progression is driven by what the god has
-# already produced (is there a verse yet? a remedy yet?), never by counting.
-EXPLAIN = "explain"
 
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
     "thanks thank you thx ty dhanyavad dhanyawad shukriya sahi yes yeah ya right "
     "ठीक है हाँ हां जी अच्छा धन्यवाद शुक्रिया हम्म".split()
 )
-_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD, EXPLAIN)
+_ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD)
 
 
 def is_acknowledgment(text: str) -> bool:
@@ -243,37 +236,169 @@ def decide_mood_stage(deity_replies: list[dict], query: str) -> str:
 
 
 # ── Companion flow ─────────────────────────────────────────────────────────────
-# No fixed arc, no turn count, no mood tag. The god UNDERSTANDS and EXPLAINS the
-# problem, gives the verse the moment it can name it, then the remedy once a verse
-# has landed (decision B), then stays present. Progression is read from what the
-# god has ALREADY produced in the transcript — deterministic and language-neutral.
+# Code decides EVERY move; the model only writes the reply for that one move.
+# Nothing here asks the model to judge mood or intent — each rule is a plain
+# check on the user's words (word lists, en / hinglish / hindi) and on the stage
+# recorded on the god's previous replies.
 #
-# TEACHING SIGNAL = a "> " verse in a prior reply. Clean for every deity whose
-# wisdom IS a verse. A verse-LESS deity (Khatu Shyam — his wisdom is a story with
-# no verse, KB left unchanged by product decision 2026-09-29) never trips this
-# signal, so the code never forces his remedy: for him decide_companion_stage
-# only ever returns EXPLAIN, and his own persona / behaviour override owns when
-# the practice comes.
+#   FIND (<=2 questions) -> CONFIRM ("Is that right?") -> VERSE -> TALK
+#   (offers the practice) -> PRACTICE (only on "yes" or an explicit ask) -> OPEN
+#
+# Design + decision table: docs/companion/13 - Trust-First Chat System.
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-zA-Z']+|[ऀ-ॿ]+|\d+", (text or "").lower())
+
+
+def _norm(text: str) -> str:
+    return " " + " ".join(_words(text)) + " "
+
+
+_YES_WORDS = frozenset(
+    "yes yeah yep yup ya yea ok okay okk sure right correct please haan han haa ha "
+    "ji jee haanji hanji sahi bilkul theek thik zaroor zarur "
+    "हाँ हां जी ठीक सही बिल्कुल ज़रूर जरूर".split()
+)
+_NO_WORDS = frozenset(
+    "no nope nah not nahi nahin nhi na galat wrong नहीं नही ना गलत".split()
+)
+_NO_PHRASES = (
+    " not really ", " not exactly ", " thats not ", " that's not ", " that is not ",
+    " you don't understand ", " you dont understand ", " aisa nahi ", " samjhe nahi ",
+    " galat samjhe ", " ऐसा नहीं ",
+)
+_DONT_KNOW_PHRASES = (
+    " don't know ", " dont know ", " do not know ", " not sure ", " idk ", " no idea ",
+    " i think ", " maybe ", " pata nahi ", " nahi pata ", " pta nhi ", " nhi pata ",
+    " maloom nahi ", " shayad ", " पता नहीं ", " मालूम नहीं ", " शायद ",
+)
+_REMEDY_PHRASES = (
+    " what should i do ", " what do i do ", " what can i do ", " how do i fix ",
+    " how to fix ", " kya karu ", " kya karun ", " kya karoon ", " kya kru ",
+    " koi upay ", " kuch batao ", " क्या करूँ ", " क्या करूं ",
+)
+_GOODBYE_PHRASES = (
+    " bye ", " goodbye ", " good night ", " gn ", " alvida ", " shubh ratri ",
+    " chalta hoon ", " chalti hoon ", " बाय ", " शुभ रात्रि ",
+)
+_QUESTION_START = frozenset(
+    "what why how when where who which kya kyu kyun kaise kab kahan kaun "
+    "क्या क्यों कैसे कब कहाँ कौन".split()
+)
+
+# Companion stages. Recorded on each god reply (chat history "stage" field), so
+# the next turn reads them back — never re-parsed from text, never counted by
+# the model. Distinct from the v13 stage names so the two flows never mix.
+C_FIND = "c_find"                 # say back + one plain question
+C_FIND_CHOICES = "c_find_choices" # say back + code appends the simple choices
+C_FIND_ASK_FIRST = "c_find_ask_first"  # remedy asked before we know the problem
+C_CONFIRM = "c_confirm"           # "So <problem>." + code appends "Is that right?"
+C_VERSE = "c_verse"               # the verse + what it means for THEIR problem
+C_TALK = "c_talk"                 # talk with them
+C_TALK_OFFER = "c_talk_offer"     # talk + code appends the practice offer
+C_CLOSE = "c_close"               # short blessing on goodbye
+# PRACTICE and OPEN are shared with the v13 flow (safety + history already
+# understand them).
+_FIND_FAMILY = (C_FIND, C_FIND_CHOICES, C_FIND_ASK_FIRST)
+FIND_QUESTION_CAP = 2   # questions before we must CONFIRM (over-probing breaks trust)
+TALK_OFFER_EVERY = 3    # re-offer the practice after this many talk replies
+DETAIL_WORDS = 6        # a message this long describes something -> CONFIRM
+
+
+def is_yes(text: str) -> bool:
+    w = _words(text)
+    return bool(w) and (w[0] in _YES_WORDS or (len(w) <= 3 and any(x in _YES_WORDS for x in w)))
+
+
+def is_no(text: str) -> bool:
+    """A NO only when it LEADS the message or the message is short — so
+    "no one talks to me" is a problem statement, not a correction."""
+    w = _words(text)
+    if not w:
+        return False
+    if w[:2] in (["no", "one"], ["no", "body"]):   # "no one talks to me" is the problem
+        return False
+    if w[0] in _NO_WORDS:
+        return True
+    n = _norm(text)
+    if len(w) <= 6 and any(p in n for p in _NO_PHRASES):
+        return True
+    return len(w) <= 4 and any(x in _NO_WORDS for x in w)
+
+
+def is_dont_know(text: str) -> bool:
+    return len(_words(text)) < DETAIL_WORDS and any(p in _norm(text) for p in _DONT_KNOW_PHRASES)
+
+
+def is_remedy_ask(text: str) -> bool:
+    return bool(_PRACTICE_ASK.search(text or "")) or any(p in _norm(text) for p in _REMEDY_PHRASES)
+
+
+def is_goodbye(text: str) -> bool:
+    return len(_words(text)) <= 6 and any(p in _norm(text) for p in _GOODBYE_PHRASES)
+
+
+def is_question(text: str) -> bool:
+    t = (text or "").strip()
+    w = _words(t)
+    return t.endswith(("?", "？")) or (bool(w) and w[0] in _QUESTION_START)
+
+
+def _trailing(replies: list[dict], stages: tuple) -> int:
+    n = 0
+    for r in reversed(replies):
+        if r.get("stage") in stages:
+            n += 1
+        else:
+            break
+    return n
+
+
 def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
-    """Stage for the next reply under the Companion flow: EXPLAIN, PRACTICE, or OPEN."""
+    """The ONE move for the next reply under the Companion flow. First match wins."""
     if _session_flagged(deity_replies):
         return OPEN
+    if is_goodbye(query):
+        return C_CLOSE
     replies = [r for r in deity_replies if r.get("stage") != ACK]
-    # One remedy per session — once given, stay present (the prompt handles
-    # "should I do another puja?").
     if any(r.get("stage") == PRACTICE for r in replies):
-        return OPEN
-    # Has the god already taught (given a verse)? Deterministic, from the
-    # transcript — NOT a turn count. Once a verse has landed and the devotee has
-    # responded, the remedy is the god's next move (decision B). An explicit
-    # remedy ask needs no special case: if a verse exists this already returns
-    # PRACTICE, and if it does not we understand first and the verse+remedy follow.
-    taught = any(
-        _wisdom_landed(r) or _has_verse(r.get("content") or "") for r in replies
+        return OPEN                                   # one practice per chat
+    verse_given = any(
+        r.get("stage") == C_VERSE or _has_verse(r.get("content") or "") for r in replies
     )
-    if taught:
-        return PRACTICE
-    return EXPLAIN
+    words = len(_words(query))
+    if is_remedy_ask(query):
+        if verse_given:
+            return PRACTICE
+        if words < 8:
+            return C_FIND_ASK_FIRST                   # problem first, then the practice
+    last = next((r.get("stage") for r in reversed(replies) if r.get("stage")), None)
+
+    if last == C_VERSE:
+        return C_FIND if is_no(query) else C_TALK_OFFER
+    if last == C_TALK_OFFER:
+        return PRACTICE if is_yes(query) else C_TALK
+    if last == C_TALK:
+        since_offer = _trailing(replies, (C_TALK,))
+        if since_offer >= TALK_OFFER_EVERY or (is_acknowledgment(query) and since_offer >= 2):
+            return C_TALK_OFFER
+        return C_TALK
+    if last == C_CONFIRM:
+        if not is_no(query):
+            return C_VERSE
+        # "no" + a real correction ("no, it's that I feel it's my fault") →
+        # confirm the corrected problem now; a bare "no" → ask again.
+        return C_CONFIRM if words >= DETAIL_WORDS else C_FIND
+    if last == OPEN:
+        return OPEN
+
+    # Finding the problem (start of chat, after the greeting, or after a "no").
+    asked = _trailing(replies, _FIND_FAMILY)
+    if is_dont_know(query) and asked < FIND_QUESTION_CAP:
+        return C_FIND_CHOICES
+    if words >= DETAIL_WORDS or asked >= FIND_QUESTION_CAP:
+        return C_CONFIRM
+    return C_FIND
 
 
 def questions_in_a_row(deity_replies: list[dict]) -> int:
