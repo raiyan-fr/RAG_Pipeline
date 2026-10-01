@@ -1226,6 +1226,7 @@ class LLMService:
         vertex_provider: str = "gemini",
         suggestions_provider: str = "openrouter",
         model_override_resolver: Optional[Callable[[], Awaitable[Optional[dict]]]] = None,
+        aux_model_resolver: Optional[Callable[[str], Awaitable[Optional[dict]]]] = None,
     ) -> None:
         self._providers = providers
         self._lang_config = language_config
@@ -1248,6 +1249,9 @@ class LLMService:
         # automatic per-language routing). Injected by dependencies.py so the
         # service itself stays decoupled from Firestore; left None in unit tests.
         self._model_override_resolver = model_override_resolver
+        # Same idea for the background calls: slot ("suggestions" / "memory") →
+        # the admin-panel model for it, or None = the config default below.
+        self._aux_model_resolver = aux_model_resolver
         # Suggestions always run with NO system instruction (the deity system
         # prompt would otherwise override the language directive), via the
         # OpenRouter provider on a fast non-reasoning "lite" model — thinking
@@ -1396,6 +1400,31 @@ class LLMService:
         )
 
 
+    async def _aux_target(self, slot: str) -> tuple[Optional[ChatProvider], str]:
+        """(provider, model) for a background call. The admin panel's pick for
+        this slot wins; "auto", an unreadable selection, or a missing provider
+        falls back to the config default (suggestions_provider / model)."""
+        sel = None
+        if self._aux_model_resolver is not None:
+            try:
+                sel = await self._aux_model_resolver(slot)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("aux_model_resolve_failed", slot=slot, error=str(exc))
+        if sel:
+            slug = sel["slug"]
+            if sel.get("provider") == "vertex" and self._vertex_provider in self._providers:
+                return self._providers[self._vertex_provider], slug.split("/", 1)[-1]
+            if self._openrouter_provider in self._providers:
+                return self._providers[self._openrouter_provider], slug
+            logger.warning("aux_model_provider_missing", slot=slot, slug=slug)
+        name = (
+            self._vertex_provider
+            if self._suggestions_provider == "vertex"
+            else self._openrouter_provider
+        )
+        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
+        return provider, self._suggestions_model_slug
+
     async def generate_suggestions(
         self,
         query: str,
@@ -1409,12 +1438,7 @@ class LLMService:
         # ("vertex"/"openrouter") → map it to the registered provider name. Fall
         # back to OpenRouter if the chosen provider isn't registered, then give up
         # — chips are a nice-to-have, never a hard dependency for the reply itself.
-        name = (
-            self._vertex_provider
-            if self._suggestions_provider == "vertex"
-            else self._openrouter_provider
-        )
-        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
+        provider, model = await self._aux_target("suggestions")
         if provider is None:
             return []
 
@@ -1467,7 +1491,7 @@ class LLMService:
         try:
             call = provider.complete(
                 messages=[{"role": "user", "content": prompt}],
-                model=self._suggestions_model_slug,
+                model=model,
                 timeout=5.0,
             )
             # Vertex's complete() treats `timeout` as advisory, so enforce a
@@ -1490,19 +1514,14 @@ class LLMService:
         return []
 
     async def summarize_memory_note(self, system_prompt: str, user_text: str) -> str:
-        """Rewrite the devotee-memory note using the cheap suggestions model.
+        """Rewrite the devotee-memory note.
 
-        Same provider routing as generate_suggestions (vertex flash-lite by
-        default, or OpenRouter) — a tiny, latency-tolerant background call, never
+        Model = the admin panel's "memory" pick, else the suggestions default
+        (vertex flash-lite) — a tiny, latency-tolerant background call, never
         the main chat model. Returns "" on any failure so the caller
         (devotee_memory.update_memory) leaves the existing note untouched.
         """
-        name = (
-            self._vertex_provider
-            if self._suggestions_provider == "vertex"
-            else self._openrouter_provider
-        )
-        provider = self._providers.get(name) or self._providers.get(self._openrouter_provider)
+        provider, model = await self._aux_target("memory")
         if provider is None:
             return ""
         try:
@@ -1510,7 +1529,7 @@ class LLMService:
             # generate_suggestions calls the provider (no separate system role).
             call = provider.complete(
                 messages=[{"role": "user", "content": f"{system_prompt}\n\n{user_text}"}],
-                model=self._suggestions_model_slug,
+                model=model,
                 timeout=8.0,
             )
             if provider.name == self._vertex_provider:

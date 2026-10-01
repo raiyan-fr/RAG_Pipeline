@@ -199,8 +199,9 @@ export const api = {
     method: "POST", body: JSON.stringify(data),
   }),
   deleteChatModel: (id) => request(`/admin/api/chat-models/${id}`, { method: "DELETE" }),
-  getChatModel: () => request("/admin/api/chat-model"),
-  setChatModel: (modelId) => request("/admin/api/chat-model", {
+  // slot: "chat" | "suggestions" (follow-up chips) | "memory" (devotee-memory summariser)
+  getChatModel: (slot = "chat") => request(`/admin/api/chat-model?slot=${slot}`),
+  setChatModel: (modelId, slot = "chat") => request(`/admin/api/chat-model?slot=${slot}`, {
     method: "PUT", body: JSON.stringify({ model_id: modelId }),
   }),
 

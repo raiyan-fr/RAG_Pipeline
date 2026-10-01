@@ -92,6 +92,7 @@ async def test_chips_follow_conversation_not_last_message():
     svc._openrouter_provider = "openrouter"
     svc._vertex_provider = "gemini"
     svc._suggestions_model_slug = "m"
+    svc._aux_model_resolver = None
 
     h = _hist("Mera mann bahut pareshan hai", "job chali gayi, ghar pe sab tension mein hai")
     await svc.generate_suggestions("ok", "answer", "en", history=h)
