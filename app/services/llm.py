@@ -1177,6 +1177,7 @@ class LLMService:
         lang_name: str,
         history: list[dict] | None = None,
         god_id: str | None = None,
+        remembered_lang: str | None = None,
     ) -> tuple[str, str]:
         """
         Return (lang_instruction, prepend_override) for this turn.
@@ -1198,6 +1199,11 @@ class LLMService:
             )
 
         resolved = _resolve_chat_language(query, history)
+        if resolved is None and remembered_lang:
+            # A returning devotee whose opening shows no language yet ("Radhe Radhe"):
+            # use the language of their last visit (memory), not the app setting.
+            # Roman text never gets Devanagari, so a remembered "hindi" → Hinglish.
+            resolved = "en" if remembered_lang == "en" else "hinglish"
         address = " ".join((_address_rule(god_id), _GENDER_RULE))
 
         if resolved == "hindi":
@@ -1563,6 +1569,7 @@ class LLMService:
         uid: str | None = None,
         memory: str = "",
         memory_last_seen: "_dt.datetime | None" = None,
+        memory_lang: str | None = None,
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
@@ -1666,6 +1673,9 @@ class LLMService:
             stage_result["companion"] = companion_flow
             stage_result["memory"] = memory_flow
             stage_result["profile"] = base_profile_id  # which prompt version answered
+            # The conversation's language so far (hindi / hinglish / en / None) —
+            # memory stores it so a returning devotee is answered in it.
+            stage_result["lang"] = _resolve_chat_language(query, history)
 
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
@@ -1690,7 +1700,8 @@ class LLMService:
         # Hindi when the deity personality block is written in Hindi/Sanskrit style.
         lang_name = self._lang_config.get_language_name(language) if language not in ("auto", "hi-en") else language
         lang_instruction, lang_prepend = self._detect_lang_instruction(
-            query, language, lang_name, history=history, god_id=persona.id
+            query, language, lang_name, history=history, god_id=persona.id,
+            remembered_lang=memory_lang if memory_flow else None,
         )
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.

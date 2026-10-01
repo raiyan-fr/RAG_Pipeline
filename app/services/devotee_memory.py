@@ -62,7 +62,7 @@ async def get_memory(db: AsyncClient, uid: str, god: str) -> str:
         return ""
 
 
-async def set_memory(db: AsyncClient, uid: str, god: str, memory: str) -> None:
+async def set_memory(db: AsyncClient, uid: str, god: str, memory: str, lang: str | None = None) -> None:
     if not uid or not god:
         return
     try:
@@ -74,6 +74,9 @@ async def set_memory(db: AsyncClient, uid: str, god: str, memory: str) -> None:
                 # (see delete_memory) — never used for reads.
                 "uid": uid,
                 "god": god,
+                # The devotee's language (hindi / hinglish / en), so the next visit
+                # opens in it even if their first message shows none ("Radhe Radhe").
+                **({"last_lang": lang} if lang else {}),
             },
             merge=True,
         )
@@ -182,6 +185,7 @@ async def update_memory(
     god: str,
     history: list[dict],
     summarize_fn,
+    lang: str | None = None,
 ) -> None:
     """Summarise the conversation into the running note and save it.
 
@@ -195,7 +199,7 @@ async def update_memory(
         note = await build_note(existing, history, summarize_fn, _today_ist())
         if not note:
             return
-        await set_memory(db, uid, god, note)
+        await set_memory(db, uid, god, note, lang)
         logger.info("devotee_memory_updated", uid=uid, god=god, chars=len(note))
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_update_failed", uid=uid, god=god, error=str(exc))
@@ -204,17 +208,19 @@ async def update_memory(
 # ── Last seen ────────────────────────────────────────────────────────────────
 # "You last spoke 4 days ago" needs the last visit, not the last summary (a short
 # session never summarises). Stamped once per session, at its first message.
-async def get_memory_record(db: AsyncClient, uid: str, god: str) -> tuple[str, datetime | None]:
-    """(note, last_seen_at) for this devotee and deity; ("", None) if none."""
+async def get_memory_record(
+    db: AsyncClient, uid: str, god: str
+) -> tuple[str, datetime | None, str | None]:
+    """(note, last_seen_at, last_lang) for this devotee and deity; ("", None, None) if none."""
     if not uid or not god:
-        return "", None
+        return "", None, None
     try:
         doc = await _ref(db, uid, god).get()
         d = (doc.to_dict() or {}) if doc.exists else {}
-        return d.get("memory", "") or "", d.get("last_seen_at")
+        return d.get("memory", "") or "", d.get("last_seen_at"), d.get("last_lang")
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_load_failed", uid=uid, god=god, error=str(exc))
-        return "", None
+        return "", None, None
 
 
 async def start_session(db: AsyncClient, uid: str, god: str, session_id: str, summarize_fn) -> None:

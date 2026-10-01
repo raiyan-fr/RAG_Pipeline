@@ -192,3 +192,14 @@ async def test_start_session_summarises_previous_session_only():
     prev.writes.clear()
     await devotee_memory.start_session(db, "u1", "krishna", "s2", _summarize)
     assert prev.writes == []
+
+
+@pytest.mark.asyncio
+async def test_language_saved_and_loaded_with_the_note():
+    ref = _FakeRef(None)
+    db = _FakeDB({("devotee_memory", "u1__krishna"): ref})
+    await devotee_memory.set_memory(db, "u1", "krishna", "note", "hinglish")
+    note, _seen, lang = await devotee_memory.get_memory_record(db, "u1", "krishna")
+    assert (note, lang) == ("note", "hinglish")
+    await devotee_memory.set_memory(db, "u1", "krishna", "note2")  # unknown language keeps the old one
+    assert (await devotee_memory.get_memory_record(db, "u1", "krishna"))[2] == "hinglish"
