@@ -222,6 +222,14 @@ export const api = {
   }),
   listBroadcasts: (limit = 20) => request(`/admin/api/notifications/broadcasts?limit=${limit}`),
 
+  // User credits — proxied to the MAIN server. `user` = uid or phone number.
+  grantUserCredits: (user, messages) => request("/admin/api/users/grant-credits", {
+    method: "POST", body: JSON.stringify({ user, messages }),
+  }),
+  setUserUnlimited: (user, enabled) => request("/admin/api/users/unlimited", {
+    method: "POST", body: JSON.stringify({ user, enabled }),
+  }),
+
   // Voice profiles — per-deity TTS voice / tempo / style overrides
   listVoiceProfiles: () => request("/admin/api/voice-profiles"),
   createVoiceProfile: (data) => request("/admin/api/voice-profiles", {

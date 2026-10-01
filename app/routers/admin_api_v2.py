@@ -2762,6 +2762,62 @@ async def send_notification_broadcast(req: BroadcastSendRequest, request: Reques
     return {"status": "ok", "sent": sent}
 
 
+# ── User credits — proxied to the MAIN server, which owns users/{uid} ──────
+# Same wiring as broadcast (MAIN_SERVER_URL + MAIN_SERVER_ADMIN_SECRET).
+# `user` is a uid or a phone number; the server resolves it.
+
+class UserGrantRequest(BaseModel):
+    user: str
+    messages: int
+
+
+class UserUnlimitedRequest(BaseModel):
+    user: str
+    enabled: bool
+
+
+async def _main_server_admin_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    server_url = os.getenv("MAIN_SERVER_URL", "").rstrip("/")
+    secret = os.getenv("MAIN_SERVER_ADMIN_SECRET", "")
+    if not server_url or not secret:
+        raise HTTPException(status_code=503, detail="Set MAIN_SERVER_URL and MAIN_SERVER_ADMIN_SECRET on the rag-engine service")
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(f"{server_url}{path}", json=payload, headers={"X-Admin-Key": secret})
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Could not reach main server: {e}")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=resp.status_code, detail=f"Server: {resp.text[:300]}")
+    return resp.json()
+
+
+async def _require_super_admin(request: Request) -> dict[str, Any]:
+    identity = await _resolve_identity(request)
+    if identity.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Super admin only")
+    return identity
+
+
+@router.post("/users/grant-credits")
+async def grant_user_credits(req: UserGrantRequest, request: Request) -> dict[str, Any]:
+    """Hand-give free chat credits to one user. Super-admin only."""
+    identity = await _require_super_admin(request)
+    res = await _main_server_admin_post(
+        "/api/devot-coins/admin/grant", {"user": req.user.strip(), "messages": req.messages})
+    logger.info("panel grant_credits by=%s user=%s messages=%d", identity.get("email"), req.user, req.messages)
+    return res
+
+
+@router.post("/users/unlimited")
+async def set_user_unlimited(req: UserUnlimitedRequest, request: Request) -> dict[str, Any]:
+    """Turn unlimited chat on/off for one user (test/staff accounts). Super-admin only."""
+    identity = await _require_super_admin(request)
+    res = await _main_server_admin_post(
+        "/api/devot-coins/admin/unlimited", {"user": req.user.strip(), "enabled": req.enabled})
+    logger.info("panel set_unlimited by=%s user=%s enabled=%s", identity.get("email"), req.user, req.enabled)
+    return res
+
+
 @router.get("/notifications/broadcasts")
 async def list_notification_broadcasts(request: Request, limit: int = 20) -> dict[str, Any]:
     """Recent broadcast history (newest first) for the panel."""
