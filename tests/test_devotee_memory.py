@@ -97,3 +97,98 @@ def test_memory_block_last_spoke():
     assert "4 days ago" in b and "ONGOING: job loss" in b
     assert "yesterday" in llm._memory_block("x", now - dt.timedelta(days=1), now)
     assert "last spoke" not in llm._memory_block("x", None, now)
+
+
+# ── per-session summaries ─────────────────────────────────────────────────────
+class _FakeDoc:
+    def __init__(self, data):
+        self._d = data
+
+    @property
+    def exists(self):
+        return self._d is not None
+
+    def to_dict(self):
+        return self._d
+
+
+class _FakeRef:
+    """One Firestore doc (+ an optional messages subcollection)."""
+
+    def __init__(self, data=None, messages=()):
+        self.data, self.messages, self.writes = data, list(messages), []
+
+    async def get(self):
+        return _FakeDoc(self.data)
+
+    async def set(self, d, merge=False):
+        self.writes.append(d)
+        self.data = {**(self.data or {}), **d}
+
+    def collection(self, _name):
+        msgs = self.messages
+
+        class _Q:
+            def order_by(self, *_a, **_k):
+                return self
+
+            async def stream(self):
+                for m in msgs:
+                    yield _FakeDoc(m)
+        return _Q()
+
+
+class _FakeDB:
+    def __init__(self, refs):
+        self.refs = refs
+
+    def collection(self, name):
+        refs = self.refs
+
+        class _C:
+            def document(self, doc_id):
+                return refs.setdefault((name, doc_id), _FakeRef())
+        return _C()
+
+
+def _msgs(n, stage=None):
+    ts = dt.datetime(2026, 9, 25, 10, tzinfo=dt.timezone.utc)
+    return [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}", "timestamp": ts,
+             "stage": stage} for i in range(n)]
+
+
+async def _summarize(_system, _text):
+    return "Brought: job loss. Given: Om Krishnaya Namah 21x. Calmer by the end."
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_writes_once():
+    sess = _FakeRef(None, _msgs(6))
+    db = _FakeDB({("chat_sessions", "s1"): sess})
+    await devotee_memory.summarize_session(db, "s1", "u1", "krishna", _summarize)
+    assert sess.data["summary"].startswith("Brought") and sess.data["message_count"] == 6
+    await devotee_memory.summarize_session(db, "s1", "u1", "krishna", _summarize)
+    assert len(sess.writes) == 1  # never rewritten
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_skips_short_and_crisis():
+    short, crisis = _FakeRef(None, _msgs(3)), _FakeRef(None, _msgs(6, stage="safety"))
+    db = _FakeDB({("chat_sessions", "a"): short, ("chat_sessions", "b"): crisis})
+    await devotee_memory.summarize_session(db, "a", "u1", "krishna", _summarize)
+    await devotee_memory.summarize_session(db, "b", "u1", "krishna", _summarize)
+    assert short.writes == [] and crisis.writes == []
+
+
+@pytest.mark.asyncio
+async def test_start_session_summarises_previous_session_only():
+    mem = _FakeRef({"memory": "x", "last_session_id": "s1"})
+    prev = _FakeRef(None, _msgs(6))
+    db = _FakeDB({("devotee_memory", "u1__krishna"): mem, ("chat_sessions", "s1"): prev})
+    await devotee_memory.start_session(db, "u1", "krishna", "s2", _summarize)
+    assert mem.data["last_session_id"] == "s2" and "last_seen_at" in mem.data
+    assert "summary" in prev.data
+    # same session again (e.g. reopened) → nothing new summarised
+    prev.writes.clear()
+    await devotee_memory.start_session(db, "u1", "krishna", "s2", _summarize)
+    assert prev.writes == []

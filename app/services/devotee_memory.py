@@ -217,15 +217,68 @@ async def get_memory_record(db: AsyncClient, uid: str, god: str) -> tuple[str, d
         return "", None
 
 
-async def touch_last_seen(db: AsyncClient, uid: str, god: str) -> None:
+async def start_session(db: AsyncClient, uid: str, god: str, session_id: str, summarize_fn) -> None:
+    """First message of a session: stamp last_seen_at, remember this session id,
+    and summarise the PREVIOUS session (see summarize_session). TTGF spots a new
+    session by a 2-minute idle gap and summarises "the last N messages", which
+    spans several old sessions ([TG-M35]); HareHare has real session ids, so the
+    previous session is exactly one set of messages."""
     if not uid or not god:
         return
     try:
-        await _ref(db, uid, god).set(
-            {"last_seen_at": datetime.now(timezone.utc), "uid": uid, "god": god}, merge=True
+        ref = _ref(db, uid, god)
+        doc = await ref.get()
+        prev = ((doc.to_dict() or {}) if doc.exists else {}).get("last_session_id")
+        await ref.set(
+            {"last_seen_at": datetime.now(timezone.utc), "last_session_id": session_id,
+             "uid": uid, "god": god},
+            merge=True,
         )
+        if prev and prev != session_id:
+            await summarize_session(db, prev, uid, god, summarize_fn)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("devotee_memory_touch_failed", uid=uid, god=god, error=str(exc))
+        logger.warning("devotee_memory_session_start_failed", uid=uid, god=god, error=str(exc))
+
+
+# ── Per-session summary rows ─────────────────────────────────────────────────
+# One short summary per finished session, on chat_sessions/{id} (the doc whose
+# messages subcollection holds the chat). Written ONCE, never rewritten, so detail
+# can't blur over time the way a single rolling note does. Groundwork for keyword
+# search over old sessions and for training data later.
+SESSION_SUMMARY_PROMPT = """\
+Summarise this ONE conversation between a devotee and the deity in 2 to 4 plain lines:
+- what the devotee brought (the problem, the people involved);
+- what the deity gave (the teaching's theme; any remedy by its exact name and count, e.g. "Om Krishnaya Namah, 21 times");
+- how the devotee seemed by the end.
+Turn relative days into real dates using DATE ("kal" = DATE + 1, "Friday" = the coming Friday).
+Only what was actually said. No advice, no scripture text. Leave out anything about self-harm.
+Return ONLY the lines.
+"""
+MIN_SESSION_MESSAGES = 4  # [TG-M35]: a "hi" and a reply are not worth a summary
+
+
+async def summarize_session(db: AsyncClient, session_id: str, uid: str, god: str, summarize_fn) -> None:
+    ref = db.collection("chat_sessions").document(session_id)
+    doc = await ref.get()
+    if doc.exists and (doc.to_dict() or {}).get("summary"):
+        return  # written once, never rewritten
+    msgs = [d.to_dict() async for d in ref.collection("messages").order_by("timestamp").stream()]
+    if len(msgs) < MIN_SESSION_MESSAGES or any(m.get("stage") == "safety" for m in msgs):
+        return
+    day = msgs[0].get("timestamp")
+    user_text = (
+        f"DATE: {day.astimezone(IST).date().isoformat() if day else 'unknown'}\n\n"
+        f"CONVERSATION:\n{_format_transcript(msgs, max_msgs=len(msgs))}"
+    )
+    summary = ((await summarize_fn(SESSION_SUMMARY_PROMPT, user_text)) or "").strip()
+    if not summary:
+        return
+    await ref.set(
+        {"summary": summary[:MEMORY_MAX_CHARS], "summarized_at": datetime.now(timezone.utc),
+         "uid": uid, "god": god, "message_count": len(msgs)},
+        merge=True,
+    )
+    logger.info("session_summary_written", session_id=session_id, god=god, messages=len(msgs))
 
 
 IST = timezone(timedelta(hours=5, minutes=30))  # the app's users are in India

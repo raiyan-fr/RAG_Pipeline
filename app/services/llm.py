@@ -1665,6 +1665,7 @@ class LLMService:
         if stage_result is not None:
             stage_result["companion"] = companion_flow
             stage_result["memory"] = memory_flow
+            stage_result["profile"] = base_profile_id  # which prompt version answered
 
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
@@ -1740,6 +1741,15 @@ class LLMService:
             system_prompt += "\n\n" + _date_line(_now)
             if memory and memory.strip():
                 system_prompt += _memory_block(memory, memory_last_seen, _now)
+                # Proof memory is USED, not just written (devotee_memory_updated).
+                # Never log the note itself — only that it was used, and how old.
+                logger.info(
+                    "devotee_memory_used",
+                    uid=uid, god=god, profile=base_profile_id, note_chars=len(memory),
+                    days_since_last_visit=(
+                        (_now - memory_last_seen).days if memory_last_seen else None
+                    ),
+                )
         system_prompt += lang_override_block
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
