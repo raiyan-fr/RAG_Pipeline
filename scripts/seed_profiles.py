@@ -14,6 +14,8 @@ Safe to run multiple times — uses set(merge=True), won't overwrite existing
 fields you've already edited unless you pass --force.
 
 Usage:
+    python scripts/seed_profiles.py --project YOUR_PROJECT --only v14 companion   # just these, pointer untouched
+    python scripts/seed_profiles.py --project YOUR_PROJECT --only v14 companion --dry-run
     python scripts/seed_profiles.py --project YOUR_PROJECT
     python scripts/seed_profiles.py --project YOUR_PROJECT --force   # overwrite existing
 """
@@ -108,6 +110,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V14_SYSTEM_PROMPT,
     V14_AUGMENTED_TEMPLATE,
     V14_GREETING_TEMPLATE,
+    COMPANION_SYSTEM_PROMPT,
+    COMPANION_AUGMENTED_TEMPLATE,
+    COMPANION_GREETING_TEMPLATE,
 )
 
 
@@ -236,10 +241,19 @@ PROFILES = {
         augmented=V14_AUGMENTED_TEMPLATE,
         greeting=V14_GREETING_TEMPLATE,
     ),
+    "companion": _profile_record(
+        name="Companion (explain → verse → remedy + memory)", type_="base", users="all",
+        desc="Aryaman's companion engine (PR #55): understand & explain the problem → the verse the moment the god can name it → the remedy once a verse has landed → stay present. No turn count. Cross-session memory per (devotee, deity) and the update-ask for returning devotees are gated on this profile id. Prompt text from rag-engine/docs/companion/11. INACTIVE — switch production to it in Settings; back to v13/v14 anytime.",
+        active=False,
+        system_prompt=COMPANION_SYSTEM_PROMPT,
+        augmented=COMPANION_AUGMENTED_TEMPLATE,
+        greeting=COMPANION_GREETING_TEMPLATE,
+    ),
 }
 
 
-async def _run(project: str, database: str, force: bool) -> None:
+async def _run(project: str, database: str, force: bool,
+               only: list[str] | None = None, dry_run: bool = False) -> None:
     project_root = Path(__file__).resolve().parents[1]
     if str(project_root) not in sys.path:
         sys.path.insert(0, str(project_root))
@@ -248,14 +262,29 @@ async def _run(project: str, database: str, force: bool) -> None:
 
     db = AsyncClient(project=project, database=database)
 
+    unknown = set(only or []) - set(PROFILES)
+    if unknown:
+        raise SystemExit(f"unknown profile id(s): {sorted(unknown)} — known: {sorted(PROFILES)}")
     for pid, record in PROFILES.items():
+        if only and pid not in only:
+            continue
         existing = await db.collection("config_profiles").document(pid).get()
         if existing.exists and not force:
             print(f"   skip  {pid:10s} (already exists — use --force to overwrite)")
             continue
-        await db.collection("config_profiles").document(pid).set(record, merge=not force)
         action = "overwrite" if (existing.exists and force) else "create"
+        if dry_run:
+            print(f"   would {action:9s} {pid:10s} active={record['active']} "
+                  f"system_prompt={len(record['system_prompt'])} chars")
+            continue
+        await db.collection("config_profiles").document(pid).set(record, merge=not force)
         print(f"   {action:9s} {pid:10s} active={record['active']}")
+
+    if only or dry_run:
+        # --only adds/refreshes named profiles and never moves the production
+        # pointer: switching what users get stays a deliberate Settings action.
+        print("\n✅ Done — production pointer untouched. Switch it in the admin panel (Settings).\n")
+        return
 
     # Production pointer (runtime_config/active_profile) — the SINGLE source of
     # truth for the live prompt every user request uses. Defaults to v6.
@@ -284,10 +313,14 @@ def main() -> None:
     parser.add_argument("--database", default=os.getenv("FIRESTORE_AI_DATABASE") or "harehare-ai")
     parser.add_argument("--force", action="store_true",
                         help="Overwrite existing profiles (destructive!)")
+    parser.add_argument("--only", nargs="+", metavar="ID",
+                        help="create only these profile ids (e.g. --only v14 companion); never moves the "
+                             "production pointer")
+    parser.add_argument("--dry-run", action="store_true", help="show what would be written; write nothing")
     args = parser.parse_args()
 
     os.environ.setdefault("GOOGLE_CLOUD_PROJECT", args.project)
-    asyncio.run(_run(args.project, args.database, args.force))
+    asyncio.run(_run(args.project, args.database, args.force, args.only, args.dry_run))
 
 
 if __name__ == "__main__":
