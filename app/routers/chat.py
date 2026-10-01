@@ -486,6 +486,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     "ws_response_complete",
                     session_id=session_id,
                     uid=uid,
+                    god=god,
+                    # which version + flow step answered (v13 understand/wisdom…,
+                    # v14 mood, companion explain/practice; ack = a bare "ok")
+                    profile=stage_result.get("profile"),
+                    stage=stage_result.get("stage"),
+                    memory_on=bool(stage_result.get("memory")),
                     sources=len(sources),
                     response_len=len(answer),
                     pre_llm_ms=round((llm_t0 - turn_t0) * 1000),
