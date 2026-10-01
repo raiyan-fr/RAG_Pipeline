@@ -224,9 +224,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the remedy?"). One Firestore read + one prompt injection per
                 # conversation — not per message — so the cost stays negligible.
                 # Within a session, the live history already carries the context.
-                devotee_note, devotee_last_seen = "", None
+                devotee_note, devotee_last_seen, devotee_lang = "", None, None
                 if not history and uid and god:
-                    devotee_note, devotee_last_seen = await devotee_memory.get_memory_record(
+                    devotee_note, devotee_last_seen, devotee_lang = await devotee_memory.get_memory_record(
                         get_firestore_client(), uid, god
                     )
 
@@ -348,6 +348,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 async for token in llm_svc.generate_stream(
                     query, chunks, history, language, god=god, uid=uid,
                     memory=devotee_note, memory_last_seen=devotee_last_seen,
+                    memory_lang=devotee_lang,
                     stage_result=stage_result
                 ):
                     if ttft_ms is None:
@@ -460,6 +461,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         asyncio.create_task(
                             devotee_memory.update_memory(
                                 db, uid, god, convo, llm_svc.summarize_memory_note,
+                                lang=stage_result.get("lang"),
                             )
                         )
 

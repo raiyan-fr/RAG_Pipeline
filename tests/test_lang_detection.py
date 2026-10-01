@@ -115,3 +115,20 @@ def test_pronoun_follows_persona():
         assert form in llm._address_rule(god), god
     assert "'tum'" in llm._address_rule("some_new_god")
 
+
+
+def _prep(query, remembered, history=None):
+    return llm.LLMService._detect_lang_instruction(
+        None, query, "en", "", history=history, remembered_lang=remembered)[1]
+
+
+def test_returning_devotee_opens_in_remembered_language():
+    assert "HINGLISH" in _prep("Radhe Radhe", "hinglish")
+    assert "HINGLISH" in _prep("Radhe Radhe", "hindi")      # Roman text never gets Devanagari
+    assert "ENGLISH" in _prep("Radhe Radhe", "en")
+    assert "USER'S OWN LANGUAGE" in _prep("Radhe Radhe", None)  # no memory: unchanged
+
+
+def test_clear_message_beats_remembered_language():
+    assert "ENGLISH" in _prep("I feel lost and I don't know why", "hinglish")
+    assert "DEVANAGARI" in _prep("मुझे डर लगता है", "en")
