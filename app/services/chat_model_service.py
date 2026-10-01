@@ -3,7 +3,10 @@
 # Runtime chat-model selection — controls WHICH LLM generates the reply.
 #
 # Two Firestore locations:
-#   runtime_config/active_model   — the single live selection (a model id, or "auto")
+#   runtime_config/active_model   — the live chat selection (a model id, or "auto")
+#   runtime_config/active_model_suggestions, active_model_memory — the same, for the
+#                                   follow-up chips and the devotee-memory summariser
+#                                   ("auto" there = the config default model)
 #   chat_models/{id}              — the registry of OpenRouter models you can pick
 #
 # resolve_active_model(db) — the selector called by llm.py on each chat turn:
@@ -39,6 +42,12 @@ logger = get_logger(__name__)
 
 RUNTIME_COLLECTION = "runtime_config"
 ACTIVE_DOC = "active_model"
+# One live selection per use, all picking from the same chat_models registry.
+SLOTS = {
+    "chat": ACTIVE_DOC,
+    "suggestions": "active_model_suggestions",
+    "memory": "active_model_memory",
+}
 MODELS_COLLECTION = "chat_models"
 
 AUTO = "auto"
@@ -57,12 +66,17 @@ VALID_PROVIDERS = ("openrouter", "vertex")
 # every chat turn, so cache the resolved value briefly instead of hitting
 # Firestore each request.
 _CACHE_TTL_SECONDS = 5.0
-_cache: dict[str, Any] = {"value": None, "expires_at": 0.0}
+_cache: dict[str, tuple[Optional[dict[str, Any]], float]] = {}  # slot -> (value, expires_at)
 
 
 def _invalidate_cache() -> None:
-    _cache["value"] = None
-    _cache["expires_at"] = 0.0
+    _cache.clear()
+
+
+def _slot_doc(slot: str) -> str:
+    if slot not in SLOTS:
+        raise ValueError(f"slot must be one of {tuple(SLOTS)}")
+    return SLOTS[slot]
 
 
 def _iso(val: Any) -> Optional[str]:
@@ -135,9 +149,9 @@ async def delete_model(db: AsyncClient, model_id: str) -> dict[str, Any]:
 
 # ── active selection ─────────────────────────────────────────────────────────
 
-async def get_active_selection(db: AsyncClient) -> dict[str, Any]:
+async def get_active_selection(db: AsyncClient, slot: str = "chat") -> dict[str, Any]:
     """Raw selection record: {"model_id": "auto"|<id>, "updated_at", "updated_by"}."""
-    doc = await db.collection(RUNTIME_COLLECTION).document(ACTIVE_DOC).get()
+    doc = await db.collection(RUNTIME_COLLECTION).document(_slot_doc(slot)).get()
     if not doc.exists:
         return {"model_id": AUTO}
     data = doc.to_dict() or {}
@@ -148,12 +162,15 @@ async def get_active_selection(db: AsyncClient) -> dict[str, Any]:
     }
 
 
-async def set_active(db: AsyncClient, model_id: str, by: str = "unknown") -> dict[str, Any]:
+async def set_active(
+    db: AsyncClient, model_id: str, by: str = "unknown", slot: str = "chat",
+) -> dict[str, Any]:
     """Set the live chat model. Pass "auto" to restore per-language routing.
 
     A non-auto id must point at an enabled registry entry — guards against
     activating a typo or a disabled model.
     """
+    doc_id = _slot_doc(slot)
     model_id = (model_id or AUTO).strip()
     if model_id != AUTO:
         entry = await get_model(db, model_id)
@@ -163,15 +180,15 @@ async def set_active(db: AsyncClient, model_id: str, by: str = "unknown") -> dic
             raise ValueError(f"model {model_id!r} is disabled")
 
     now = datetime.now(timezone.utc)
-    await db.collection(RUNTIME_COLLECTION).document(ACTIVE_DOC).set(
+    await db.collection(RUNTIME_COLLECTION).document(doc_id).set(
         {"model_id": model_id, "updated_at": now, "updated_by": by}
     )
     _invalidate_cache()
-    logger.info("chat_model_active_set", model_id=model_id, by=by)
+    logger.info("chat_model_active_set", model_id=model_id, by=by, slot=slot)
     return {"model_id": model_id, "updated_at": _iso(now), "updated_by": by}
 
 
-async def resolve_active_model(db: AsyncClient) -> Optional[dict[str, Any]]:
+async def resolve_active_model(db: AsyncClient, slot: str = "chat") -> Optional[dict[str, Any]]:
     """Selector for llm.py. Cached for a few seconds.
 
     Returns None when routing should stay automatic (per-language), or
@@ -179,17 +196,17 @@ async def resolve_active_model(db: AsyncClient) -> Optional[dict[str, Any]]:
     model is forced.
     """
     now = time.monotonic()
-    if _cache["value"] is not None and now < _cache["expires_at"]:
-        return _cache["value"]
+    hit = _cache.get(slot)
+    if hit and now < hit[1]:
+        return hit[0]
 
-    resolved = await _resolve_uncached(db)
-    _cache["value"] = resolved
-    _cache["expires_at"] = now + _CACHE_TTL_SECONDS
+    resolved = await _resolve_uncached(db, slot)
+    _cache[slot] = (resolved, now + _CACHE_TTL_SECONDS)
     return resolved
 
 
-async def _resolve_uncached(db: AsyncClient) -> Optional[dict[str, Any]]:
-    selection = await get_active_selection(db)
+async def _resolve_uncached(db: AsyncClient, slot: str = "chat") -> Optional[dict[str, Any]]:
+    selection = await get_active_selection(db, slot)
     model_id = selection.get("model_id", AUTO)
     if model_id == AUTO:
         return None
@@ -197,7 +214,7 @@ async def _resolve_uncached(db: AsyncClient) -> Optional[dict[str, Any]]:
     entry = await get_model(db, model_id)
     if not entry or not entry.get("enabled", True):
         # Stale/disabled selection — fail safe to automatic routing.
-        logger.warning("chat_model_active_unresolvable", model_id=model_id)
+        logger.warning("chat_model_active_unresolvable", model_id=model_id, slot=slot)
         return None
 
     return {

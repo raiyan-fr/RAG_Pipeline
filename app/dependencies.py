@@ -110,7 +110,7 @@ def get_llm_service() -> LLMService:
         #   "openrouter" — the generic instance. Drives BOTH the admin override
         #                  (model supplied per request) AND the "auto" default
         #                  route, where it falls back to its default model
-        #                  (openrouter_chat_model = google/gemini-3-flash-preview,
+        #                  (openrouter_chat_model = google/gemini-3.6-flash,
         #                  deliberately the same fast model as the Vertex path).
         #   "glm"        — the same client pinned to the GLM slug for the
         #                  per-language route (used when no override is active).
@@ -172,6 +172,9 @@ def get_llm_service() -> LLMService:
         vertex_provider="gemini",
         suggestions_provider=suggestions_provider,
         model_override_resolver=_resolve_model_override,
+        aux_model_resolver=lambda slot: chat_model_service.resolve_active_model(
+            get_firestore_client(), slot
+        ),
     )
 
 

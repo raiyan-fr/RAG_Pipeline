@@ -1934,21 +1934,28 @@ async def delete_chat_model(model_id: str) -> dict[str, Any]:
     return await chat_model_service.delete_model(db, model_id)
 
 
+# `slot`: "chat" (the reply), "suggestions" (follow-up chips) or "memory" (the
+# devotee-memory summariser). Each picks from the same chat_models registry.
 @router.get("/chat-model")
-async def get_chat_model() -> dict[str, Any]:
+async def get_chat_model(slot: str = "chat") -> dict[str, Any]:
     """Current live selection (raw) plus the resolved model it points at."""
     db = get_firestore_client()
-    selection = await chat_model_service.get_active_selection(db)
-    resolved = await chat_model_service.resolve_active_model(db)
+    try:
+        selection = await chat_model_service.get_active_selection(db, slot)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    resolved = await chat_model_service.resolve_active_model(db, slot)
     return {"selection": selection, "resolved": resolved}
 
 
 @router.put("/chat-model")
-async def set_chat_model(req: ChatModelSelect, request: Request) -> dict[str, Any]:
+async def set_chat_model(req: ChatModelSelect, request: Request, slot: str = "chat") -> dict[str, Any]:
     identity = await _resolve_identity(request)
     db = get_firestore_client()
     try:
-        return await chat_model_service.set_active(db, req.model_id, by=_actor_label(identity))
+        return await chat_model_service.set_active(
+            db, req.model_id, by=_actor_label(identity), slot=slot,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

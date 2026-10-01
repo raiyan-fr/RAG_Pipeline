@@ -329,3 +329,29 @@ async def test_suggestions_default_to_openrouter():
     await svc.generate_suggestions("kya karu", "some answer", "en")
     assert openrouter.complete_calls == 1 and gemini.complete_calls == 0
     assert openrouter.complete_model == "google/gemini-2.5-flash-lite"
+
+
+@pytest.mark.asyncio
+async def test_aux_model_panel_pick_then_config_fallback():
+    gemini, openrouter = FakeProvider("gemini"), FakeProvider("openrouter")
+    picks = {"memory": {"slug": "google/gemini-3.1-flash-lite", "provider": "vertex"}}
+
+    async def resolver(slot):
+        if slot == "suggestions":
+            raise RuntimeError("firestore down")
+        return picks.get(slot)
+
+    svc = LLMService(
+        providers={"gemini": gemini, "openrouter": openrouter},
+        language_config=FakeLangConfig(),
+        suggestions_model_slug="gemini-2.5-flash-lite",
+        suggestions_provider="vertex",
+        aux_model_resolver=resolver,
+    )
+    # panel pick for memory → vertex, "google/" stripped
+    assert await svc._aux_target("memory") == (gemini, "gemini-3.1-flash-lite")
+    # resolver error → config default
+    assert await svc._aux_target("suggestions") == (gemini, "gemini-2.5-flash-lite")
+    # panel pick on openrouter keeps the full slug
+    picks["memory"] = {"slug": "google/gemini-3.1-flash-lite", "provider": "openrouter"}
+    assert await svc._aux_target("memory") == (openrouter, "google/gemini-3.1-flash-lite")

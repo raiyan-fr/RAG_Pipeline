@@ -49,9 +49,10 @@ class Settings(BaseSettings):
         default="global",
         validation_alias=AliasChoices("VERTEX_CHAT_LOCATION"),
     )
-    # Live chat reply model (the Gemini provider). Gemini 3 Flash preview:
-    # fast non-pro model, thinking kept at "low" (see llm_reasoning_effort).
-    vertex_chat_model: str = "gemini-3-flash-preview"
+    # Chat reply model (the Gemini provider) — FALLBACK only: the live model is
+    # picked in the admin panel (Settings → chat model). Used when the panel is on
+    # "auto". Thinking kept at "low" (see llm_reasoning_effort).
+    vertex_chat_model: str = "gemini-3.6-flash"
     # Model for the tiny follow-up suggestion chips only — kept on fast/cheap flash.
     vertex_llm_model: str = "gemini-2.5-flash"
     gcs_deity_media_bucket: str = Field(
@@ -113,11 +114,11 @@ class Settings(BaseSettings):
     # Model the generic "openrouter" provider serves when no per-request model is
     # given — the "auto" reply model for every language AND the safety-net when
     # a provider stream fails. Pinned to the same Gemini 3 Flash the Vertex path
-    # serves: a fallback must never land on a slower model than the primary
+    # serves: a fallback must never land on a slower/older model than the primary
     # (the old google/gemini-2.5-pro default here silently turned every Vertex
     # 404 into a 12-30 s thinking-model turn).
     openrouter_chat_model: str = Field(
-        default="google/gemini-3-flash-preview",
+        default="google/gemini-3.6-flash",
         validation_alias=AliasChoices("OPENROUTER_CHAT_MODEL"),
     )
     openrouter_http_referer: str = Field(

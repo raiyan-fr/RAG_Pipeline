@@ -26,6 +26,7 @@ export default function SettingsPage() {
   const [invitedTemp, setInvitedTemp] = useState(null);
   const [chatModels, setChatModels] = useState([]);
   const [chatSel, setChatSel] = useState({ selection: { model_id: "auto" }, resolved: null });
+  const [auxSel, setAuxSel] = useState({ suggestions: "auto", memory: "auto" });
   const [newModel, setNewModel] = useState({ id: "", label: "", openrouter_slug: "", provider: "openrouter", supports_cache: false, reasoning: "low", enabled: true });
   const [profiles, setProfiles] = useState([]);
   const [prodProfile, setProdProfile] = useState({ profile_id: null });
@@ -45,6 +46,12 @@ export default function SettingsPage() {
     try { const k = await api.listKeys(); setKeys(k.keys || []); } catch {}
     try { const m = await api.listChatModels(); setChatModels(m.models || []); } catch {}
     try { const c = await api.getChatModel(); setChatSel(c); } catch {}
+    for (const slot of ["suggestions", "memory"]) {
+      try {
+        const c = await api.getChatModel(slot);
+        setAuxSel(prev => ({ ...prev, [slot]: c.selection?.model_id || "auto" }));
+      } catch {}
+    }
     try { const pl = await api.listProfiles(); setProfiles(pl.profiles || []); } catch {}
     try { const pp = await api.productionProfile(); setProdProfile(pp); } catch {}
     try { const fp = await api.festivalProfile(); setFestProfile(fp); } catch {}
@@ -102,6 +109,14 @@ export default function SettingsPage() {
       await api.setChatModel(modelId);
       const c = await api.getChatModel(); setChatSel(c);
       setToast({ message: modelId === "auto" ? "Switched to Auto (per-language)" : `Active model: ${modelId}`, type: "success" });
+    } catch (err) { setToast({ message: err.message, type: "error" }); }
+  }
+
+  async function selectAuxModel(slot, modelId) {
+    try {
+      await api.setChatModel(modelId, slot);
+      setAuxSel(prev => ({ ...prev, [slot]: modelId }));
+      setToast({ message: `${slot} model: ${modelId === "auto" ? "default" : modelId}`, type: "success" });
     } catch (err) { setToast({ message: err.message, type: "error" }); }
   }
 
@@ -405,6 +420,23 @@ export default function SettingsPage() {
                      {chatSel.resolved.supports_cache && <Badge color="success">cache</Badge>}
                    </div>}/>
             )}
+
+            {[
+              ["suggestions", "Suggestion chips model", "The 2 follow-up chips under each reply. Pick a fast non-thinking 'lite' model. Default = config (vertex flash-lite)."],
+              ["memory", "Memory summariser model", "Rewrites what each god remembers about a devotee (background). Default = the suggestions default."],
+            ].map(([slot, label, desc]) => (
+              <Row key={slot} label={label} desc={desc}
+                   value={
+                     <select value={auxSel[slot]}
+                             onChange={e => selectAuxModel(slot, e.target.value)}
+                             style={{ ...inp, padding: "6px 10px", fontSize: "0.78rem", minWidth: 240 }}>
+                       <option value="auto">Default (from code config)</option>
+                       {chatModels.filter(m => m.enabled).map(m => (
+                         <option key={m.id} value={m.id}>{m.label} — {m.openrouter_slug}</option>
+                       ))}
+                     </select>
+                   }/>
+            ))}
 
             {/* Registry */}
             {chatModels.length === 0 ? (
