@@ -217,10 +217,24 @@ async def get_memory_record(
     try:
         doc = await _ref(db, uid, god).get()
         d = (doc.to_dict() or {}) if doc.exists else {}
-        return d.get("memory", "") or "", d.get("last_seen_at"), d.get("last_lang")
+        lang = d.get("last_lang") or await _lang_from_other_gods(db, uid)
+        return d.get("memory", "") or "", d.get("last_seen_at"), lang
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_load_failed", uid=uid, god=god, error=str(exc))
         return "", None, None
+
+
+async def _lang_from_other_gods(db: AsyncClient, uid: str) -> str | None:
+    """Language is about the person, not the god: on a first visit to a new god,
+    use the language of their most recent conversation with ANY god. Only the
+    language crosses over — each god's note stays its own."""
+    best, best_at = None, None
+    async for doc in db.collection(_COLLECTION).where(filter=FieldFilter("uid", "==", uid)).stream():
+        d = doc.to_dict() or {}
+        at = d.get("last_seen_at") or d.get("updated_at")
+        if d.get("last_lang") and at and (best_at is None or at > best_at):
+            best, best_at = d["last_lang"], at
+    return best
 
 
 async def start_session(db: AsyncClient, uid: str, god: str, session_id: str, summarize_fn) -> None:

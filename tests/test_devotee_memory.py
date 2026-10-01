@@ -203,3 +203,46 @@ async def test_language_saved_and_loaded_with_the_note():
     assert (note, lang) == ("note", "hinglish")
     await devotee_memory.set_memory(db, "u1", "krishna", "note2")  # unknown language keeps the old one
     assert (await devotee_memory.get_memory_record(db, "u1", "krishna"))[2] == "hinglish"
+
+
+class _FakeCollection:
+    """devotee_memory collection supporting document() and where(uid==).stream()."""
+
+    def __init__(self, docs):
+        self.docs = docs  # doc_id -> _FakeRef
+
+    def document(self, doc_id):
+        return self.docs.setdefault(doc_id, _FakeRef())
+
+    def where(self, filter):
+        docs = [r for r in self.docs.values() if (r.data or {}).get(filter.field_path) == filter.value]
+
+        class _Q:
+            async def stream(self):
+                for r in docs:
+                    yield _FakeDoc(r.data)
+        return _Q()
+
+
+class _FakeDB2:
+    def __init__(self, coll):
+        self.coll = coll
+
+    def collection(self, _name):
+        return self.coll
+
+
+@pytest.mark.asyncio
+async def test_language_carries_to_a_new_god_but_notes_do_not():
+    old = dt.datetime(2026, 9, 1, tzinfo=dt.timezone.utc)
+    new = dt.datetime(2026, 9, 28, tzinfo=dt.timezone.utc)
+    coll = _FakeCollection({
+        "u1__krishna": _FakeRef({"uid": "u1", "memory": "krishna's note", "last_lang": "hinglish", "last_seen_at": new}),
+        "u1__shiva": _FakeRef({"uid": "u1", "memory": "shiva's note", "last_lang": "en", "last_seen_at": old}),
+        "u2__kali": _FakeRef({"uid": "u2", "last_lang": "hindi", "last_seen_at": new}),
+    })
+    note, _seen, lang = await devotee_memory.get_memory_record(_FakeDB2(coll), "u1", "sai_baba")
+    assert note == "" and lang == "hinglish"      # most recent god's language, no other god's note
+    note, _seen, lang = await devotee_memory.get_memory_record(_FakeDB2(coll), "u1", "shiva")
+    assert note == "shiva's note" and lang == "en"  # a god's own remembered language wins
+    assert (await devotee_memory.get_memory_record(_FakeDB2(coll), "u3", "krishna"))[2] is None
