@@ -43,6 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
+from app.services import devotee_profile
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -765,6 +766,41 @@ _COMPANION_PROFILES = frozenset({"companion"})
 # v13 — so the live version is untouched until production is switched.
 _MEMORY_PROFILES = _MOOD_FLOW_PROFILES | _COMPANION_PROFILES
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
+
+
+# NAME PACING (v14 / v15 / companion — the memory profiles). Code decides WHEN the
+# god says the devotee's name, the prompt note only says how: a weak model told
+# "use their name" uses it in every reply, or forgets it. Rule: once in a reply,
+# and only if none of the god's last _NAME_LOOKBACK replies used it — so roughly
+# one reply in four, the way a loving elder would, never as a tag on every line.
+_NAME_LOOKBACK = 3
+
+
+def _name_note(name: str, deity_replies: list[dict], query: str) -> str:
+    if devotee_profile.NAME_INTRO.search(query or ""):
+        # They are telling us what to call them right now — follow THAT, not the
+        # stored name (extraction saves it for next time, see chat.py).
+        return ("\n\n[NAME: they just told you what to call them. From now on use exactly "
+                "that name — at most once in a reply.]")
+    if not name:
+        return ""
+    pat = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+    if any(pat.search(r.get("content") or "") for r in deity_replies[-_NAME_LOOKBACK:]):
+        return (f"\n\n[NAME: their name is {name}. Do NOT use it in this reply — you used it "
+                "recently, and saying it every time sounds false.]")
+    return (f"\n\n[NAME: their name is {name}. Use it ONCE in this reply, naturally — where a "
+            "loving elder would say it: at the start, or with the line that matters most. "
+            "Never as a tag on the end, never twice.]")
+
+
+def _facts_block(facts: list[dict]) -> str:
+    """Short facts they told THIS god before (mother: Sunita, interview_company:
+    Infosys). Used like the memory note: naturally, never recited."""
+    if not facts:
+        return ""
+    lines = "; ".join(f"{f['kind'].replace('_', ' ')}: {f['value']}" for f in facts[-25:])
+    return ("\n\nTHINGS THEY HAVE TOLD YOU (use a name or detail only when it fits what they "
+            "say now; never list these back, never say you have notes): " + lines)
 
 
 def _date_line(now: "_dt.datetime") -> str:
@@ -1861,6 +1897,8 @@ class LLMService:
         memory: str = "",
         memory_last_seen: "_dt.datetime | None" = None,
         memory_lang: str | None = None,
+        devotee_name: str = "",
+        devotee_facts: list[dict] | None = None,
         system_prompt_override: str | None = None,
         augmented_query_template_override: str | None = None,
         greeting_template_override: str | None = None,
@@ -2056,6 +2094,8 @@ class LLMService:
                         (_now - memory_last_seen).days if memory_last_seen else None
                     ),
                 )
+            system_prompt += _facts_block(devotee_facts or [])
+            system_prompt += _name_note(devotee_name, _flow_deity_replies(history), query)
         system_prompt += lang_override_block
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with

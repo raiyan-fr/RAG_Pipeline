@@ -1,0 +1,195 @@
+# app/services/devotee_profile.py
+#
+# Who the devotee IS, per user (not per deity): the name to call them by, plus
+# short facts they have told any god — people (mother: Sunita), places, work
+# (interview at Infosys), dreams (dream job: pilot). 1–3 words each.
+#
+# WHERE: rag-engine Firestore (harehare-ai), collection `devotee_profile`, doc id
+# = uid. Separate from devotee_memory (the per-deity running note) because:
+#   - the name is about the person, like language (see devotee_memory
+#     _lang_from_other_gods) — a new god should know what to call them;
+#   - facts are a structured dataset (kind + value), queryable later, instead of
+#     prose that blurs on every rewrite.
+# Each fact carries the god it was told to; only that god's facts are injected
+# into its chat (see facts_for_god), matching devotee_memory's per-deity privacy.
+#
+# NAME: registered_name comes from the server (users/{uid}.name, sent on a
+# session's first message). preferred_name wins when the devotee asks to be
+# called something else ("call me Raju", "mera naam Raju hai").
+"""Per-devotee name + short-facts store, and the extraction prompt that fills it."""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+
+from google.cloud import firestore
+from google.cloud.firestore_v1 import AsyncClient
+
+from app.utils.logging import get_logger
+
+logger = get_logger(__name__)
+
+_COLLECTION = "devotee_profile"
+MAX_FACTS = 60
+# Kinds that hold ONE value (a newer one replaces the old); the rest accumulate.
+_SINGLE_KINDS = frozenset({
+    "mother", "father", "spouse", "employer", "dream_job", "dream_place", "city",
+    "hometown", "college", "course",
+})
+KINDS = sorted(_SINGLE_KINDS | {
+    "child", "sibling", "friend", "partner", "boss", "person", "interview_company",
+    "exam", "goal", "pet", "other",
+})
+
+# The server's placeholders when no name was given at registration
+# ("User 4321", "New User", "User", or an email prefix) — never call anyone that.
+_PLACEHOLDER = re.compile(r"^(new\s+)?user(\s*\d+)?$|^devotee$|^guest$", re.IGNORECASE)
+
+
+def clean_name(raw: str | None) -> str:
+    """The name to address them by: the first word of a real name, else ""."""
+    name = (raw or "").strip()
+    if not name or _PLACEHOLDER.match(name) or re.search(r"[\d@_.]", name):
+        return ""
+    return name.split()[0][:30]
+
+
+# "call me X" / "my name is X" / "mera naam X hai" / "mujhe X bulao" — the
+# devotee telling us what to call them. Checked on every message so the god
+# never contradicts it in the same session, and so extraction runs right away.
+NAME_INTRO = re.compile(
+    r"(?:\b(?:call me|my name is|my name's|i am called|naam\s+\S+\s+hai|mera naam|mujhe\s+\S+\s+(?:bulao|bolo|kaho))\b|मेरा नाम|मुझे\s+\S+\s+(?:बुलाओ|कहो))",
+    re.IGNORECASE,
+)
+
+
+def _ref(db: AsyncClient, uid: str):
+    return db.collection(_COLLECTION).document(uid)
+
+
+async def get_profile(db: AsyncClient, uid: str) -> dict:
+    if not uid:
+        return {}
+    try:
+        doc = await _ref(db, uid).get()
+        return (doc.to_dict() or {}) if doc.exists else {}
+    except Exception as exc:  # noqa: BLE001 — best-effort, never break a turn
+        logger.warning("devotee_profile_load_failed", uid=uid, error=str(exc))
+        return {}
+
+
+def display_name(profile: dict, registered: str | None = None) -> str:
+    """preferred_name > registered name (fresh from the server, else stored)."""
+    return (
+        clean_name(profile.get("preferred_name"))
+        or clean_name(registered)
+        or clean_name(profile.get("registered_name"))
+    )
+
+
+async def save_registered_name(db: AsyncClient, uid: str, name: str) -> None:
+    try:
+        await _ref(db, uid).set(
+            {"uid": uid, "registered_name": name, "updated_at": datetime.now(timezone.utc)},
+            merge=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("devotee_profile_save_failed", uid=uid, error=str(exc))
+
+
+def facts_for_god(profile: dict, god: str | None) -> list[dict]:
+    return [f for f in profile.get("facts") or [] if f.get("god") == god]
+
+
+def merge_facts(old: list[dict], new: list[dict], god: str, today: str) -> list[dict]:
+    """Add new facts: same (kind, value) = no-op; a single-valued kind is replaced
+    (for THIS god's copy); newest last, capped at MAX_FACTS."""
+    out = list(old)
+    for f in new:
+        kind, value = f["kind"], f["value"]
+        if any(o.get("kind") == kind and o.get("value", "").lower() == value.lower()
+               and o.get("god") == god for o in out):
+            continue
+        if kind in _SINGLE_KINDS:
+            out = [o for o in out if not (o.get("kind") == kind and o.get("god") == god)]
+        out.append({"kind": kind, "value": value, "god": god, "at": today})
+    return out[-MAX_FACTS:]
+
+
+FACTS_PROMPT = f"""\
+Read what the DEVOTEE said in this conversation and pull out short facts about them.
+Return ONLY JSON: {{"preferred_name": "<name or empty>", "facts": [{{"kind": "<kind>", "value": "<1 to 3 words>"}}]}}
+
+preferred_name: ONLY if the devotee asked to be called by a name or told their own name \
+("call me Raju", "my name is Priya", "mera naam Raju hai"). Otherwise "".
+facts: names of people they mentioned and who they are, companies, places, exams, dreams.
+kind is one of: {", ".join(KINDS)}.
+Examples: "my mom Sunita is sick" -> {{"kind": "mother", "value": "Sunita"}}; \
+"interview at Infosys kal" -> {{"kind": "interview_company", "value": "Infosys"}}; \
+"I want to be a pilot" -> {{"kind": "dream_job", "value": "pilot"}}; \
+"I dream of seeing Kedarnath" -> {{"kind": "dream_place", "value": "Kedarnath"}}.
+
+Rules: only what the DEVOTEE said, never the deity. Never guess. value is 1 to 3 words, \
+no sentences. Nothing about self-harm. If there is nothing, return {{"preferred_name": "", "facts": []}}.
+"""
+
+
+def parse_facts(raw: str) -> tuple[str, list[dict]]:
+    """Model JSON -> (preferred_name, [{kind, value}]), dropping anything malformed."""
+    raw = re.sub(r"^```[^\n]*\n?|```$", "", (raw or "").strip()).strip()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return "", []
+    if not isinstance(data, dict):
+        return "", []
+    facts = []
+    for f in data.get("facts") or []:
+        if not isinstance(f, dict):
+            continue
+        kind = str(f.get("kind") or "").strip().lower()
+        value = " ".join(str(f.get("value") or "").split())
+        if kind in KINDS and value and len(value.split()) <= 3 and len(value) <= 40:
+            facts.append({"kind": kind, "value": value})
+    return clean_name(str(data.get("preferred_name") or "")), facts
+
+
+async def update_facts(db: AsyncClient, uid: str, god: str, convo: list[dict], summarize_fn,
+                       today: str) -> None:
+    """Background: extract name + facts from the devotee's messages and merge them in."""
+    said = "\n".join(
+        f"Devotee: {(m.get('content') or '').strip()}" for m in convo[-12:] if m.get("role") == "user"
+    )
+    if not uid or not god or not said:
+        return
+    try:
+        preferred, facts = parse_facts(await summarize_fn(FACTS_PROMPT, said))
+        if not preferred and not facts:
+            return
+        profile = await get_profile(db, uid)
+        update: dict = {"uid": uid, "updated_at": datetime.now(timezone.utc)}
+        if preferred:
+            update["preferred_name"] = preferred
+        if facts:
+            update["facts"] = merge_facts(profile.get("facts") or [], facts, god, today)
+        await _ref(db, uid).set(update, merge=True)
+        logger.info("devotee_facts_updated", uid=uid, god=god, new=len(facts),
+                    preferred_name=bool(preferred))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("devotee_facts_update_failed", uid=uid, god=god, error=str(exc))
+
+
+async def forget_identity(db: AsyncClient, uid: str) -> None:
+    """Account deletion: drop the person's OWN name and mark the record deleted.
+    The facts stay — with the chats, memory notes and session summaries they are
+    training / evaluation data (did the model pick the facts up?) and feed reuse
+    of past answers. The uid is dead after deletion (a re-login mints a new one),
+    so none of it is ever served back to anyone."""
+    if not uid:
+        return
+    await _ref(db, uid).set(
+        {"registered_name": firestore.DELETE_FIELD, "preferred_name": firestore.DELETE_FIELD,
+         "account_deleted_at": datetime.now(timezone.utc)},
+        merge=True,
+    )
