@@ -23,6 +23,7 @@ import json
 import re
 from datetime import datetime, timezone
 
+from google.cloud import firestore
 from google.cloud.firestore_v1 import AsyncClient
 
 from app.utils.logging import get_logger
@@ -179,6 +180,16 @@ async def update_facts(db: AsyncClient, uid: str, god: str, convo: list[dict], s
         logger.warning("devotee_facts_update_failed", uid=uid, god=god, error=str(exc))
 
 
-async def delete_profile(db: AsyncClient, uid: str) -> None:
-    if uid:
-        await _ref(db, uid).delete()
+async def forget_identity(db: AsyncClient, uid: str) -> None:
+    """Account deletion: drop the person's OWN name and mark the record deleted.
+    The facts stay — with the chats, memory notes and session summaries they are
+    training / evaluation data (did the model pick the facts up?) and feed reuse
+    of past answers. The uid is dead after deletion (a re-login mints a new one),
+    so none of it is ever served back to anyone."""
+    if not uid:
+        return
+    await _ref(db, uid).set(
+        {"registered_name": firestore.DELETE_FIELD, "preferred_name": firestore.DELETE_FIELD,
+         "account_deleted_at": datetime.now(timezone.utc)},
+        merge=True,
+    )

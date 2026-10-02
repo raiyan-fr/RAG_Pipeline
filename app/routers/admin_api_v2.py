@@ -61,7 +61,6 @@ from app.services import (
     chat_model_service,
     chat_settings_service,
     config_profile_service,
-    devotee_memory,
     devotee_profile,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
@@ -2841,13 +2840,13 @@ async def list_notification_broadcasts(request: Request, limit: int = 20) -> dic
 
 # ── Account deletion ─────────────────────────────────────────────────────────
 # The server's DELETE /profile/me cannot reach this database, so it calls this
-# with its X-API-Key: every deity's memory note + the devotee profile (name and
-# short facts like family names) for that uid.
-@router.delete("/devotee-data/{uid}")
-async def delete_devotee_data(uid: str, request: Request) -> dict[str, Any]:
+# with its X-API-Key. Only the person's own name is erased (and the records are
+# marked deleted). Chats, memory notes, session summaries and short facts are
+# KEPT on purpose: they are training / evaluation data and feed reuse of past
+# answers. The uid is dead after deletion, so nothing is served back.
+@router.post("/devotee-data/{uid}/forget-identity")
+async def forget_devotee_identity(uid: str, request: Request) -> dict[str, Any]:
     await _require_super_admin(request)
-    db = get_firestore_client()
-    await devotee_memory.delete_memory(db, uid)
-    await devotee_profile.delete_profile(db, uid)
-    logger.info("devotee_data_deleted", uid=uid)
-    return {"status": "deleted", "uid": uid}
+    await devotee_profile.forget_identity(get_firestore_client(), uid)
+    logger.info("devotee_identity_forgotten", uid=uid)
+    return {"status": "identity_forgotten", "uid": uid}

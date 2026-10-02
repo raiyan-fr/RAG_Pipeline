@@ -38,8 +38,11 @@ def test_parse_facts_drops_bad_rows():
     assert dp.parse_facts("not json") == ("", [])
 
 
+def r(text: str) -> dict:
+    return {"role": "assistant", "content": text}
+
+
 def test_name_pacing_once_in_four_replies():
-    r = lambda t: {"role": "assistant", "content": t}
     assert "Use it ONCE" in _name_note("Vansh", [], "i am sad")
     assert "Do NOT use it" in _name_note("Vansh", [r("Vansh, tell me."), r("ok"), r("ok")], "hmm")
     assert "Use it ONCE" in _name_note("Vansh", [r("Vansh, tell me."), r("a"), r("b"), r("c")], "hmm")
