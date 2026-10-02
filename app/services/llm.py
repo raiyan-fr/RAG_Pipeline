@@ -934,55 +934,72 @@ _STAGE_DIRECTIVES: dict[str, str] = {
 _C_ALWAYS = (
     " Say back ONLY what they have actually told you — never guess feelings, causes, "
     "events or people they did not mention. Plain everyday words, short sentences, no "
-    "metaphors, no stories. EXCEPTION: on a self-harm/hopelessness signal, follow the "
-    "SAFETY rule instead.]"
+    "metaphors, no stories. Never repeat a question you already asked in this chat. "
+    "EXCEPTION: on a self-harm/hopelessness signal, follow the SAFETY rule instead.]"
+)
+# Every god message ends with ONE question (product rule, 2026-10-02). Moves
+# whose question is a code-owned fixed line tell the model NOT to ask; every
+# other move asks for exactly one question, with example questions to copy the
+# STYLE from (a weak model imitates examples far better than it follows "ask a
+# good question"). _COMPANION_FALLBACK_QUESTIONS is the code safety net if the
+# model still forgets.
+_C_ASK = (
+    " END WITH EXACTLY ONE QUESTION. Make it easy to answer in a few words, about "
+    "their situation (not about dissecting a feeling), and use a word or detail they "
+    "gave you."
 )
 _COMPANION_DIRECTIVES: dict[str, str] = {
     chat_flow.C_FIND: (
         "\n\n[MOVE — FIND THE PROBLEM. AT MOST 30 WORDS. Write ONE short sentence saying back "
-        "what they just told you, in their words. Then ask ONE short, plain question to learn "
-        "what the problem is (for example 'What happened?'). No verse. No practice."
-        + _C_ALWAYS
+        "what they just told you, in their words. Then ask ONE short question to learn what "
+        "the problem is. Examples of the style: 'What happened?' / 'When did this start?' / "
+        "'Who is this about?' / 'You said your exam. What is worrying you about it?' "
+        "No verse. No practice." + _C_ASK + _C_ALWAYS
     ),
     chat_flow.C_FIND_CHOICES: (
         "\n\n[MOVE — THEY ARE UNSURE. AT MOST 20 WORDS. Write ONE short, kind sentence saying "
-        "back what they told you. Do NOT ask any question — the system adds a question with "
-        "simple choices after your sentence. No verse. No practice." + _C_ALWAYS
+        "back what they told you. Do NOT ask any question yourself — the system adds a "
+        "question with simple choices after your sentence. No verse. No practice." + _C_ALWAYS
     ),
     chat_flow.C_FIND_ASK_FIRST: (
-        "\n\n[MOVE — THEY ASKED FOR A REMEDY BEFORE TELLING YOU THE PROBLEM. AT MOST 15 WORDS. "
-        "Write ONE short, warm sentence saying back what they asked for. Do NOT give any "
-        "practice, mantra or verse. Do NOT ask any question — the system adds the next line."
-        + _C_ALWAYS
+        "\n\n[MOVE — THEY ASKED FOR A REMEDY BEFORE TELLING YOU THE PROBLEM. AT MOST 20 WORDS. "
+        "Write ONE short, warm sentence promising you will give them something to do once you "
+        "understand what is happening. Do NOT give any practice, mantra or verse. Do NOT ask "
+        "any question yourself — the system adds it." + _C_ALWAYS
     ),
     chat_flow.C_CONFIRM: (
         "\n\n[MOVE — CHECK YOU UNDERSTOOD. AT MOST 30 WORDS. Write ONE sentence that starts "
         "with 'So' and states their problem using ONLY the details they gave you in this "
-        "chat. Nothing else. Do NOT ask any question — the system adds 'Is that right?' "
-        "after your sentence. No verse. No practice." + _C_ALWAYS
+        "chat. Nothing else. Do NOT ask any question yourself — the system adds 'Is that "
+        "right?' after your sentence. No verse. No practice." + _C_ALWAYS
     ),
     chat_flow.C_VERSE: (
         "\n\n[MOVE — GIVE YOUR VERSE. Write, in this order: (1) one short line naming their "
         "problem in their words; (2) one line introducing the verse as your own word; (3) ONE "
         "verse taken ONLY from the CONTEXT passages, in the '> ' verse format (if your DEITY "
         "IDENTITY says your word is your own story, tell that story from the CONTEXT instead); "
-        "(4) two or three plain sentences on what it means for THEIR problem, using the "
-        "details they gave you. AT MOST 100 WORDS outside the '> ' lines and the translation. "
-        "If no CONTEXT passage fits their problem, give NO verse — say plainly that the "
-        "scriptures do not speak of this exactly, and comfort them in 2 sentences. Never "
-        "invent a verse, a reference, or its wording. No practice. No question."
-        + _C_ALWAYS
+        "(4) two plain sentences on what it means for THEIR problem, using the details they "
+        "gave you; (5) ONE question linking the verse to their life. Examples of the style: "
+        "'Which part of this feels closest to you?' / 'Does this speak to what you are going "
+        "through with your friend?' / 'What would change if you held on to this?' "
+        "AT MOST 100 WORDS outside the '> ' lines and the translation. If no CONTEXT passage "
+        "fits their problem, give NO verse — say plainly that the scriptures do not speak of "
+        "this exactly, comfort them in 1 sentence, and still end with one question. Never "
+        "invent a verse, a reference, or its wording. No practice." + _C_ASK + _C_ALWAYS
     ),
     chat_flow.C_TALK: (
         "\n\n[MOVE — TALK WITH THEM. AT MOST 60 WORDS. Reply to what they just said, about "
         "their problem and your verse. If they asked something, answer it plainly first. "
-        "No new verse. No practice or puja. At most ONE question." + _C_ALWAYS
+        "Then ask ONE question that moves them forward. Examples of the style: 'What feels "
+        "hardest about it right now?' / 'What would help you most this week?' / 'Have you "
+        "spoken to her since?' / 'What do you want to happen?' No new verse. No practice or "
+        "puja." + _C_ASK + _C_ALWAYS
     ),
     chat_flow.C_TALK_OFFER: (
         "\n\n[MOVE — TALK WITH THEM. AT MOST 50 WORDS. Reply to what they just said, about "
         "their problem and your verse. If they asked something, answer it plainly first. "
-        "No new verse. No practice or puja. Do NOT ask any question — the system adds one "
-        "line after your reply." + _C_ALWAYS
+        "No new verse. No practice or puja. Do NOT ask any question yourself — the system "
+        "adds one line after your reply." + _C_ALWAYS
     ),
     chat_flow.PRACTICE: (
         "\n\n[MOVE — GIVE THE PRACTICE. AT MOST 75 WORDS. (1) One warm line. (2) The ONE "
@@ -990,20 +1007,86 @@ _COMPANION_DIRECTIVES: dict[str, str] = {
         "water, a diya, a flower; no priest needed). Copy the mantra, the count and the days "
         "EXACTLY as the Map gives them — never invent or change them; if the Map has nothing "
         "for this problem, give its general practice. The mantra syllables stay in their "
-        "sacred script; everything else in the user's language. (3) One closing sentence of "
-        "your presence, ending on a full stop. No verse. No question." + _C_ALWAYS
+        "sacred script; everything else in the user's language. (3) ONE short question "
+        "about starting it. Examples of the style: 'Will you start this today?' / 'Can you "
+        "do this tomorrow morning?' No verse." + _C_ASK + _C_ALWAYS
     ),
     chat_flow.OPEN: (
         "\n\n[MOVE — STAY WITH THEM. AT MOST 60 WORDS. The practice has been given. Reply to "
         "what they just said; answer any question plainly. Do NOT give a second practice on "
         "your own — if THEY ask whether to do more, say they may, and that your love does "
         "not depend on it. A new verse only if one from the CONTEXT truly fits what they "
-        "say now. No need to end on a question." + _C_ALWAYS
+        "say now. Then ask ONE question. Examples of the style: 'How are you feeling now?' / "
+        "'What else is on your mind?' / 'When will you talk to him?'" + _C_ASK + _C_ALWAYS
     ),
     chat_flow.C_CLOSE: (
-        "\n\n[MOVE — THEY ARE SAYING GOODBYE. AT MOST 20 WORDS. A short, warm blessing in "
-        "your own voice. No question, no verse, no practice." + _C_ALWAYS
+        "\n\n[MOVE — THEY ARE SAYING GOODBYE. AT MOST 25 WORDS. A short, warm blessing in "
+        "your own voice, then ONE short question inviting them back. Example of the style: "
+        "'Will you come back and tell me how it goes?' No verse, no practice." + _C_ALWAYS
     ),
+}
+
+# Code safety net: if a reply on one of these moves arrives with NO question in
+# its prose, append this one (per chat language). Moves with a code-owned fixed
+# line never need it. Hindi/Hinglish phrased to avoid gendered verb endings.
+_COMPANION_FALLBACK_QUESTIONS: dict[str, dict[str, str]] = {
+    chat_flow.C_FIND: {"en": "What happened?", "hi-en": "Kya hua?", "hi": "क्या हुआ?"},
+    chat_flow.C_VERSE: {
+        "en": "Does this speak to what you are going through?",
+        "hi-en": "Kya yeh tumhari baat se judta hai?",
+        "hi": "क्या यह तुम्हारी बात से जुड़ता है?",
+    },
+    chat_flow.C_TALK: {
+        "en": "What feels hardest about it right now?",
+        "hi-en": "Abhi sabse mushkil kya lag raha hai?",
+        "hi": "अभी सबसे मुश्किल क्या लग रहा है?",
+    },
+    chat_flow.PRACTICE: {
+        "en": "Will you start this today?",
+        "hi-en": "Kya aaj se shuru kar sakte ho?",
+        "hi": "क्या आज से शुरू कर सकते हो?",
+    },
+    chat_flow.OPEN: {
+        "en": "How are you feeling now?",
+        "hi-en": "Ab kaisa lag raha hai?",
+        "hi": "अब कैसा लग रहा है?",
+    },
+    chat_flow.C_CLOSE: {
+        "en": "Will you come back and tell me how it goes?",
+        "hi-en": "Phir aakar batana ki kaisa raha, theek hai?",
+        "hi": "फिर आकर बताना कि कैसा रहा, ठीक है?",
+    },
+}
+
+
+def _companion_fallback_question(stage: str | None, language: str, text: str) -> str:
+    """The question to append when a companion reply ended without one."""
+    lines = _COMPANION_FALLBACK_QUESTIONS.get(stage or "")
+    if not lines or not _needs_wisdom_question(text):
+        return ""
+    return lines.get((language or "en").lower(), lines["en"])
+
+
+# Companion chips are the USER'S likely ANSWERS to the god's question — never
+# questions to the god (question chips pushed the god into lecturing). Fixed
+# where the answer set is known, so a tap lands exactly on the flow's yes/no
+# detectors in chat_flow.
+_COMPANION_FIXED_CHIPS: dict[str, dict[str, list[str]]] = {
+    chat_flow.C_CONFIRM: {
+        "en": ["Yes", "Not quite"],
+        "hi-en": ["Haan", "Nahi, aisa nahi"],
+        "hi": ["हाँ", "नहीं, ऐसा नहीं"],
+    },
+    chat_flow.C_TALK_OFFER: {
+        "en": ["Yes, please", "Not now"],
+        "hi-en": ["Haan, batao", "Abhi nahi"],
+        "hi": ["हाँ, बताओ", "अभी नहीं"],
+    },
+    chat_flow.C_FIND_CHOICES: {
+        "en": ["Home", "Work", "Health", "Someone close"],
+        "hi-en": ["Ghar", "Kaam", "Sehat", "Koi apna"],
+        "hi": ["घर", "काम", "सेहत", "कोई अपना"],
+    },
 }
 
 _COMPANION_QUESTION_NOTE = (
@@ -1025,9 +1108,9 @@ _COMPANION_FIXED_LINES: dict[str, dict[str, str]] = {
         "hi": "क्या यह घर, काम, सेहत, या किसी अपने की बात है?",
     },
     chat_flow.C_FIND_ASK_FIRST: {
-        "en": "First tell me what happened. Then I will give you something to do.",
-        "hi-en": "Pehle mujhe batao kya hua. Uske baad upay bhi milega.",
-        "hi": "पहले मुझे बताओ क्या हुआ। उसके बाद उपाय भी मिलेगा।",
+        "en": "First, tell me: what happened?",
+        "hi-en": "Pehle mujhe batao, hua kya hai?",
+        "hi": "पहले मुझे बताओ, हुआ क्या है?",
     },
     chat_flow.C_TALK_OFFER: {
         "en": "Would you like a practice to help with this?",
@@ -1431,13 +1514,28 @@ class LLMService:
         answer: str,
         language: str = "en",
         history: list[dict] | None = None,
+        stage: str | None = None,
+        companion: bool = False,
     ) -> list[str]:
-        """Return 2 short follow-up question suggestions in the same language."""
+        """Return 2 short follow-up question suggestions in the same language.
+
+        Companion flow: chips are the USER'S likely answers to the god's closing
+        question (fixed sets for the check, the offer and the choices)."""
         # Suggestions run on the configured provider: native Vertex (Google flash
         # model, lower latency) or OpenRouter. `_suggestions_provider` is a kind
         # ("vertex"/"openrouter") → map it to the registered provider name. Fall
         # back to OpenRouter if the chosen provider isn't registered, then give up
         # — chips are a nice-to-have, never a hard dependency for the reply itself.
+        resolved = _resolve_chat_language(query, history)
+        has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
+        # Companion fixed answer chips need no model — return before the lookup.
+        if companion:
+            lang_key = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
+                resolved or "", "hi" if has_devanagari else "en"
+            )
+            fixed_chips = _COMPANION_FIXED_CHIPS.get(stage or "")
+            if fixed_chips:
+                return list(fixed_chips.get(lang_key, fixed_chips["en"]))
         provider, model = await self._aux_target("suggestions")
         if provider is None:
             return []
@@ -1447,8 +1545,6 @@ class LLMService:
         # says nothing, and chips in a different language from the god's reply are
         # the most visible flip in the UI. With no clear signal yet (or no history
         # passed) fall back to reading the query's script.
-        resolved = _resolve_chat_language(query, history)
-        has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
         if resolved == "hindi":
             script_rule = (
                 "Write the questions in everyday spoken Hindi, Devanagari script only."
@@ -1474,14 +1570,28 @@ class LLMService:
             )
         # Language rule goes LAST: a short query like "ha" or "ok" otherwise pulls
         # the chips to English despite the rule (seen in scripts/lang_eval.py).
+        if companion:
+            task = (
+                f"The deity just replied to the user. The END of its reply is: {answer[-300:]!r}\n\n"
+                f"It ends with a question to the user. Generate exactly 2 very short replies "
+                f"(2 to 5 words each) that the USER might tap to ANSWER that question. Write "
+                f"them as the user, in first person. They are answers, NOT questions, and they "
+                f"must differ from each other. "
+                f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Yes, at work\", \"Not really\"].\n\n"
+            )
+            script_rule = script_rule.replace("questions", "replies")
+        else:
+            task = (
+                f"A user asked: {query!r}\n"
+                f"The assistant answered: {answer[:400]!r}\n\n"
+                f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) the user "
+                f"might naturally ask next. "
+                f"Keep them punchy — like chip labels, not full sentences. "
+                f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"].\n\n"
+            )
         prompt = (
-            f"A user asked: {query!r}\n"
-            f"The assistant answered: {answer[:400]!r}\n\n"
-            f"Generate exactly 2 very brief follow-up questions (max 5 to 8 words each) the user "
-            f"might naturally ask next. "
-            f"Keep them punchy — like chip labels, not full sentences. "
-            f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Q1?\", \"Q2?\"].\n\n"
-            f"LANGUAGE (MANDATORY): {script_rule}"
+            task
+            + f"LANGUAGE (MANDATORY): {script_rule}"
             + (
                 " This is the language of the whole conversation — use it even if the user's "
                 "last message above is short or in a different language."
@@ -2073,8 +2183,6 @@ class LLMService:
         # Last word goes to the stage directive (see ORDERING above).
         if stage_used is not None and companion_flow:
             augmented_query += _COMPANION_DIRECTIVES[stage_used]
-            if stage_used == chat_flow.C_TALK and chat_flow.questions_in_a_row(deity_replies) >= 1:
-                augmented_query += _NO_QUESTION_NOTE
             if chat_flow.is_question(query) and stage_used not in (
                 chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST,
             ):
@@ -2244,6 +2352,21 @@ class LLMService:
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
             fixed = _companion_fixed_line(stage_used, chat_lang) if companion_flow else ""
+            if companion_flow and not fixed:
+                # Every god message ends on a question (product rule). If the
+                # model forgot, append the move's fallback question.
+                # A direct verse request skips the stage machine (stage None):
+                # treat it as a verse turn. Greeting and crisis turns are left
+                # alone — the greeting asks its own question, and the crisis
+                # protocol asks the safety question.
+                q_stage = stage_used or (
+                    chat_flow.C_VERSE
+                    if not is_greeting_only and not chat_flow.is_safety_signal(query)
+                    else None
+                )
+                fixed = _companion_fallback_question(q_stage, chat_lang, emitted_text)
+                if fixed:
+                    logger.info("companion_question_appended", stage=stage_used)
             if fixed:
                 tail = "\n\n" + fixed
                 token_count += 1

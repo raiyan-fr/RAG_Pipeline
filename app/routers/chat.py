@@ -471,7 +471,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 sugg_t0 = time.monotonic()
                 try:
                     suggestions = await asyncio.wait_for(
-                        llm_svc.generate_suggestions(query, answer, language, history=history),
+                        llm_svc.generate_suggestions(
+                            query, answer, language, history=history,
+                            stage=stage_result.get("stage"),
+                            companion=bool(stage_result.get("companion")),
+                        ),
                         timeout=5.0,
                     )
                     if suggestions:
