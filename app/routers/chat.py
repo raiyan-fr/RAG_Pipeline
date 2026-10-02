@@ -55,7 +55,7 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services import chat_settings_service, devotee_memory, safety
+from app.services import chat_settings_service, devotee_memory, devotee_profile, safety
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
     _sanitize_response_citations,
@@ -179,6 +179,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 language = data.get("language", "en").strip()
                 uid = data.get("uid", "").strip()
                 god = (data.get("god") or "").strip().lower() or None
+                # Registered name (users/{uid}.name) — the server sends it on a
+                # session's first message only; stored on devotee_profile.
+                user_name = (data.get("user_name") or "").strip()
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -215,7 +218,17 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
                 # Load conversation history FIRST — it feeds both the LLM turn and
                 # the retrieval query below.
-                history = await history_svc.get_history(session_id)
+                # The devotee profile (name + short facts) loads alongside it — one
+                # extra read, no extra wait.
+                history, profile = await asyncio.gather(
+                    history_svc.get_history(session_id),
+                    devotee_profile.get_profile(get_firestore_client(), uid),
+                )
+                devotee_name = devotee_profile.display_name(profile, user_name)
+                if user_name and user_name != profile.get("registered_name"):
+                    asyncio.create_task(devotee_profile.save_registered_name(
+                        get_firestore_client(), uid, user_name,
+                    ))
 
                 # CROSS-SESSION MEMORY: only at the START of a session (history
                 # empty) do we load what THIS deity remembers about THIS devotee
@@ -349,6 +362,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     query, chunks, history, language, god=god, uid=uid,
                     memory=devotee_note, memory_last_seen=devotee_last_seen,
                     memory_lang=devotee_lang,
+                    devotee_name=devotee_name,
+                    devotee_facts=devotee_profile.facts_for_god(profile, god),
                     stage_result=stage_result
                 ):
                     if ttft_ms is None:
@@ -464,6 +479,15 @@ async def websocket_chat(websocket: WebSocket) -> None:
                                 lang=stage_result.get("lang"),
                             )
                         )
+                    # Name + short facts (mother: Sunita, dream job: pilot): same
+                    # moments as the note, plus right away when they say what to
+                    # call them, so the next turn already uses it.
+                    if (devotee_memory.should_update(convo, stage_result.get("stage"))
+                            or devotee_profile.NAME_INTRO.search(query)):
+                        asyncio.create_task(devotee_profile.update_facts(
+                            db, uid, god, convo, llm_svc.summarize_memory_note,
+                            devotee_memory._today_ist().isoformat(),
+                        ))
 
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is

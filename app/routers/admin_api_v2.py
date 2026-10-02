@@ -61,6 +61,8 @@ from app.services import (
     chat_model_service,
     chat_settings_service,
     config_profile_service,
+    devotee_memory,
+    devotee_profile,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
 from app.utils.logging import get_logger
@@ -2835,3 +2837,17 @@ async def list_notification_broadcasts(request: Request, limit: int = 20) -> dic
     )
     items = [{"id": doc.id, **(doc.to_dict() or {})} async for doc in query.stream()]
     return {"broadcasts": items}
+
+
+# ── Account deletion ─────────────────────────────────────────────────────────
+# The server's DELETE /profile/me cannot reach this database, so it calls this
+# with its X-API-Key: every deity's memory note + the devotee profile (name and
+# short facts like family names) for that uid.
+@router.delete("/devotee-data/{uid}")
+async def delete_devotee_data(uid: str, request: Request) -> dict[str, Any]:
+    await _require_super_admin(request)
+    db = get_firestore_client()
+    await devotee_memory.delete_memory(db, uid)
+    await devotee_profile.delete_profile(db, uid)
+    logger.info("devotee_data_deleted", uid=uid)
+    return {"status": "deleted", "uid": uid}
