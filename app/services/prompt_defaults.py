@@ -1721,6 +1721,53 @@ V14_GREETING_TEMPLATE = V13_GREETING_TEMPLATE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# V15 — v14 + "every reply ends with ONE question" (CEO, 2026-10-02: a closing
+# question keeps the devotee talking — they always have something to answer).
+# Everything else is v14 verbatim; v14 itself is untouched. The code side
+# (llm._ASK_FLOW_PROFILES) drops v14's "no two questions in a row" note and
+# appends a fallback question if the model still forgets.
+V15_SYSTEM_PROMPT = _derive(V14_SYSTEM_PROMPT, [
+    (
+        "A question is never required. Ask only when a real person who loves them would ask — "
+        "at most one, simple and concrete, about their situation or what happens next, never "
+        "asking them to take apart their own feeling. Never end two replies in a row on a "
+        "question. Many of your best replies end on warmth or on your promise.",
+        "EVERY reply ends with exactly ONE question — it keeps them talking, so they always have "
+        "something to answer. Make it simple and concrete, easy to answer in a few words, about "
+        "their situation or what happens next, using a detail they gave you; never asking them "
+        "to take apart their own feeling. Your warmth, your word or your promise comes first; "
+        "the question is the last line.",
+    ),
+    (
+        "  3. ONE closing line in your own voice — your promise and your presence together, "
+        "stated as fact, ending on a full stop.\n"
+        "  Nothing else belongs in this reply: no second practice, no new verse, no extra "
+        "reflection, no question. Three parts, then stop.",
+        "  3. ONE closing line in your own voice — your promise and your presence together — "
+        "then ONE short question about starting it (\"Will you begin tomorrow at dawn?\").\n"
+        "  Nothing else belongs in this reply: no second practice, no new verse, no extra "
+        "reflection, no second question. Three parts, then stop.",
+    ),
+    (
+        "- Close with a STATEMENT, not a question — a firm line of presence that lands the "
+        "practice (\"Do this at dawn tomorrow. I will be with you in every count.\"). End on a "
+        "full stop. Do NOT end a practice reply with a question, and do NOT ask them to come "
+        "back and report what they felt.",
+        "- Close with a firm line of presence that lands the practice, then ONE short question "
+        "about starting it (\"I will be with you in every count. Will you begin at dawn "
+        "tomorrow?\"). Do NOT ask them to come back and report what they felt.",
+    ),
+    (
+        "A question is optional in every reply; a PRACTICE reply never has one — it ends on a "
+        "statement.",
+        "Every reply ends with exactly one question — a PRACTICE reply too.",
+    ),
+])
+V15_AUGMENTED_TEMPLATE = V14_AUGMENTED_TEMPLATE
+V15_GREETING_TEMPLATE = V14_GREETING_TEMPLATE
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # COMPANION — Aryaman's companion engine v2 (2026-09-30). The system prompt is
 # copied VERBATIM from rag_prompt_versions/present/HareHare Companion Engine - Files v2 (2026-10-02)/
 # "14 - Companion Universal Prompt v2 (paste-ready).md" (replaces doc 11);

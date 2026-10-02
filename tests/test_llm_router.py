@@ -26,6 +26,7 @@ class FakeProvider(ChatProvider):
         self.calls += 1
         self.last_model = model
         self.last_cache = cache
+        self.last_messages = messages
         if self._fail:
             raise RuntimeError("boom")
         for i in range(self._words):
@@ -355,3 +356,22 @@ async def test_aux_model_panel_pick_then_config_fallback():
     # panel pick on openrouter keeps the full slug
     picks["memory"] = {"slug": "google/gemini-3.1-flash-lite", "provider": "openrouter"}
     assert await svc._aux_target("memory") == (openrouter, "google/gemini-3.1-flash-lite")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile, appended", [("v15", True), ("v14", False)])
+async def test_v15_reply_always_ends_on_a_question(profile, appended):
+    gemini = FakeProvider("gemini", words=3)   # replies "gemini0 gemini1 gemini2 " — no "?"
+    svc = _service([gemini], glm_languages=())
+    out = []
+    async for delta in svc.generate_stream(
+        "my mother is sick and I am scared", [], [], "en",
+        system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}",
+        flow_profile_id=profile,
+    ):
+        out.append(delta)
+    text = "".join(out)
+    assert ("Tell me, what happened then?" in text) is appended
+    assert ("END THIS REPLY WITH EXACTLY ONE QUESTION" in gemini.last_messages[-1]["content"]) is appended
