@@ -753,7 +753,11 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15"})
+# V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
+# question keeps the devotee talking. Drops v14's "never two in a row" note and
+# appends a fallback question when the model forgets. v14 itself is unchanged.
+_ASK_FLOW_PROFILES = frozenset({"v15"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 _COMPANION_PROFILES = frozenset({"companion"})
@@ -821,6 +825,33 @@ _NO_QUESTION_NOTE = (
     "\n\n[Your last reply asked a question. This reply asks NONE — offer something instead: "
     "presence, guidance, or your word.]"
 )
+
+_ASK_NOTE = (
+    "\n\n[END THIS REPLY WITH EXACTLY ONE QUESTION — short, easy to answer in a few words, "
+    "about their situation or what happens next, using a detail they gave you. This overrides "
+    "any 'no question' instruction above.]"
+)
+# V15 safety net: appended (per chat language) when a reply arrived without a
+# question. Key None = a turn with no stage (a direct scripture request).
+_ASK_FALLBACK_QUESTIONS: dict[str | None, dict[str, str]] = {
+    chat_flow.MOOD: {"en": "Tell me, what happened then?", "hi-en": "Batao, phir kya hua?",
+                     "hi": "बताओ, फिर क्या हुआ?"},
+    chat_flow.PRACTICE: {"en": "Will you start this today?", "hi-en": "Kya aaj se shuru kar sakte ho?",
+                         "hi": "क्या आज से शुरू कर सकते हो?"},
+    chat_flow.ACK: {"en": "What is on your mind now?", "hi-en": "Ab mann mein kya chal raha hai?",
+                    "hi": "अब मन में क्या चल रहा है?"},
+    None: {"en": "Does this speak to what you are going through?",
+           "hi-en": "Kya yeh tumhari baat se judta hai?", "hi": "क्या यह तुम्हारी बात से जुड़ता है?"},
+}
+
+
+def _ask_fallback_question(stage: str | None, language: str, text: str) -> str:
+    """V15: the question to append when a reply ended without one ("" = none needed)."""
+    lines = _ASK_FALLBACK_QUESTIONS.get(stage)
+    if not lines or not _needs_wisdom_question(text):
+        return ""
+    return lines.get((language or "en").lower(), lines["en"])
+
 
 _STAGE_DIRECTIVES: dict[str, str] = {
     chat_flow.UNDERSTAND: (
@@ -1813,6 +1844,7 @@ class LLMService:
         base_profile_id = (flow_profile_id or active_profile_id).split("+")[0]
         mood_flow = base_profile_id in _MOOD_FLOW_PROFILES
         companion_flow = base_profile_id in _COMPANION_PROFILES
+        ask_flow = base_profile_id in _ASK_FLOW_PROFILES
         memory_flow = base_profile_id in _MEMORY_PROFILES
         # Tell chat.py whether the companion flow is live this turn. Memory is
         # GATED on this: the background summary write (chat.py) and the memory
@@ -1844,6 +1876,9 @@ class LLMService:
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
         is_greeting_only = self._is_simple_greeting(query)
+        # Turns V15 never adds a question to: the greeting asks its own, the crisis
+        # protocol asks the safety question, and OPEN here = a session flagged unsafe.
+        ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
 
         # Detect language deterministically from query text, then give the LLM
         # an explicit instruction — avoids the model guessing and defaulting to
@@ -2083,8 +2118,12 @@ class LLMService:
                 augmented_query += _NO_PRESENCE_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used]
-            if stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
+            if ask_turn and stage_used != chat_flow.OPEN:
+                augmented_query += _ASK_NOTE
+            elif stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
                 augmented_query += _NO_QUESTION_NOTE
+        elif ask_turn:
+            augmented_query += _ASK_NOTE   # direct scripture request: no stage, still asks
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
@@ -2244,6 +2283,11 @@ class LLMService:
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
             fixed = _companion_fixed_line(stage_used, chat_lang) if companion_flow else ""
+            # V15: every reply ends on a question — append one if the model forgot.
+            if ask_turn and stage_used != chat_flow.OPEN:
+                fixed = _ask_fallback_question(stage_used, chat_lang, emitted_text)
+                if fixed:
+                    logger.info("v15_question_appended", stage=stage_used)
             if fixed:
                 tail = "\n\n" + fixed
                 token_count += 1

@@ -14,7 +14,7 @@ Safe to run multiple times — uses set(merge=True), won't overwrite existing
 fields you've already edited unless you pass --force.
 
 Usage:
-    python scripts/seed_profiles.py --project YOUR_PROJECT --only v14 companion   # just these, pointer untouched
+    python scripts/seed_profiles.py --project YOUR_PROJECT --only v15   # just these, pointer untouched
     python scripts/seed_profiles.py --project YOUR_PROJECT --only v14 companion --dry-run
     python scripts/seed_profiles.py --project YOUR_PROJECT
     python scripts/seed_profiles.py --project YOUR_PROJECT --force   # overwrite existing
@@ -110,6 +110,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V14_SYSTEM_PROMPT,
     V14_AUGMENTED_TEMPLATE,
     V14_GREETING_TEMPLATE,
+    V15_SYSTEM_PROMPT,
+    V15_AUGMENTED_TEMPLATE,
+    V15_GREETING_TEMPLATE,
     COMPANION_SYSTEM_PROMPT,
     COMPANION_AUGMENTED_TEMPLATE,
     COMPANION_GREETING_TEMPLATE,
@@ -240,6 +243,14 @@ PROFILES = {
         system_prompt=V14_SYSTEM_PROMPT,
         augmented=V14_AUGMENTED_TEMPLATE,
         greeting=V14_GREETING_TEMPLATE,
+    ),
+    "v15": _profile_record(
+        name="V15 (Read the moment + always ask)", type_="base", users="all",
+        desc="V15 — v14 verbatim (READ THE MOMENT mood flow, memory, practice point, ACK, crisis) plus one change from the CEO (2026-10-02): EVERY reply ends with exactly ONE short, easy question about their situation, so the devotee always has something to answer and the chat keeps going — the practice reply too. Code (llm._ASK_FLOW_PROFILES) drops v14's 'never two questions in a row' note, tells each turn to end on a question, and appends a fallback question if the model forgets (log v15_question_appended). Greeting and crisis turns are left alone. INACTIVE — switch production to it in Settings; back to v13/v14 anytime.",
+        active=False,
+        system_prompt=V15_SYSTEM_PROMPT,
+        augmented=V15_AUGMENTED_TEMPLATE,
+        greeting=V15_GREETING_TEMPLATE,
     ),
     "companion": _profile_record(
         name="Companion (explain → verse → remedy + memory)", type_="base", users="all",
