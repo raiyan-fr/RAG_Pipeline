@@ -248,3 +248,22 @@ def test_companion_decision_table():
     assert d([_r(chat_flow.C_VERSE)], "kya karu ab") == chat_flow.PRACTICE
     assert d([_r(chat_flow.PRACTICE)], "anything") == chat_flow.OPEN
     assert d([_r(chat_flow.C_TALK)], "bye") == chat_flow.C_CLOSE
+
+
+# ── Companion: every god message ends on a question (2026-10-02) ──────────────
+def test_companion_fallback_question_and_fixed_chips():
+    import asyncio
+    from app.services import llm
+
+    ask = llm._companion_fallback_question
+    assert ask(chat_flow.C_TALK, "en", "I hear you.") == "What feels hardest about it right now?"
+    assert ask(chat_flow.C_TALK, "hi-en", "Main samajh raha hoon.") == "Abhi sabse mushkil kya lag raha hai?"
+    assert ask(chat_flow.C_TALK, "en", "What happened then?") == ""        # already asked
+    assert ask(chat_flow.C_CONFIRM, "en", "So it is work.") == ""          # code-owned line
+
+    svc = llm.LLMService.__new__(llm.LLMService)
+    chips = asyncio.run(svc.generate_suggestions(
+        "haan", "So your boss shouts at you.\n\nIs that right?", "en",
+        stage=chat_flow.C_CONFIRM, companion=True,
+    ))
+    assert chips == ["Yes", "Not quite"]
