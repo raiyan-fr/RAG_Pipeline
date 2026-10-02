@@ -2283,15 +2283,21 @@ class LLMService:
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
             fixed = _companion_fixed_line(stage_used, chat_lang) if companion_flow else ""
-            # V15: every reply ends on a question — append one if the model forgot.
-            if ask_turn and stage_used != chat_flow.OPEN:
-                fixed = _ask_fallback_question(stage_used, chat_lang, emitted_text)
-                if fixed:
-                    logger.info("v15_question_appended", stage=stage_used)
             if fixed:
                 tail = "\n\n" + fixed
                 token_count += 1
                 emitted_text += tail
+                yield tail
+            # V15: every reply ends on a question — append one if the model forgot.
+            ask_q = (
+                _ask_fallback_question(stage_used, chat_lang, emitted_text)
+                if ask_turn and stage_used != chat_flow.OPEN else ""
+            )
+            if ask_q:
+                tail = "\n\n" + ask_q
+                token_count += 1
+                emitted_text += tail
+                logger.info("v15_question_appended", stage=stage_used)
                 yield tail
             if stage_used == chat_flow.WISDOM and _needs_wisdom_question(emitted_text):
                 question = "\n\n" + _wisdom_question_fallback(chat_lang)
