@@ -557,3 +557,9 @@ async def test_companion_turn_ends_with_the_chat_language():
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="companion")]
     assert gemini.last_messages[-1]["content"].rstrip().endswith("no English sentences.]")
+
+
+
+def test_companion_verse_step_guards_meaning():
+    from app.services import chat_flow, llm
+    assert "never one that seems to bless their anger" in llm._COMPANION_DIRECTIVES[chat_flow.C_VERSE]
