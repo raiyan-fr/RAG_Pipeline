@@ -65,6 +65,8 @@ L_VERSE = "l_verse"  # V17: the verse, once the devotee has said what is wrong
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
     "thanks thank you thx ty dhanyavad dhanyawad shukriya sahi yes yeah ya right "
+    # short-typed nods: "hn", "thik h", "tk" — read as new information before
+    "h hn hnn hnji hanji haanji thk thek tik tk achaa acchaa okie oki "
     "ठीक है हाँ हां जी अच्छा धन्यवाद शुक्रिया हम्म".split()
 )
 _ARC_STAGES = (UNDERSTAND, WISDOM, LISTEN, PRACTICE, MOOD)

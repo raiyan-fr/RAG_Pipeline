@@ -338,3 +338,13 @@ def test_v17_verse_fires_on_named_problem_not_word_count():
     # small talk, many words: no verse
     assert v([m()] * 3, "nahi nahi it was a regular day nothign special",
              ["hello bagwan", "aur kya chal raha hai", "kuch khas nahi"]) == chat_flow.MOOD
+
+
+
+def test_short_typed_nods_are_acknowledgments():
+    for q in ["hn", "thik h", "tk", "hanji", "okie", "achaa"]:
+        assert chat_flow.is_acknowledgment(q), q
+    m = lambda s="mood": {"content": "x?", "stage": s}  # noqa: E731
+    assert chat_flow.decide_light_stage([m()] * 4, "hn", verse_moment=True,
+                                        user_msgs=["feeling sad", "failing"]) != chat_flow.L_VERSE
+    assert not chat_flow.is_acknowledgment("h mujhe job nahi mili")   # real content still counts
