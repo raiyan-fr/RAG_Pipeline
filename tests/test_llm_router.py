@@ -441,4 +441,68 @@ async def test_v16_offer_line_and_hinglish_lock():
     text, sent = await _v16_turn(hist, query="main office mein uski baat kar raha tha")
     assert text.rstrip().endswith("Kya main iske liye ek upay bataun?")
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
+    assert 'written exactly: "Kya main iske liye ek upay bataun?"' in sent
     assert sent.rstrip().endswith("no English sentences.]")
+
+
+
+@pytest.mark.asyncio
+async def test_v17_asks_only_after_two_replies_without_a_question():
+    async def turn(history):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        out = [d async for d in svc.generate_stream(
+            "my exams went badly", [], history, "en",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return "".join(out), gemini.last_messages[-1]["content"]
+    asked = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "How are you?"}]
+    text, sent = await turn(asked)
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent and "?" not in text
+    assert "This reply asks NONE" not in sent           # v14's no-question note is off for v17
+    quiet = asked + [{"role": "user", "content": "ok"}, {"role": "assistant", "content": "Rest now."},
+                     {"role": "user", "content": "fine"}, {"role": "assistant", "content": "Do it today."}]
+    text, sent = await turn(quiet)
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
+    assert "Tell me, what happened then?" in text
+
+
+
+@pytest.mark.asyncio
+async def test_v17_repetition_guards():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "hi"},
+               {"role": "assistant", "content": "Main yahin hoon.\nKya hua?"},
+               {"role": "user", "content": "dost se ladai ho gayi"},
+               {"role": "assistant", "content": "Yeh chubhta hai.\nKis baat par ladai hui?"}]
+    _ = [d async for d in svc.generate_stream(
+        "chhoti baat par", [], history, "hi",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+    sent = gemini.last_messages[-1]["content"]
+    assert "Do NOT use any 'I am here'" in sent
+    assert "You already asked: Kya hua? | Kis baat par ladai hui?" in sent
+
+
+
+@pytest.mark.asyncio
+async def test_v17_practical_step_after_the_verse():
+    async def sent_for(history):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        _ = [d async for d in svc.generate_stream(
+            "haan woh baat hi nahi kar raha", [], history, "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return gemini.last_messages[-1]["content"]
+    before = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Kya hua?", "stage": "mood"},
+              {"role": "user", "content": "kuch nahi"}, {"role": "assistant", "content": "Batao.", "stage": "mood"}]
+    note = "ONE clear real-world thing to do or say"
+    assert note not in await sent_for(before)
+    after = before + [{"role": "user", "content": "dost se ladai"},
+                      {"role": "assistant", "content": "> shloka\n> — Gita\nYeh samjho.", "stage": "l_verse"}]
+    assert note not in await sent_for(after)                 # right after the verse: not every reply
+    later = after + [{"role": "user", "content": "hmm"}, {"role": "assistant", "content": "Haan.", "stage": "mood"}]
+    assert note in await sent_for(later)                     # every other reply
+

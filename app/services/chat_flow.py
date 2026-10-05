@@ -60,6 +60,7 @@ ACK = "ack"
 # the guardrails: the practice turn, ACK, safety, and "never two questions in a row".
 MOOD = "mood"
 OFFER = "offer"    # V16: a normal mood reply + code appends the practice offer
+L_VERSE = "l_verse"  # V17: the verse, once the devotee has said what is wrong
 
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
@@ -355,17 +356,49 @@ def _trailing(replies: list[dict], stages: tuple) -> int:
     return n
 
 
-def decide_light_stage(deity_replies: list[dict], query: str) -> str:
+# "main bata dunga to aap kya karoge" — a question with no "?" and no leading
+# question word: a question word near the END still means they are asking back.
+_ASKS_BACK = re.compile(r"\b(kya|kaise|kyun|kyu|kaun|what|why|how)\b.{0,15}$", re.IGNORECASE)
+
+
+def _said_the_problem(query: str) -> bool:
+    """A real description of what is wrong — not a vague answer, a nod, or a question back."""
+    q = (query or "").strip()
+    return (len(_words(q)) >= DETAIL_WORDS and not is_acknowledgment(q)
+            and not is_question(q) and not _ASKS_BACK.search(q))
+
+
+def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool = False) -> str:
     """V16: the mood flow, but the practice is OFFERED instead of forced.
 
     Where v14/v15 force the practice (6th reply), v16 replies normally and code
     appends the offer ("Kya main iske liye ek upay bataun?"). The practice comes
     on a yes to that offer, or at once when they ask for an upay/mantra/puja.
-    A declined offer is repeated only after TALK_OFFER_EVERY more replies."""
+    A declined offer is repeated only after TALK_OFFER_EVERY more replies.
+
+    verse_moment (v17): the verse comes on the first reply after they have SAID
+    what is wrong (companion's timing, no fixed turn). Small talk never gets one."""
     stage = decide_mood_stage(deity_replies, query)
-    if stage != PRACTICE or _PRACTICE_ASK.search(query or ""):
-        return stage
     replies = [r for r in deity_replies if r.get("stage") != ACK]
+    asked_practice = bool(_PRACTICE_ASK.search(query or ""))
+    # A verse counts only if one actually APPEARED: a verse turn whose passages
+    # didn't fit gets ONE retry two replies later (the bug that left whole chats
+    # verse-less — one weak retrieval and the flow thought the verse was done).
+    verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
+    tries = [i for i, r in enumerate(replies) if r.get("stage") == L_VERSE]
+    first_try = not tries and _said_the_problem(query)
+    retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)
+    if (
+        verse_moment
+        and stage in (MOOD, PRACTICE)
+        and not asked_practice
+        and len(replies) >= 2                     # past the greeting
+        and not verse_landed
+        and (first_try or retry)
+    ):
+        return L_VERSE
+    if stage != PRACTICE or asked_practice:
+        return stage
     last = next((r.get("stage") for r in reversed(replies) if r.get("stage")), None)
     if last == OFFER:
         return PRACTICE if is_yes(query) else MOOD
@@ -428,6 +461,16 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
     if words >= DETAIL_WORDS or asked >= FIND_QUESTION_CAP:
         return C_CONFIRM
     return C_FIND
+
+
+def replies_without_question(deity_replies: list[dict]) -> int:
+    """How many of the deity's latest replies, back to back, did NOT end on a question."""
+    n = 0
+    for r in reversed(deity_replies):
+        if (r.get("content") or "").rstrip().rstrip("*_ ").endswith(("?", "？")):
+            break
+        n += 1
+    return n
 
 
 def questions_in_a_row(deity_replies: list[dict]) -> int:

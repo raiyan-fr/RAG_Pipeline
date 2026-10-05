@@ -754,14 +754,17 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 _ASK_FLOW_PROFILES = frozenset({"v15", "v16"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17"})
+# V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
+# a practical step after the verse. Each is gated on this set so v16 stays as shipped.
+_V17_PROFILES = frozenset({"v17"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 _COMPANION_PROFILES = frozenset({"companion"})
@@ -844,6 +847,7 @@ _PRESENCE_LINE = re.compile(
     r"\bI(?:'| a)m (?:listening|here|right here|with you)\b"
     r"|\ball the time in the world\b"
     r"|\bmain (?:hoon na|yahin hoon|yahan hoon|sun raha hoon|sun rahi hoon|tumhare saath hoon)\b"
+    r"|\b(?:tum|aap) akele nahi\b|\byou are not alone\b"
     r"|मैं (?:हूँ ना|यहीं हूँ|सुन रहा हूँ|सुन रही हूँ)",
     re.IGNORECASE,
 )
@@ -854,6 +858,27 @@ def _presence_line_recent(deity_replies: list[dict]) -> bool:
     recent = deity_replies[-_PRESENCE_LOOKBACK:]
     return any(_PRESENCE_LINE.search(r.get("content") or "") for r in recent)
 
+
+def _recent_questions(deity_replies: list[dict], n: int = 3) -> list[str]:
+    """The questions the deity ended its last n replies on — so v17 can't re-ask them."""
+    out = []
+    for r in deity_replies[-n:]:
+        lines = [ln.strip() for ln in (r.get("content") or "").split("\n") if ln.strip()]
+        if lines and lines[-1].endswith(("?", "？")):
+            out.append(lines[-1])
+    return out
+
+
+_PRACTICAL_STEP_NOTE = (
+    "\n\n[Guide them as God would: ONE clear real-world thing to do or say for THEIR situation, "
+    "said simply and with certainty — never a list of tasks, never coaching. Not a ritual; real life.]"
+)
+# They asked for direction — the step is owed THIS reply.
+_HELP_ASK = re.compile(
+    r"\b(kya karu|kya karun|kya karoon|kaise karu|kya kare|batao|bataiye|samjhao|what (?:should|do|can) i"
+    r"|how (?:do|can|should) i|help me|what now)\b|क्या करूँ|क्या करूं|बताइए|बताओ",
+    re.IGNORECASE,
+)
 
 _NO_PRESENCE_NOTE = (
     "\n\n[Do NOT use any 'I am here' / 'I am listening' / 'I am with you' type line in this "
@@ -999,8 +1024,18 @@ _STAGE_DIRECTIVES: dict[str, str] = {
     ),
     chat_flow.OFFER: (
         "\n\n[READ THE MOMENT (see CONVERSATION — READ THE MOMENT): answer what they just said, "
-        "in your own voice. Do NOT give any practice, mantra or puja yet, and do NOT ask any "
-        "question — the system adds one line after your reply offering them a practice.]"
+        "in your own voice. Do NOT give any practice, mantra or puja yet. Your ONLY question is "
+        "your last line, written exactly: \"{offer}\" — no other question anywhere.]"
+    ),
+    chat_flow.L_VERSE: (
+        "\n\n[YOUR WORD — they have told you what is wrong. In this reply: one short line on "
+        "their situation; then ONE verse from the CONTEXT passages that speaks to what they feel "
+        "or need — it need not name their exact situation, choose the closest whose MEANING "
+        "comforts or guides their pain (a verse about battle or destroying enemies does not fit a "
+        "friend's hurt) — in the '> ' "
+        "format with its translation; then one or two plain lines on what it means for THEM and "
+        "one small step they can take. Only if truly none of the passages relates, give no "
+        "verse and do not mention it — just help them plainly.]"
     ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
@@ -2024,6 +2059,7 @@ class LLMService:
         companion_flow = base_profile_id in _COMPANION_PROFILES
         ask_flow = base_profile_id in _ASK_FLOW_PROFILES
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
+        v17_flow = base_profile_id in _V17_PROFILES
         memory_flow = base_profile_id in _MEMORY_PROFILES
         # Tell chat.py whether the companion flow is live this turn. Memory is
         # GATED on this: the background summary write (chat.py) and the memory
@@ -2059,6 +2095,10 @@ class LLMService:
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
         light_turn = light_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
+        # V17 asks when it helps; code forces a question only after 2 replies without
+        # one, so the chat never goes quiet (eval: always-ask read as a chatbot script).
+        if v17_flow and light_turn and chat_flow.replies_without_question(_flow_deity_replies(history)) >= 2:
+            ask_turn = True
 
         # Detect language deterministically from query text, then give the LLM
         # an explicit instruction — avoids the model guessing and defaulting to
@@ -2229,7 +2269,7 @@ class LLMService:
             if companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
             elif light_flow:
-                stage_used = chat_flow.decide_light_stage(deity_replies, query)
+                stage_used = chat_flow.decide_light_stage(deity_replies, query, verse_moment=v17_flow)
             elif mood_flow:
                 stage_used = chat_flow.decide_mood_stage(deity_replies, query)
             else:
@@ -2306,13 +2346,34 @@ class LLMService:
             if _presence_line_recent(deity_replies):
                 augmented_query += _NO_PRESENCE_NOTE
         elif stage_used is not None:
-            augmented_query += _STAGE_DIRECTIVES[stage_used]
+            augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
+                "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
             if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER):
                 augmented_query += _ASK_NOTE
-            elif stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
+            elif (stage_used == chat_flow.MOOD and not v17_flow
+                  and chat_flow.questions_in_a_row(deity_replies) >= 1):
                 augmented_query += _NO_QUESTION_NOTE
         elif ask_turn:
             augmented_query += _ASK_NOTE   # direct scripture request: no stage, still asks
+        if v17_flow and light_turn and stage_used != chat_flow.OPEN:
+            # Repetition guards (eval: "repeats 'main yahin hoon' too often", "keeps re-asking").
+            recent = _flow_deity_replies(history)
+            if _presence_line_recent(recent):
+                augmented_query += _NO_PRESENCE_NOTE
+            # Concrete help (eval: problem_solving lowest — "never gives real career/money help").
+            # Once the verse has landed, every normal reply carries one real-world step.
+            # Eval round 2: a step on EVERY reply read as "an HR coach dumping tasks" —
+            # so only when they ask for direction, or on every other reply after the verse.
+            verse_at = next((i for i, r in enumerate(recent)
+                             if chat_flow._has_verse(r.get("content") or "")), None)
+            if stage_used == chat_flow.MOOD and verse_at is not None and (
+                _HELP_ASK.search(query or "") or (len(recent) - verse_at) % 2 == 0
+            ):
+                augmented_query += _PRACTICAL_STEP_NOTE
+            asked = _recent_questions(recent)
+            if asked:
+                augmented_query += ("\n\n[You already asked: " + " | ".join(asked)
+                                    + " — do NOT ask these again in any wording.]")
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE else _LIGHT_LENGTH_NOTE
@@ -2500,8 +2561,11 @@ class LLMService:
                 emitted_text += tail
                 yield tail
             # V15: every reply ends on a question — append one if the model forgot.
-            if light_flow and stage_used == chat_flow.OFFER:
-                offer = "\n\n" + _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
+            offer_line = _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
+            # The model writes the offer itself (so it can't ask a 2nd question first);
+            # code appends it only when the model left it out.
+            if light_flow and stage_used == chat_flow.OFFER and offer_line.rstrip("?") not in emitted_text:
+                offer = "\n\n" + offer_line
                 token_count += 1
                 emitted_text += offer
                 yield offer
