@@ -6,6 +6,8 @@
 #   Embeds the user query, then queries the `chunks` collection using
 #   Firestore's native vector search (COSINE distance). Returns up to
 #   max_retrieval_docs=20 candidates, already in cosine-similarity order.
+#   For deities in _HYDE_SCRIPTURE the embedded text is a HyDE passage, not
+#   the raw message (see _hyde).
 #
 # Stage 2 — Multi-book merge sort (only when multiple books queried):
 #   text-multilingual-embedding-002 returns unit-normalized vectors, so
@@ -14,12 +16,19 @@
 #   per book, results concatenated) a dot-product sort is used to merge
 #   the per-book results into a single global ranking.
 #
+# Measured with scripts/retrieval_eval.py (22 EN/Hinglish/Hindi problems,
+# Krishna): plain KNN 14/22 expected verses in top 5 (Hinglish 3/8), HyDE
+# 18–20/22. Tried and dropped: Vertex Ranking API rerank (13–18/22, worse
+# than HyDE alone on these multi-verse Hindi/Sanskrit chunks) and
+# gemini-embedding-001 at 768 dims (9/22).
+#
 # store_chunk(chunk): persists a DocumentChunk to Firestore with embedding
 #   as a Firestore Vector type (required for native KNN queries to work).
 
 """Firestore Vector Search retrieval — KNN order trusted directly for single queries."""
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -35,6 +44,19 @@ from app.utils.logging import get_logger
 logger = get_logger(__name__)
 
 _DEITY_MAPPINGS_COLLECTION = "deity_mappings"
+
+# corpus_god → (deity, scripture) for the HyDE prompt. Only deities measured
+# with scripts/retrieval_eval.py belong here; add one once its test set shows
+# a gain.
+_HYDE_SCRIPTURE: dict[str, tuple[str, str]] = {
+    "krishna": ("Krishna", "the Bhagavad Gita"),
+}
+_HYDE_MODEL = "gemini-2.5-flash-lite"
+_HYDE_PROMPT = (
+    "A devotee wrote this to {deity}. Write 2-3 sentences in the style of an "
+    "English translation of {scripture}, as the teaching that speaks to this "
+    "exact problem. No verse numbers, no preamble.\n\nMessage: {query}"
+)
 
 # Code-level alias fallback — used when a deity_mappings Firestore document
 # doesn't exist yet. Maps app deity key → corpus_god field value on chunks.
@@ -152,6 +174,37 @@ class RetrievalService:
         self._embedding_svc = embedding_svc
         self._max_docs = max_retrieval_docs
         self._top_k = rerank_top_k
+        self._genai = None  # lazy: client creation reads ADC
+
+    async def _hyde(self, query: str, deity: str, scripture: str) -> str:
+        """HyDE: have flash-lite write the passage we hope to find, and embed THAT.
+
+        Why: users write Hinglish/Hindi problems ("wife ke sath banti nahi"),
+        chunks are scripture translations. A short scripture-style passage
+        sits much closer to the right chunks than the raw message does
+        (Hinglish hit@5 3/8 → 6-7/8 in retrieval_eval). Raises on failure;
+        the caller falls back to the raw query.
+        """
+        from google import genai  # noqa: PLC0415
+        from google.genai import types  # noqa: PLC0415
+
+        from app.config import get_settings  # noqa: PLC0415
+
+        if self._genai is None:
+            s = get_settings()
+            self._genai = genai.Client(vertexai=True, project=s.google_cloud_project, location="global")
+        resp = await asyncio.wait_for(
+            self._genai.aio.models.generate_content(
+                model=_HYDE_MODEL,
+                contents=_HYDE_PROMPT.format(deity=deity, scripture=scripture, query=query),
+                config=types.GenerateContentConfig(temperature=0, max_output_tokens=120),
+            ),
+            timeout=3.0,
+        )
+        text = (resp.text or "").strip()
+        if not text:
+            raise ValueError("empty HyDE passage")
+        return text
 
     async def _resolve_deity_mapping(self, deity: str) -> tuple[str, list[str]]:
         """Look up deity_mappings/{deity} and return (corpus_god, allowed_books).
@@ -237,11 +290,18 @@ class RetrievalService:
         top_k = top_k or self._top_k
         start = time.monotonic()
 
-        query_embedding = await self._embedding_svc.embed_text(query)
+        corpus_god, allowed_books = (await self._resolve_deity_mapping(god)) if god else (None, [])
+        hyde_for = _HYDE_SCRIPTURE.get(corpus_god or "")
+        embed_text = query
+        if hyde_for:
+            try:
+                embed_text = await self._hyde(query, *hyde_for)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("hyde_failed_raw_query", deity=god, error=str(exc))
+        query_embedding = await self._embedding_svc.embed_text(embed_text)
         _multi_book = False  # True only when we concatenate multiple KNN results
 
         if god:
-            corpus_god, allowed_books = await self._resolve_deity_mapping(god)
             logger.info("retrieval_god_filter", deity=god, corpus_god=corpus_god)
 
             if book:
@@ -301,6 +361,7 @@ class RetrievalService:
             query_len=len(query),
             candidates=len(docs),
             returned=len(results),
+            hyde=embed_text is not query,
             latency_ms=round(latency_ms, 2),
         )
         return results
