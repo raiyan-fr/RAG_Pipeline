@@ -498,7 +498,11 @@ async def test_v17_practical_step_after_the_verse():
         return gemini.last_messages[-1]["content"]
     before = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Kya hua?", "stage": "mood"},
               {"role": "user", "content": "kuch nahi"}, {"role": "assistant", "content": "Batao.", "stage": "mood"}]
-    assert "ONE practical, real-world step" not in await sent_for(before)
+    note = "ONE clear real-world thing to do or say"
+    assert note not in await sent_for(before)
     after = before + [{"role": "user", "content": "dost se ladai"},
                       {"role": "assistant", "content": "> shloka\n> — Gita\nYeh samjho.", "stage": "l_verse"}]
-    assert "ONE practical, real-world step" in await sent_for(after)
+    assert note not in await sent_for(after)                 # right after the verse: not every reply
+    later = after + [{"role": "user", "content": "hmm"}, {"role": "assistant", "content": "Haan.", "stage": "mood"}]
+    assert note in await sent_for(later)                     # every other reply
+

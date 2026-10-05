@@ -870,8 +870,14 @@ def _recent_questions(deity_replies: list[dict], n: int = 3) -> list[str]:
 
 
 _PRACTICAL_STEP_NOTE = (
-    "\n\n[This reply must include ONE practical, real-world step for THEIR situation — what to "
-    "do or what to say, to whom, today or this week — in plain words. Not a ritual; real life.]"
+    "\n\n[Guide them as God would: ONE clear real-world thing to do or say for THEIR situation, "
+    "said simply and with certainty — never a list of tasks, never coaching. Not a ritual; real life.]"
+)
+# They asked for direction — the step is owed THIS reply.
+_HELP_ASK = re.compile(
+    r"\b(kya karu|kya karun|kya karoon|kaise karu|kya kare|batao|bataiye|samjhao|what (?:should|do|can) i"
+    r"|how (?:do|can|should) i|help me|what now)\b|क्या करूँ|क्या करूं|बताइए|बताओ",
+    re.IGNORECASE,
 )
 
 _NO_PRESENCE_NOTE = (
@@ -2356,9 +2362,12 @@ class LLMService:
                 augmented_query += _NO_PRESENCE_NOTE
             # Concrete help (eval: problem_solving lowest — "never gives real career/money help").
             # Once the verse has landed, every normal reply carries one real-world step.
-            if stage_used == chat_flow.MOOD and any(
-                r.get("stage") == chat_flow.L_VERSE or chat_flow._has_verse(r.get("content") or "")
-                for r in recent
+            # Eval round 2: a step on EVERY reply read as "an HR coach dumping tasks" —
+            # so only when they ask for direction, or on every other reply after the verse.
+            verse_at = next((i for i, r in enumerate(recent)
+                             if chat_flow._has_verse(r.get("content") or "")), None)
+            if stage_used == chat_flow.MOOD and verse_at is not None and (
+                _HELP_ASK.search(query or "") or (len(recent) - verse_at) % 2 == 0
             ):
                 augmented_query += _PRACTICAL_STEP_NOTE
             asked = _recent_questions(recent)
