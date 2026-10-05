@@ -294,3 +294,24 @@ def test_teaching_passages_come_before_battles_and_hymns():
     assert [c.chunk_id for c in ranked] == ["2", "3", "1", "0", "4"]
     untagged = [ch(0), ch(1), ch(2)]
     assert _prefer_teaching(untagged) == untagged          # untagged gods unaffected
+
+
+
+@pytest.mark.asyncio
+async def test_hyde_retries_once_before_falling_back():
+    from types import SimpleNamespace
+    from app.services.retrieval import RetrievalService
+
+    calls = {"n": 0}
+
+    class Models:
+        async def generate_content(self, **_kw):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            return SimpleNamespace(text="Do your duty without fear.")
+
+    svc = RetrievalService.__new__(RetrievalService)
+    svc._genai = SimpleNamespace(aio=SimpleNamespace(models=Models()))
+    assert await svc._hyde("naukri gayi", "Krishna", "the Bhagavad Gita") == "Do your duty without fear."
+    assert calls["n"] == 2
