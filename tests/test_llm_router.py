@@ -483,3 +483,22 @@ async def test_v17_repetition_guards():
     sent = gemini.last_messages[-1]["content"]
     assert "Do NOT use any 'I am here'" in sent
     assert "You already asked: Kya hua? | Kis baat par ladai hui?" in sent
+
+
+
+@pytest.mark.asyncio
+async def test_v17_practical_step_after_the_verse():
+    async def sent_for(history):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        _ = [d async for d in svc.generate_stream(
+            "haan woh baat hi nahi kar raha", [], history, "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return gemini.last_messages[-1]["content"]
+    before = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Kya hua?", "stage": "mood"},
+              {"role": "user", "content": "kuch nahi"}, {"role": "assistant", "content": "Batao.", "stage": "mood"}]
+    assert "ONE practical, real-world step" not in await sent_for(before)
+    after = before + [{"role": "user", "content": "dost se ladai"},
+                      {"role": "assistant", "content": "> shloka\n> — Gita\nYeh samjho.", "stage": "l_verse"}]
+    assert "ONE practical, real-world step" in await sent_for(after)

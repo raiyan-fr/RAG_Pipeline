@@ -869,6 +869,11 @@ def _recent_questions(deity_replies: list[dict], n: int = 3) -> list[str]:
     return out
 
 
+_PRACTICAL_STEP_NOTE = (
+    "\n\n[This reply must include ONE practical, real-world step for THEIR situation — what to "
+    "do or what to say, to whom, today or this week — in plain words. Not a ritual; real life.]"
+)
+
 _NO_PRESENCE_NOTE = (
     "\n\n[Do NOT use any 'I am here' / 'I am listening' / 'I am with you' type line in this "
     "reply — you said one recently. Show care through what you say about THEIR problem.]"
@@ -2347,6 +2352,13 @@ class LLMService:
             recent = _flow_deity_replies(history)
             if _presence_line_recent(recent):
                 augmented_query += _NO_PRESENCE_NOTE
+            # Concrete help (eval: problem_solving lowest — "never gives real career/money help").
+            # Once the verse has landed, every normal reply carries one real-world step.
+            if stage_used == chat_flow.MOOD and any(
+                r.get("stage") == chat_flow.L_VERSE or chat_flow._has_verse(r.get("content") or "")
+                for r in recent
+            ):
+                augmented_query += _PRACTICAL_STEP_NOTE
             asked = _recent_questions(recent)
             if asked:
                 augmented_query += ("\n\n[You already asked: " + " | ".join(asked)
