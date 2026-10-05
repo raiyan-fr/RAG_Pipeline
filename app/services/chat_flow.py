@@ -361,14 +361,34 @@ def _trailing(replies: list[dict], stages: tuple) -> int:
 _ASKS_BACK = re.compile(r"\b(kya|kaise|kyun|kyu|kaun|what|why|how)\b.{0,15}$", re.IGNORECASE)
 
 
-def _said_the_problem(query: str) -> bool:
-    """A real description of what is wrong — not a vague answer, a nod, or a question back."""
+# Words that NAME a problem (EN / Hinglish / Hindi). Word count was the wrong
+# signal: the CEO typed "feeling sad" → "failing" → "business" and never got a
+# verse, while "it was a regular day nothing special" (9 words) got one.
+PROBLEM_WORDS = re.compile(
+    r"\b(sad|upset|depress\w*|lonely|alone|fail\w*|loss|lost my|job|jobless|business|exams?|"
+    r"studies|marks|breakup|broke up|divorce|fight\w*|angry|anger|stress\w*|anxious|anxiety|"
+    r"worr\w*|scared|afraid|fear|sick|illness|hospital|money|debt|loan|rent|betray\w*|"
+    r"cheat\w*|hurt|pain|cry\w*|tension|pareshan\w*|presan\w*|dukhi|dukh|udaas|udas|akela|"
+    r"akeli|gussa|ladai|jhagda|jhagde|naraz|bimar|beemar|paisa|paise|karz|karza|naukri|"
+    r"padhai|chinta|darr|rona|takleef|mushkil|problem|dhokha|toot\w*)\b"
+    r"|परेशान|दुख|दुखी|अकेला|अकेली|गुस्सा|लड़ाई|झगड़ा|नाराज़|नाराज|बीमार|पैसा|कर्ज़|कर्ज|"
+    r"नौकरी|पढ़ाई|परीक्षा|चिंता|डर|तनाव|धोखा|तकलीफ",
+    re.IGNORECASE,
+)
+
+
+def _said_the_problem(query: str, user_msgs: list[str]) -> bool:
+    """They have NAMED what is wrong: two problem words across their messages, or one
+    inside a fuller message — not a nod, a question back, or small talk."""
     q = (query or "").strip()
-    return (len(_words(q)) >= DETAIL_WORDS and not is_acknowledgment(q)
-            and not is_question(q) and not _ASKS_BACK.search(q))
+    if is_acknowledgment(q) or _ASKS_BACK.search(q):
+        return False
+    signals = sum(bool(PROBLEM_WORDS.search(m or "")) for m in [*user_msgs, q])
+    return signals >= 2 or (bool(PROBLEM_WORDS.search(q)) and len(_words(q)) >= DETAIL_WORDS)
 
 
-def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool = False) -> str:
+def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool = False,
+                       user_msgs: list[str] | None = None) -> str:
     """V16: the mood flow, but the practice is OFFERED instead of forced.
 
     Where v14/v15 force the practice (6th reply), v16 replies normally and code
@@ -386,7 +406,7 @@ def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool
     # verse-less — one weak retrieval and the flow thought the verse was done).
     verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
     tries = [i for i, r in enumerate(replies) if r.get("stage") == L_VERSE]
-    first_try = not tries and _said_the_problem(query)
+    first_try = not tries and _said_the_problem(query, user_msgs or [])
     retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)
     if (
         verse_moment
