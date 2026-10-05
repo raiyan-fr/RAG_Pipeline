@@ -426,9 +426,18 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
         if words < 8:
             return C_FIND_ASK_FIRST                   # problem first, then the practice
     last = next((r.get("stage") for r in reversed(replies) if r.get("stage")), None)
+    # The verse step ran but no verse APPEARED (the passages didn't fit). Before,
+    # verse_given was set by the step name, so one weak retrieval left the whole
+    # chat verse-less. Now: talk one round, then retry the verse once.
+    verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
+    verse_tries = sum(r.get("stage") == C_VERSE for r in replies)
 
     if last == C_VERSE:
-        return C_FIND if is_no(query) else C_TALK_OFFER
+        if is_no(query):
+            return C_FIND
+        return C_TALK if not verse_landed and verse_tries == 1 else C_TALK_OFFER
+    if last == C_TALK and not verse_landed and verse_tries == 1 and not is_acknowledgment(query):
+        return C_VERSE
     if last == C_TALK_OFFER:
         return PRACTICE if is_yes(query) else C_TALK
     if last == C_TALK:

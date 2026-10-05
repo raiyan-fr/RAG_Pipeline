@@ -242,7 +242,8 @@ def test_companion_decision_table():
     assert d([_r(chat_flow.C_CONFIRM)], "no one talks to me") == chat_flow.C_VERSE
     assert d([_r(chat_flow.C_CONFIRM)], "no") == chat_flow.C_FIND
     assert d([_r(chat_flow.C_CONFIRM)], "no, it is that i feel it is my fault") == chat_flow.C_CONFIRM
-    assert d([_r(chat_flow.C_VERSE)], "that helps") == chat_flow.C_TALK_OFFER
+    verse_turn = {"content": "> shloka\n> — Gita\nok?", "stage": chat_flow.C_VERSE}  # a verse appeared
+    assert d([verse_turn], "that helps") == chat_flow.C_TALK_OFFER
     assert d([_r(chat_flow.C_TALK_OFFER)], "yes") == chat_flow.PRACTICE
     assert d([_r(chat_flow.C_TALK_OFFER)], "not now") == chat_flow.C_TALK
     assert d([_r(chat_flow.C_VERSE)], "kya karu ab") == chat_flow.PRACTICE
@@ -314,3 +315,14 @@ def test_v17_verse_retried_once_if_the_verse_turn_had_none():
     assert v(retried + [m(), m()], "aur kya karu bataiye zara") != chat_flow.L_VERSE  # only one retry
     landed = [m(), m(), m(chat_flow.L_VERSE, "> shloka\n> — Gita\nok?")]
     assert v(landed + [m()], "haan woh baat nahi karta") == chat_flow.MOOD     # verse appeared: done
+
+def test_companion_retries_verse_once_when_none_appeared():
+    r = lambda s, c="x?": {"content": c, "stage": s}  # noqa: E731
+    skipped = [r(chat_flow.C_FIND), r(chat_flow.C_CONFIRM), r(chat_flow.C_VERSE, "Comfort only?")]
+    assert chat_flow.decide_companion_stage(skipped, "haan, woh baat nahi karti") == chat_flow.C_TALK
+    talked = skipped + [r(chat_flow.C_TALK)]
+    assert chat_flow.decide_companion_stage(talked, "roz jhagda hota hai paison par") == chat_flow.C_VERSE
+    retried = talked + [r(chat_flow.C_VERSE, "Still none?")]
+    assert chat_flow.decide_companion_stage(retried, "haan") == chat_flow.C_TALK_OFFER   # only one retry
+    landed = [r(chat_flow.C_FIND), r(chat_flow.C_CONFIRM), r(chat_flow.C_VERSE, "> shloka\n> — Gita\nok?")]
+    assert chat_flow.decide_companion_stage(landed, "haan") == chat_flow.C_TALK_OFFER    # unchanged when it landed
