@@ -13,10 +13,18 @@ approximate and compare runs against each other, not against 100%.
 Run from rag-engine/ (needs gcloud ADC):
     python -m scripts.retrieval_eval            # summary + per-query table
     python -m scripts.retrieval_eval -v         # also print the top-5 snippets
+    python -m scripts.retrieval_eval --blind kali   # HyDE check for one god
+
+--blind <god>: most corpora carry no verse numbers, so this writes
+blind.txt (HyDE-off vs HyDE-on top 5 for each of PROBLEMS, randomly labelled
+A/B) and blind_key.json. Grade blind.txt in a Claude Code chat (no paid
+judge API), then unblind with the key. Add the god to retrieval._HYDE_GODS
+only if HyDE wins. Costs one flash-lite call + embeddings per problem.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sys
 
@@ -77,6 +85,22 @@ CASES: list[tuple[str, str, list[str]]] = [
      ["9-29", "6-30", "18-61", "5-29", "13-23"]),
 ]
 
+# Everyday problems any god's devotee brings — reused for every god.
+PROBLEMS: list[str] = [
+    "meri wife ke sath banti nahi, roz jhagda hota hai ghar mein",
+    "papa ki death ho gayi, bahut dukh hai",
+    "मेरी नौकरी चली गई, आगे क्या होगा कुछ समझ नहीं आ रहा",
+    "I'm so anxious about my exam results",
+    "mujhe bahut gussa aata hai, khud pe control nahi rehta",
+    "I did something very wrong and feel guilty. Will God forgive me?",
+    "मेरी माँ बहुत बीमार हैं, डर लग रहा है",
+    "I feel so lonely, nobody understands me",
+    "dosto ne dhokha diya, ab kisi pe bharosa nahi",
+    "I can't stop scrolling my phone, no self control",
+    "shaadi nahi ho rahi, ghar wale pressure dete hain",
+    "How do I pray to you properly every day?",
+]
+
 _DEVA_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _VERSE_RE = re.compile(r"(?<!\d)(\d{1,2})\s*-\s*(\d{1,2})(?!\d)")
 
@@ -125,5 +149,47 @@ async def main(verbose: bool) -> None:
         print(f"{name:9} hit@5 {h5}/{n}   hit@20 {h20}/{n}   MRR@5 {mrr:.2f}")
 
 
+async def blind(god: str) -> None:
+    import random  # noqa: PLC0415
+
+    s = get_settings()
+    setup_logging("ERROR")
+    vertexai.init(project=s.google_cloud_project, location=s.google_cloud_region)
+    db = AsyncClient(project=s.google_cloud_project, database=s.firestore_ai_database)
+    svc = RetrievalService(db, EmbeddingService(s.vertex_embedding_model))
+    real_hyde = svc._hyde
+
+    async def no_hyde(*_a):
+        raise RuntimeError("hyde off")
+
+    async def forced_hyde(*a):
+        return await real_hyde(*a)
+
+    # Force HyDE on for the "on" arm even if the god isn't in _HYDE_GODS yet.
+    import app.services.retrieval as r  # noqa: PLC0415
+
+    corpus_god, _ = await svc._resolve_deity_mapping(god)
+    r._HYDE_GODS = r._HYDE_GODS | {corpus_god}
+    out, key = [], {}
+    for i, q in enumerate(PROBLEMS):
+        svc._hyde = no_hyde
+        off = await svc.retrieve(q, god=god)
+        svc._hyde = forced_hyde
+        on = await svc.retrieve(q, god=god)
+        arms = [("off", off), ("on", on)]
+        random.shuffle(arms)
+        key[i] = {"A": arms[0][0], "B": arms[1][0]}
+        out.append(f"\n##### {god} #{i}: {q}")
+        for label, (_, chunks) in zip("AB", arms):
+            out.append(f"--- {label}")
+            out += [f"  [{j}] {' '.join(c.text.split())[:400]}" for j, c in enumerate(chunks)]
+    open("blind.txt", "w").write("\n".join(out))
+    json.dump(key, open("blind_key.json", "w"))
+    print(f"wrote blind.txt ({len(PROBLEMS)} problems) + blind_key.json")
+
+
 if __name__ == "__main__":
-    asyncio.run(main("-v" in sys.argv))
+    if "--blind" in sys.argv:
+        asyncio.run(blind(sys.argv[sys.argv.index("--blind") + 1]))
+    else:
+        asyncio.run(main("-v" in sys.argv))
