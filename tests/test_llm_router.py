@@ -542,3 +542,17 @@ async def test_system_adds_line_never_reaches_the_devotee():
         greeting_template_override="GREET: {query}", flow_profile_id="companion")])
     assert "[system adds" not in out
     assert "Main hoon na tumhare saath." in out and "upay bataun" in out
+
+
+
+@pytest.mark.asyncio
+async def test_companion_turn_ends_with_the_chat_language():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "kuch theek nahi lag raha yaar"},
+               {"role": "assistant", "content": "Kya hua?", "stage": "c_find"}]
+    _ = [d async for d in svc.generate_stream(
+        "meri wife se roz ladai hoti hai", [], history, "hi",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="companion")]
+    assert gemini.last_messages[-1]["content"].rstrip().endswith("no English sentences.]")
