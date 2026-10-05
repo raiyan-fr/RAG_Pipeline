@@ -133,3 +133,13 @@ def test_returning_devotee_opens_in_remembered_language():
 def test_clear_message_beats_remembered_language():
     assert "ENGLISH" in _prep("I feel lost and I don't know why", "hinglish")
     assert "DEVANAGARI" in _prep("मुझे डर लगता है", "en")
+
+
+
+def test_short_hindi_address_greeting_is_hinglish():
+    from app.services.llm import _classify_message
+    assert _classify_message("hello bagwan") == "hinglish"
+    assert _classify_message("hi bhagwan ji") == "hinglish"
+    assert _classify_message("namaste bhagwan") == "hinglish"
+    assert _classify_message("Radhe Radhe") != "hinglish"           # unchanged
+    assert _classify_message("i am sad bhagwan") != "hinglish"    # English grammar wins

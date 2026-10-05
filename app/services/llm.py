@@ -174,6 +174,10 @@ _ENGLISH_FUNCTION_WORDS = frozenset(
 _OTHER_INDIC_RE = re.compile("|".join(p for _, p in _INDIC_SCRIPT_TAGS))
 
 
+_BHAGWAN_WORDS = frozenset("bhagwan bagwan bhagwaan bagwaan bhagvan bhagawan bhagwanji bhagwaanji".split())
+_GREETING_WORDS = frozenset("hello hi hey hii helo namaste namaskar pranam ji".split())
+
+
 def _classify_message(text: str) -> str | None:
     """"hindi" (Devanagari) | "hinglish" | "en" | None (too short/unclear to tell)."""
     # Devanagari must be the main script: "Jai Shri Krishna 🙏 राधे" or an English
@@ -186,6 +190,12 @@ def _classify_message(text: str) -> str | None:
     # twice, so a lone "kya?" read as clear Hinglish.
     hindi = sum(1 for w in words if w in _HINDI_ROMAN_WORDS or _LATIN_HINDI_RE.fullmatch(w))
     if hindi >= 2:
+        return "hinglish"
+    # "hello bagwan", "hi bhagwan ji": a greeting that addresses God by the Hindi
+    # word "Bhagwan" is a Hinglish speaker — it used to read "unclear" and fall back
+    # to the app's English default. Only greeting + that address, nothing else.
+    raw = {w for w in re.findall(r"[a-zA-Z']+", text.lower())}
+    if raw & _BHAGWAN_WORDS and raw <= _BHAGWAN_WORDS | _GREETING_WORDS:
         return "hinglish"
     if hindi == 0 and len(words & _ENGLISH_FUNCTION_WORDS) >= 2:
         return "en"
