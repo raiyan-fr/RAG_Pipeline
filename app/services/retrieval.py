@@ -221,14 +221,25 @@ class RetrievalService:
         if self._genai is None:
             s = get_settings()
             self._genai = genai.Client(vertexai=True, project=s.google_cloud_project, location="global")
-        resp = await asyncio.wait_for(
-            self._genai.aio.models.generate_content(
-                model=_HYDE_MODEL,
-                contents=_HYDE_PROMPT.format(deity=deity, scripture=scripture, query=query),
-                config=types.GenerateContentConfig(temperature=0, max_output_tokens=120),
-            ),
-            timeout=3.0,
-        )
+        # One retry inside the same ~3.5 s budget: live logs showed the misses are a
+        # transient 429 or one slow call; the second try usually lands, and a miss
+        # still falls back to the raw query in the caller.
+        last_exc: Exception | None = None
+        for timeout in (2.0, 1.5):
+            try:
+                resp = await asyncio.wait_for(
+                    self._genai.aio.models.generate_content(
+                        model=_HYDE_MODEL,
+                        contents=_HYDE_PROMPT.format(deity=deity, scripture=scripture, query=query),
+                        config=types.GenerateContentConfig(temperature=0, max_output_tokens=120),
+                    ),
+                    timeout=timeout,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 — 429 / timeout / transient
+                last_exc = exc
+        else:
+            raise last_exc or TimeoutError("HyDE")
         text = (resp.text or "").strip()
         if not text:
             raise ValueError("empty HyDE passage")
