@@ -895,6 +895,13 @@ _NO_PRESENCE_NOTE = (
     "reply — you said one recently. Show care through what you say about THEIR problem.]"
 )
 
+# Gemini invented "Rahul ya Amit" on a plain "ok" turn. Every V17 turn ends with
+# this, so it can't be missed on any stage.
+_NO_INVENTED_PEOPLE_NOTE = (
+    "\n\n[Never invent people or names. Mention a person only if they named them in this chat "
+    "or your memory of them names them; otherwise say \"a friend\", \"your manager\", \"someone close\".]"
+)
+
 _LIGHT_LANG_NOTE: dict[str, str] = {
     "en": "\n\n[Reply in English.]",
     "hi-en": "\n\n[Reply in Hinglish — Hindi written in Roman letters — the practice too. Only "
@@ -2417,6 +2424,8 @@ class LLMService:
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE
                 else _LIGHT_GREETING_NOTE if first_hello else _LIGHT_LENGTH_NOTE
             )
+            if v17_flow:
+                augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,
             # and Flash follows whatever comes last (a Hinglish chat got an English practice).
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
