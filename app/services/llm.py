@@ -2071,6 +2071,10 @@ class LLMService:
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
         light_turn = light_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
+        # V17 asks when it helps; code forces a question only after 2 replies without
+        # one, so the chat never goes quiet (eval: always-ask read as a chatbot script).
+        if v17_flow and light_turn and chat_flow.replies_without_question(_flow_deity_replies(history)) >= 2:
+            ask_turn = True
 
         # Detect language deterministically from query text, then give the LLM
         # an explicit instruction — avoids the model guessing and defaulting to
@@ -2322,7 +2326,8 @@ class LLMService:
                 "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
             if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER):
                 augmented_query += _ASK_NOTE
-            elif stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
+            elif (stage_used == chat_flow.MOOD and not v17_flow
+                  and chat_flow.questions_in_a_row(deity_replies) >= 1):
                 augmented_query += _NO_QUESTION_NOTE
         elif ask_turn:
             augmented_query += _ASK_NOTE   # direct scripture request: no stage, still asks

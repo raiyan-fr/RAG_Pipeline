@@ -443,3 +443,25 @@ async def test_v16_offer_line_and_hinglish_lock():
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
     assert 'written exactly: "Kya main iske liye ek upay bataun?"' in sent
     assert sent.rstrip().endswith("no English sentences.]")
+
+
+
+@pytest.mark.asyncio
+async def test_v17_asks_only_after_two_replies_without_a_question():
+    async def turn(history):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        out = [d async for d in svc.generate_stream(
+            "my exams went badly", [], history, "en",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return "".join(out), gemini.last_messages[-1]["content"]
+    asked = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "How are you?"}]
+    text, sent = await turn(asked)
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent and "?" not in text
+    assert "This reply asks NONE" not in sent           # v14's no-question note is off for v17
+    quiet = asked + [{"role": "user", "content": "ok"}, {"role": "assistant", "content": "Rest now."},
+                     {"role": "user", "content": "fine"}, {"role": "assistant", "content": "Do it today."}]
+    text, sent = await turn(quiet)
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
+    assert "Tell me, what happened then?" in text
