@@ -375,3 +375,38 @@ async def test_v15_reply_always_ends_on_a_question(profile, appended):
     text = "".join(out)
     assert ("Tell me, what happened then?" in text) is appended
     assert ("END THIS REPLY WITH EXACTLY ONE QUESTION" in gemini.last_messages[-1]["content"]) is appended
+
+
+def _assistant(text):
+    return {"role": "assistant", "content": text}
+
+
+async def _v16_turn(history, query="my exams went badly", words=3):
+    gemini = FakeProvider("gemini", words=words)
+    svc = _service([gemini], glm_languages=())
+    out = []
+    async for delta in svc.generate_stream(
+        query, [], history, "en",
+        system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}",
+        flow_profile_id="v16",
+    ):
+        out.append(delta)
+    return "".join(out), gemini.last_messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_v16_asks_every_reply_and_caps_length():
+    text, sent = await _v16_turn([{"role": "user", "content": "hi"}, _assistant("How are you?")])
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
+    assert "Tell me, what happened then?" in text
+    assert sent.rstrip().endswith("Never under ~12 words.]")   # length note is the last word
+
+
+def test_v16_prompt_drops_third_message_verse_push():
+    from app.services.prompt_defaults import V16_GREETING_TEMPLATE, V16_SYSTEM_PROMPT
+    assert "usually by their third message" not in V16_SYSTEM_PROMPT
+    assert "OPEN WITH ONE WARM CONSOLING LINE" not in V16_SYSTEM_PROMPT
+    assert "PLAIN, NOT POETIC" in V16_SYSTEM_PROMPT
+    assert "at most 12 words" in V16_GREETING_TEMPLATE
