@@ -27,6 +27,7 @@ class FakeProvider(ChatProvider):
         self.last_model = model
         self.last_cache = cache
         self.last_messages = messages
+        self.last_system = system_prompt
         if self._fail:
             raise RuntimeError("boom")
         for i in range(self._words):
@@ -410,3 +411,21 @@ def test_v16_prompt_drops_third_message_verse_push():
     assert "OPEN WITH ONE WARM CONSOLING LINE" not in V16_SYSTEM_PROMPT
     assert "PLAIN, NOT POETIC" in V16_SYSTEM_PROMPT
     assert "at most 12 words" in V16_GREETING_TEMPLATE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile, companion", [("companion", True), ("v13", False), ("v16", False)])
+async def test_krishna_companion_examples_only_on_companion(profile, companion):
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    async for _ in svc.generate_stream(
+        "my wife and I barely talk anymore", [], [], "en", god="krishna",
+        system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}",
+        flow_profile_id=profile,
+    ):
+        pass
+    system = gemini.last_system
+    assert ("the user will not say what is wrong" in system) is companion
+    assert ("EXAMPLE A: grief, full arc" in system) is not companion

@@ -2067,7 +2067,14 @@ class LLMService:
         # behaviour override (late/recency) + language override (kept last so the
         # language rule always wins).
         system_prompt = deity_block + "\n\n" + system_prompt
-        if persona.examples.strip():
+        if companion_flow and persona.companion_examples.strip():
+            # Written FOR the companion flow, so the model follows their shape too.
+            system_prompt += (
+                "\n\nWORKED EXAMPLES — follow this flow and voice. Lines in [system adds: ...] "
+                "are added by the system after your reply; NEVER write them yourself.\n"
+                + persona.companion_examples
+            )
+        elif persona.examples.strip():
             system_prompt += (
                 (
                     "\n\nWORKED EXAMPLES — for your VOICE and words only. Their question-after-question "
