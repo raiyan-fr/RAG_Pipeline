@@ -924,6 +924,9 @@ _LIGHT_LENGTH_NOTE = (
     "\n\n[LENGTH: 20–45 words — one idea, plain everyday words, no poetic lines. Up to 60 if "
     "you give a verse (the \"> \" lines and translation not counted). Never under ~12 words.]"
 )
+_LIGHT_GREETING_NOTE = (
+    "\n\n[GREETING: ONE short line, at most 12 words — welcome them and ask how they are. Nothing more.]"
+)
 _LIGHT_PRACTICE_LENGTH_NOTE = (
     "\n\n[LENGTH: 40 words at most, not counting the mantra syllables. One short plain opening "
     "line, the practice, one closing line. No poetry.]"
@@ -2294,7 +2297,9 @@ class LLMService:
             if companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
             elif light_flow:
-                stage_used = chat_flow.decide_light_stage(deity_replies, query, verse_moment=v17_flow)
+                stage_used = chat_flow.decide_light_stage(
+                    deity_replies, query, verse_moment=v17_flow,
+                    user_msgs=[m.get("content") or "" for m in history if m.get("role") == "user"])
             elif mood_flow:
                 stage_used = chat_flow.decide_mood_stage(deity_replies, query)
             else:
@@ -2404,13 +2409,19 @@ class LLMService:
             if asked:
                 augmented_query += ("\n\n[You already asked: " + " | ".join(asked)
                                     + " — do NOT ask these again in any wording.]")
+        # V17: a first message with no problem in it ("hello bagwan") is a greeting —
+        # the 12-word cap must be restated last, or it came back as 23 words.
+        first_hello = (v17_flow and not history and not chat_flow.PROBLEM_WORDS.search(query or ""))
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
-                _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE else _LIGHT_LENGTH_NOTE
+                _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE
+                else _LIGHT_GREETING_NOTE if first_hello else _LIGHT_LENGTH_NOTE
             )
             # Language last of all — the Practice Map and these notes are English,
             # and Flash follows whatever comes last (a Hinglish chat got an English practice).
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
+        if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
+            augmented_query += _LIGHT_GREETING_NOTE
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})

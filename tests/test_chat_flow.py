@@ -298,7 +298,7 @@ def test_v17_verse_once_they_say_what_is_wrong():
     assert v(two, "kya hi batau") == chat_flow.MOOD                         # vague
     assert v(two, "main bata dunga to aap kya karoge") == chat_flow.MOOD    # asking back
     assert v(two, said) == chat_flow.L_VERSE
-    assert v([m()] * 4, "bas aise hi baat karne ka mann tha") == chat_flow.L_VERSE  # 6+ words, a statement
+    assert v([m()] * 4, "bas aise hi baat karne ka mann tha") == chat_flow.MOOD   # small talk, no problem named
     assert v([m()] * 4, "bas aise hi") == chat_flow.MOOD                     # small talk: no fallback
     assert v(two + [m(chat_flow.L_VERSE)], "haan woh bahut gussa hai mujhpe") == chat_flow.MOOD  # once
     assert chat_flow.decide_light_stage(two, said) == chat_flow.MOOD        # v16: no verse moment
@@ -326,3 +326,15 @@ def test_companion_retries_verse_once_when_none_appeared():
     assert chat_flow.decide_companion_stage(retried, "haan") == chat_flow.C_TALK_OFFER   # only one retry
     landed = [r(chat_flow.C_FIND), r(chat_flow.C_CONFIRM), r(chat_flow.C_VERSE, "> shloka\n> — Gita\nok?")]
     assert chat_flow.decide_companion_stage(landed, "haan") == chat_flow.C_TALK_OFFER    # unchanged when it landed
+
+
+
+def test_v17_verse_fires_on_named_problem_not_word_count():
+    m = lambda s="mood": {"content": "x?", "stage": s}  # noqa: E731
+    v = lambda r, q, u: chat_flow.decide_light_stage(r, q, verse_moment=True, user_msgs=u)  # noqa: E731
+    # the CEO's chat: short words, a real problem
+    assert v([m()] * 3, "a while", ["hi", "dont know", "feeling sad"]) == chat_flow.MOOD
+    assert v([m()] * 4, "failing", ["hi", "dont know", "feeling sad", "a while"]) == chat_flow.L_VERSE
+    # small talk, many words: no verse
+    assert v([m()] * 3, "nahi nahi it was a regular day nothign special",
+             ["hello bagwan", "aur kya chal raha hai", "kuch khas nahi"]) == chat_flow.MOOD

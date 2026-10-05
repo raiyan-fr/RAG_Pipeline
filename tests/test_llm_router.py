@@ -563,3 +563,15 @@ async def test_companion_turn_ends_with_the_chat_language():
 def test_companion_verse_step_guards_meaning():
     from app.services import chat_flow, llm
     assert "never one that seems to bless their anger" in llm._COMPANION_DIRECTIVES[chat_flow.C_VERSE]
+
+
+
+@pytest.mark.asyncio
+async def test_v17_first_hello_gets_the_greeting_cap():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    _ = [d async for d in svc.generate_stream(
+        "hello bagwan", [], [], "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+    assert "at most 12 words" in gemini.last_messages[-1]["content"]
