@@ -2353,6 +2353,9 @@ class LLMService:
                 augmented_query += _COMPANION_QUESTION_NOTE
             if _presence_line_recent(deity_replies):
                 augmented_query += _NO_PRESENCE_NOTE
+            # Language last of all: the Practice Map is English and Flash copied it
+            # verbatim into Hinglish chats ("Offer flowers and a diya…").
+            augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
                 "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
