@@ -1135,7 +1135,9 @@ _COMPANION_DIRECTIVES: dict[str, str] = {
         "gave you; (5) ONE question linking the verse to their life. Examples of the style: "
         "'Which part of this feels closest to you?' / 'Does this speak to what you are going "
         "through with your friend?' / 'What would change if you held on to this?' "
-        "AT MOST 100 WORDS outside the '> ' lines and the translation. If no CONTEXT passage "
+        "The verse's MEANING must comfort or guide them toward what is right — never a battle or "
+        "destroying-enemies verse for a personal hurt, never one that seems to bless their anger "
+        "or revenge. AT MOST 100 WORDS outside the '> ' lines and the translation. If no CONTEXT passage "
         "fits their problem, give NO verse — comfort them in 1 sentence, and still end with one question. Never "
         "invent a verse, a reference, or its wording. No practice." + _C_ASK + _C_ALWAYS
     ),
