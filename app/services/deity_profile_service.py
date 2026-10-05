@@ -46,7 +46,7 @@ logger = get_logger(__name__)
 COLLECTION = "deity_mappings"
 
 # Persona string fields overlaid verbatim when present + non-empty.
-_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "practice_source")
+_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
 
 # Short TTL cache (read on every chat turn, changed rarely from the admin panel).
 _CACHE_TTL_SECONDS = 5.0
