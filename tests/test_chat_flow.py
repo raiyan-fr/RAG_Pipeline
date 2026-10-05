@@ -267,3 +267,21 @@ def test_companion_fallback_question_and_fixed_chips():
         stage=chat_flow.C_CONFIRM, companion=True,
     ))
     assert chips == ["Yes", "Not quite"]
+
+
+def test_v16_offers_practice_instead_of_forcing_it():
+    m = lambda s="mood": {"content": "x.", "stage": s}  # noqa: E731
+    five = [m() for _ in range(5)]
+    # where v14/v15 force the practice, v16 offers it
+    assert chat_flow.decide_mood_stage(five, "office mein dost se ladai") == chat_flow.PRACTICE
+    assert chat_flow.decide_light_stage(five, "office mein dost se ladai") == chat_flow.OFFER
+    # yes to the offer → practice; no → keep talking
+    offered = five + [m(chat_flow.OFFER)]
+    assert chat_flow.decide_light_stage(offered, "haan") == chat_flow.PRACTICE
+    assert chat_flow.decide_light_stage(offered, "abhi nahi, pehle baat karni hai") == chat_flow.MOOD
+    # a declined offer comes back only after 3 more replies
+    declined = offered + [m()]
+    assert chat_flow.decide_light_stage(declined, "hmm theek") == chat_flow.MOOD
+    assert chat_flow.decide_light_stage(declined + [m(), m()], "aur kya") == chat_flow.OFFER
+    # asking for an upay gives it at once, no offer
+    assert chat_flow.decide_light_stage(five[:2], "koi upay batao") == chat_flow.PRACTICE

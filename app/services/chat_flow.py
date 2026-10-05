@@ -59,6 +59,7 @@ ACK = "ack"
 # deity's word — per the V14 prompt's READ THE MOMENT section. Code keeps only
 # the guardrails: the practice turn, ACK, safety, and "never two questions in a row".
 MOOD = "mood"
+OFFER = "offer"    # V16: a normal mood reply + code appends the practice offer
 
 _ACK_WORDS = frozenset(
     "ok okay okk k kk hmm hm hmmm ha haa haan han ji jee accha acha achha theek thik hai "
@@ -352,6 +353,25 @@ def _trailing(replies: list[dict], stages: tuple) -> int:
         else:
             break
     return n
+
+
+def decide_light_stage(deity_replies: list[dict], query: str) -> str:
+    """V16: the mood flow, but the practice is OFFERED instead of forced.
+
+    Where v14/v15 force the practice (6th reply), v16 replies normally and code
+    appends the offer ("Kya main iske liye ek upay bataun?"). The practice comes
+    on a yes to that offer, or at once when they ask for an upay/mantra/puja.
+    A declined offer is repeated only after TALK_OFFER_EVERY more replies."""
+    stage = decide_mood_stage(deity_replies, query)
+    if stage != PRACTICE or _PRACTICE_ASK.search(query or ""):
+        return stage
+    replies = [r for r in deity_replies if r.get("stage") != ACK]
+    last = next((r.get("stage") for r in reversed(replies) if r.get("stage")), None)
+    if last == OFFER:
+        return PRACTICE if is_yes(query) else MOOD
+    if any(r.get("stage") == OFFER for r in replies) and _trailing(replies, (MOOD,)) < TALK_OFFER_EVERY:
+        return MOOD
+    return OFFER
 
 
 def decide_companion_stage(deity_replies: list[dict], query: str) -> str:

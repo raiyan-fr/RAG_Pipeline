@@ -402,7 +402,8 @@ async def test_v16_asks_every_reply_and_caps_length():
     text, sent = await _v16_turn([{"role": "user", "content": "hi"}, _assistant("How are you?")])
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
     assert "Tell me, what happened then?" in text
-    assert sent.rstrip().endswith("Never under ~12 words.]")   # length note is the last word
+    assert "Never under ~12 words.]" in sent
+    assert sent.rstrip().endswith("[Reply in English.]")   # language note is the last word
 
 
 def test_v16_prompt_drops_third_message_verse_push():
@@ -429,3 +430,15 @@ async def test_krishna_companion_examples_only_on_companion(profile, companion):
     system = gemini.last_system
     assert ("the user will not say what is wrong" in system) is companion
     assert ("EXAMPLE A: grief, full arc" in system) is not companion
+
+
+@pytest.mark.asyncio
+async def test_v16_offer_line_and_hinglish_lock():
+    hist = []
+    for u in ["kuch theek nahi lag raha", "bahut kuch hai", "dost se ladai ho gayi", "usko bura lag gaya"]:
+        hist += [{"role": "user", "content": u}, {"role": "assistant", "content": "Haan, main sun raha hoon.", "stage": "mood"}]
+    hist.insert(0, {"role": "assistant", "content": "Kaise ho?", "stage": "mood"})
+    text, sent = await _v16_turn(hist, query="main office mein uski baat kar raha tha")
+    assert text.rstrip().endswith("Kya main iske liye ek upay bataun?")
+    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
+    assert sent.rstrip().endswith("no English sentences.]")
