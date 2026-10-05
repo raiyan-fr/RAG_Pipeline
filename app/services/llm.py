@@ -1005,6 +1005,14 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "in your own voice. Do NOT give any practice, mantra or puja yet, and do NOT ask any "
         "question — the system adds one line after your reply offering them a practice.]"
     ),
+    chat_flow.L_VERSE: (
+        "\n\n[YOUR WORD — they have told you what is wrong. In this reply: one short line on "
+        "their situation; then ONE verse from the CONTEXT passages that speaks to what they feel "
+        "or need — it need not name their exact situation, choose the closest — in the '> ' "
+        "format with its translation; then one or two plain lines on what it means for THEM and "
+        "one small step they can take. Only if truly none of the passages relates, give no "
+        "verse and do not mention it — just help them plainly.]"
+    ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
         "wisdom, the two follow-ups and the ONE practice have all been given). Simply "
@@ -2027,6 +2035,7 @@ class LLMService:
         companion_flow = base_profile_id in _COMPANION_PROFILES
         ask_flow = base_profile_id in _ASK_FLOW_PROFILES
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
+        v17_flow = base_profile_id in _V17_PROFILES
         memory_flow = base_profile_id in _MEMORY_PROFILES
         # Tell chat.py whether the companion flow is live this turn. Memory is
         # GATED on this: the background summary write (chat.py) and the memory
@@ -2232,7 +2241,7 @@ class LLMService:
             if companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
             elif light_flow:
-                stage_used = chat_flow.decide_light_stage(deity_replies, query)
+                stage_used = chat_flow.decide_light_stage(deity_replies, query, verse_moment=v17_flow)
             elif mood_flow:
                 stage_used = chat_flow.decide_mood_stage(deity_replies, query)
             else:

@@ -285,3 +285,19 @@ def test_v16_offers_practice_instead_of_forcing_it():
     assert chat_flow.decide_light_stage(declined + [m(), m()], "aur kya") == chat_flow.OFFER
     # asking for an upay gives it at once, no offer
     assert chat_flow.decide_light_stage(five[:2], "koi upay batao") == chat_flow.PRACTICE
+
+
+
+def test_v17_verse_once_they_say_what_is_wrong():
+    m = lambda s="mood": {"content": "x?", "stage": s}  # noqa: E731
+    said = "meri dost se ladai ho gayi woh baat nahi kar raha"
+    v = lambda r, q: chat_flow.decide_light_stage(r, q, verse_moment=True)  # noqa: E731
+    assert v([m()], said) == chat_flow.MOOD                                 # still the greeting
+    two = [m(), m()]
+    assert v(two, "kya hi batau") == chat_flow.MOOD                         # vague
+    assert v(two, "main bata dunga to aap kya karoge") == chat_flow.MOOD    # asking back
+    assert v(two, said) == chat_flow.L_VERSE
+    assert v([m()] * 4, "bas aise hi baat karne ka mann tha") == chat_flow.L_VERSE  # 6+ words, a statement
+    assert v([m()] * 4, "bas aise hi") == chat_flow.MOOD                     # small talk: no fallback
+    assert v(two + [m(chat_flow.L_VERSE)], "haan woh bahut gussa hai mujhpe") == chat_flow.MOOD  # once
+    assert chat_flow.decide_light_stage(two, said) == chat_flow.MOOD        # v16: no verse moment
