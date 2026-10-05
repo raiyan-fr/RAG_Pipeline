@@ -860,6 +860,19 @@ _NO_PRESENCE_NOTE = (
     "reply — you said one recently. Show care through what you say about THEIR problem.]"
 )
 
+_LIGHT_LANG_NOTE: dict[str, str] = {
+    "en": "\n\n[Reply in English.]",
+    "hi-en": "\n\n[Reply in Hinglish — Hindi written in Roman letters — the practice too. Only "
+             "mantra/shloka syllables stay in Devanagari; no English sentences.]",
+    "hi": "\n\n[Reply in Hindi (Devanagari script) — the practice too. No English sentences.]",
+}
+# V16 practice offer, appended by code after an OFFER reply (same line as Companion).
+_LIGHT_OFFER_LINES: dict[str, str] = {
+    "en": "Would you like a practice to help with this?",
+    "hi-en": "Kya main iske liye ek upay bataun?",
+    "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+}
+
 _NO_QUESTION_NOTE = (
     "\n\n[Your last reply asked a question. This reply asks NONE — offer something instead: "
     "presence, guidance, or your word.]"
@@ -983,6 +996,11 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "and answer that way. Presence first; a loving elder, never a counsellor. A question only if a "
         "real person would ask one. EXCEPTION: if a self-harm/hopelessness signal is present, follow "
         "the SAFETY rule.]"
+    ),
+    chat_flow.OFFER: (
+        "\n\n[READ THE MOMENT (see CONVERSATION — READ THE MOMENT): answer what they just said, "
+        "in your own voice. Do NOT give any practice, mantra or puja yet, and do NOT ask any "
+        "question — the system adds one line after your reply offering them a practice.]"
     ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
@@ -2210,11 +2228,14 @@ class LLMService:
             deity_replies = _flow_deity_replies(history)
             if companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
+            elif light_flow:
+                stage_used = chat_flow.decide_light_stage(deity_replies, query)
             elif mood_flow:
                 stage_used = chat_flow.decide_mood_stage(deity_replies, query)
             else:
                 stage_used = chat_flow.decide_stage(deity_replies)
-            if not companion_flow:
+            # V16: a "haan" to the practice offer is the yes, not a bare nod.
+            if not companion_flow and not (light_flow and stage_used == chat_flow.PRACTICE):
                 stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
@@ -2286,7 +2307,7 @@ class LLMService:
                 augmented_query += _NO_PRESENCE_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used]
-            if ask_turn and stage_used != chat_flow.OPEN:
+            if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER):
                 augmented_query += _ASK_NOTE
             elif stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
                 augmented_query += _NO_QUESTION_NOTE
@@ -2296,6 +2317,9 @@ class LLMService:
             augmented_query += (
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE else _LIGHT_LENGTH_NOTE
             )
+            # Language last of all — the Practice Map and these notes are English,
+            # and Flash follows whatever comes last (a Hinglish chat got an English practice).
+            augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
@@ -2476,9 +2500,14 @@ class LLMService:
                 emitted_text += tail
                 yield tail
             # V15: every reply ends on a question — append one if the model forgot.
+            if light_flow and stage_used == chat_flow.OFFER:
+                offer = "\n\n" + _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
+                token_count += 1
+                emitted_text += offer
+                yield offer
             ask_q = (
                 _ask_fallback_question(stage_used, chat_lang, emitted_text)
-                if ask_turn and stage_used != chat_flow.OPEN else ""
+                if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER) else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q
