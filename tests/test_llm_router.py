@@ -515,3 +515,30 @@ def test_verse_turns_ask_for_devanagari_sanskrit_first():
         d = llm._COMPANION_DIRECTIVES.get(stage) or llm._STAGE_DIRECTIVES[stage]
         assert "ORIGINAL Sanskrit shloka in DEVANAGARI script" in d
         assert "TRANSLATION line is in the user's language" in d
+
+
+class ScriptedProvider(FakeProvider):
+    """Streams a fixed reply, line by line — to test the output filters."""
+
+    def __init__(self, name: str, text: str) -> None:
+        super().__init__(name)
+        self._text = text
+
+    async def stream(self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False):
+        self.last_messages = messages
+        for line in self._text.split("\n"):
+            yield line + "\n"
+
+
+@pytest.mark.asyncio
+async def test_system_adds_line_never_reaches_the_devotee():
+    text = ("Main hoon na tumhare saath.\n\n"
+            "[system adds: \"Would you like a practice to help with this?\"]\n\n"
+            "Kya main iske liye ek upay bataun?")
+    svc = _service([ScriptedProvider("gemini", text)], glm_languages=())
+    out = "".join([d async for d in svc.generate_stream(
+        "haan din bhar", [], [], "hi",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="companion")])
+    assert "[system adds" not in out
+    assert "Main hoon na tumhare saath." in out and "upay bataun" in out
