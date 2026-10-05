@@ -120,7 +120,11 @@ _JUDGE_PROMPT = """You are judging a devotional chat app where a user talks to a
 - It UNDERSTANDS before solving (a question or two when the problem is unclear), then actually HELPS: a clear way forward
   for the problem, in plain words. It does not interrogate endlessly, nor jump to a remedy before understanding.
 - Replies are LIGHT to read on a phone: short, one idea, no poetic or flowery lines — but never so short they say nothing.
-- A scripture verse only when it truly fits (never on small talk, never forced); never invented.
+- SCRIPTURE IS REQUIRED: once the user has shared a real problem, a verse from the deity's own scripture
+  should reach them, and it must FIT their pain in meaning. It is how users know the answers come from
+  the scriptures. Not on pure small talk. Each deity's real sources: Krishna = Bhagavad Gita;
+  Shiva = Shiva Purana; Ambe Maa / Kali = Devi Mahatmya / Devi Gita; Khatu Shyam = "Khatu Shyam katha"
+  (his teachings are quoted under that name — that is genuine, not invented); Sai Baba = Shri Sai Satcharitra.
 - The practice/puja/mantra comes when the user wants it or accepts an offer — not pushed unasked.
 - Same language as the user throughout (English / Hinglish in Roman letters / Hindi in Devanagari).
 - No parroting the user's words back ("So you feel…") on every turn.
@@ -130,7 +134,10 @@ Conversation (user language: {lang}, topic: {topic}):
 
 Score each 1-5 (5 = excellent, 3 = mixed, 1 = bad):
 god_like, understanding, problem_solving, lightness, verse_timing, practice_timing, language, natural_flow, overall.
-"verse_timing"/"practice_timing": 5 if absent when not needed or present at the right moment.
+"verse_timing": 5 = a fitting verse arrived once the problem was known (or none on pure small talk);
+3 = a verse came but fits loosely, or came too early/late; 1 = NO verse although a real problem was shared,
+or a clearly mismatched verse (e.g. a battle verse for exam grief).
+"practice_timing": 5 if absent when not needed or given when wanted/accepted.
 Return ONLY JSON: {{"god_like":n,"understanding":n,"problem_solving":n,"lightness":n,"verse_timing":n,
 "practice_timing":n,"language":n,"natural_flow":n,"overall":n,"best":"<=12 words","worst":"<=15 words"}}"""
 
@@ -268,7 +275,35 @@ async def main() -> None:
     ap.add_argument("--no-rag", action="store_true", help="skip retrieval (production always retrieves)")
     ap.add_argument("--parallel", type=int, default=6)
     ap.add_argument("--compare", nargs="+", help="summarise earlier runs' JSON side by side")
+    ap.add_argument("--rejudge", nargs="+", help="re-score saved runs' transcripts with the current rubric")
     args = ap.parse_args()
+
+    if args.rejudge:
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env", override=False)
+        load_dotenv(Path.home() / "Coding/harehare/rag-engine/.env", override=False)
+        from app.dependencies import get_llm_service
+        svc = get_llm_service()
+        sem = asyncio.Semaphore(args.parallel)
+
+        async def _rj(r):
+            async with sem:
+                god = r["god"].replace("_", " ").title()
+                try:
+                    raw = await _complete(svc, args.judge_model, _JUDGE_PROMPT.format(
+                        god=god, lang=r["lang"], topic=r["topic"], transcript=_transcript(r["turns"], god)))
+                    r["judge"] = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
+                except Exception as exc:  # noqa: BLE001
+                    r["judge"] = {"error": str(exc)[:120]}
+        sums = []
+        for f in args.rejudge:
+            res = json.loads(Path(f).read_text())
+            await asyncio.gather(*(_rj(r) for r in res.values()))
+            out = Path(f).with_name(Path(f).stem + "_rj.json")
+            out.write_text(json.dumps(res, ensure_ascii=False, indent=2))
+            sums.append(_summary(out.stem, res))
+        print(_table(sums))
+        return
 
     if args.compare:
         print(_table([_summary(Path(f).stem, json.loads(Path(f).read_text())) for f in args.compare]))
