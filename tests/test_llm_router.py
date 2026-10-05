@@ -514,3 +514,4 @@ def test_verse_turns_ask_for_devanagari_sanskrit_first():
     for stage in (chat_flow.C_VERSE, chat_flow.L_VERSE):
         d = llm._COMPANION_DIRECTIVES.get(stage) or llm._STAGE_DIRECTIVES[stage]
         assert "ORIGINAL Sanskrit shloka in DEVANAGARI script" in d
+        assert "TRANSLATION line is in the user's language" in d
