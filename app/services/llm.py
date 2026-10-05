@@ -1024,7 +1024,9 @@ _STAGE_DIRECTIVES: dict[str, str] = {
     chat_flow.L_VERSE: (
         "\n\n[YOUR WORD — they have told you what is wrong. In this reply: one short line on "
         "their situation; then ONE verse from the CONTEXT passages that speaks to what they feel "
-        "or need — it need not name their exact situation, choose the closest — in the '> ' "
+        "or need — it need not name their exact situation, choose the closest whose MEANING "
+        "comforts or guides their pain (a verse about battle or destroying enemies does not fit a "
+        "friend's hurt) — in the '> ' "
         "format with its translation; then one or two plain lines on what it means for THEM and "
         "one small step they can take. Only if truly none of the passages relates, give no "
         "verse and do not mention it — just help them plainly.]"

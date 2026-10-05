@@ -381,14 +381,20 @@ def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool
     stage = decide_mood_stage(deity_replies, query)
     replies = [r for r in deity_replies if r.get("stage") != ACK]
     asked_practice = bool(_PRACTICE_ASK.search(query or ""))
+    # A verse counts only if one actually APPEARED: a verse turn whose passages
+    # didn't fit gets ONE retry two replies later (the bug that left whole chats
+    # verse-less — one weak retrieval and the flow thought the verse was done).
+    verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
+    tries = [i for i, r in enumerate(replies) if r.get("stage") == L_VERSE]
+    first_try = not tries and _said_the_problem(query)
+    retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)
     if (
         verse_moment
         and stage in (MOOD, PRACTICE)
         and not asked_practice
         and len(replies) >= 2                     # past the greeting
-        and not any(r.get("stage") in (L_VERSE, WISDOM) or _has_verse(r.get("content") or "")
-                    for r in replies)
-        and _said_the_problem(query)
+        and not verse_landed
+        and (first_try or retry)
     ):
         return L_VERSE
     if stage != PRACTICE or asked_practice:

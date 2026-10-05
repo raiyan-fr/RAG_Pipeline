@@ -301,3 +301,16 @@ def test_v17_verse_once_they_say_what_is_wrong():
     assert v([m()] * 4, "bas aise hi") == chat_flow.MOOD                     # small talk: no fallback
     assert v(two + [m(chat_flow.L_VERSE)], "haan woh bahut gussa hai mujhpe") == chat_flow.MOOD  # once
     assert chat_flow.decide_light_stage(two, said) == chat_flow.MOOD        # v16: no verse moment
+
+
+
+def test_v17_verse_retried_once_if_the_verse_turn_had_none():
+    m = lambda s="mood", c="x?": {"content": c, "stage": s}  # noqa: E731
+    v = lambda r, q: chat_flow.decide_light_stage(r, q, verse_moment=True)  # noqa: E731
+    skipped = [m(), m(), m(chat_flow.L_VERSE, "No verse here, just comfort?")]
+    assert v(skipped, "haan woh baat nahi karta") == chat_flow.MOOD            # 1 reply later: not yet
+    assert v(skipped + [m()], "haan woh baat nahi karta") == chat_flow.L_VERSE  # 2 later: retry
+    retried = skipped + [m(), m(chat_flow.L_VERSE, "Still none?")]
+    assert v(retried + [m(), m()], "aur kya karu bataiye zara") != chat_flow.L_VERSE  # only one retry
+    landed = [m(), m(), m(chat_flow.L_VERSE, "> shloka\n> — Gita\nok?")]
+    assert v(landed + [m()], "haan woh baat nahi karta") == chat_flow.MOOD     # verse appeared: done
