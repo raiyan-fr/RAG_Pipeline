@@ -6,8 +6,8 @@
 #   Embeds the user query, then queries the `chunks` collection using
 #   Firestore's native vector search (COSINE distance). Returns up to
 #   max_retrieval_docs=20 candidates, already in cosine-similarity order.
-#   For deities in _HYDE_SCRIPTURE the embedded text is a HyDE passage, not
-#   the raw message (see _hyde).
+#   For gods in _HYDE_GODS the embedded text is a HyDE passage, not the raw
+#   message (see _hyde / _hyde_target).
 #
 # Stage 2 — Multi-book merge sort (only when multiple books queried):
 #   text-multilingual-embedding-002 returns unit-normalized vectors, so
@@ -18,7 +18,8 @@
 #
 # Measured with scripts/retrieval_eval.py (22 EN/Hinglish/Hindi problems,
 # Krishna): plain KNN 14/22 expected verses in top 5 (Hinglish 3/8), HyDE
-# 18–20/22. Tried and dropped: Vertex Ranking API rerank (13–18/22, worse
+# 18–20/22; Shiva better on 3/8 blind-graded problems, worse on 0. Tried
+# and dropped: Vertex Ranking API rerank (13–18/22, worse
 # than HyDE alone on these multi-verse Hindi/Sanskrit chunks) and
 # gemini-embedding-001 at 768 dims (9/22).
 #
@@ -45,12 +46,12 @@ logger = get_logger(__name__)
 
 _DEITY_MAPPINGS_COLLECTION = "deity_mappings"
 
-# corpus_god → (deity, scripture) for the HyDE prompt. Only deities measured
-# with scripts/retrieval_eval.py belong here; add one once its test set shows
-# a gain.
-_HYDE_SCRIPTURE: dict[str, tuple[str, str]] = {
-    "krishna": ("Krishna", "the Bhagavad Gita"),
-}
+# corpus_god values where HyDE measurably helps. Off by default: on a blind
+# check (retrieval_eval --blind, graded in chat) it helped Krishna and Shiva
+# but HURT Ambe Maa and Kali, whose raw queries already land on fitting
+# stories (e.g. Suratha/Samadhi) that a generic HyDE passage steers away
+# from. A new god joins only after its own --blind check shows a gain.
+_HYDE_GODS: frozenset[str] = frozenset({"krishna", "shiva"})
 _HYDE_MODEL = "gemini-2.5-flash-lite"
 _HYDE_PROMPT = (
     "A devotee wrote this to {deity}. Write 2-3 sentences in the style of an "
@@ -86,6 +87,16 @@ _CORPUS_GOD_ALIASES: dict[str, str] = {
     "sai_baba":        "saibaba",
     "shirdi_sai":      "saibaba",
 }
+
+
+def _hyde_target(god: str, books: list[str]) -> tuple[str, str]:
+    """(deity, scripture) for the HyDE prompt, derived from data every god
+    already has, so a newly added god gets HyDE with no code change:
+    "ambe_maa" + ["devi gita"] → ("Ambe Maa", "Devi Gita").
+    """
+    deity = god.replace("_", " ").title()
+    scripture = " / ".join(b.replace("_", " ").title() for b in books) or f"the scriptures of {deity}"
+    return deity, scripture
 
 
 def build_contextual_query(
@@ -291,11 +302,10 @@ class RetrievalService:
         start = time.monotonic()
 
         corpus_god, allowed_books = (await self._resolve_deity_mapping(god)) if god else (None, [])
-        hyde_for = _HYDE_SCRIPTURE.get(corpus_god or "")
         embed_text = query
-        if hyde_for:
+        if god and corpus_god in _HYDE_GODS:
             try:
-                embed_text = await self._hyde(query, *hyde_for)
+                embed_text = await self._hyde(query, *_hyde_target(god, [book] if book else allowed_books))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("hyde_failed_raw_query", deity=god, error=str(exc))
         query_embedding = await self._embedding_svc.embed_text(embed_text)

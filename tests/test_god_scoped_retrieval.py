@@ -251,7 +251,7 @@ async def test_hyde_passage_is_embedded_instead_of_raw_query():
     svc, emb = _hyde_svc()
     svc._hyde = AsyncMock(return_value="passage")
     await svc.retrieve("wife ke sath banti nahi", god="krishna")
-    svc._hyde.assert_awaited_once_with("wife ke sath banti nahi", "Krishna", "the Bhagavad Gita")
+    svc._hyde.assert_awaited_once_with("wife ke sath banti nahi", "Krishna", "the scriptures of Krishna")
     emb.embed_text.assert_awaited_once_with("passage")
 
 
@@ -265,9 +265,18 @@ async def test_hyde_failure_falls_back_to_raw_query():
 
 
 @pytest.mark.asyncio
-async def test_non_hyde_deity_skips_llm():
-    svc, emb = _hyde_svc("shiva")
+async def test_hyde_target_comes_from_god_key_and_books():
+    svc, _ = _hyde_svc("shiva")
+    svc._resolve_deity_mapping = AsyncMock(return_value=("shiva", ["shiv purana"]))
+    svc._hyde = AsyncMock(return_value="passage")
+    await svc.retrieve("q", god="shiva")
+    svc._hyde.assert_awaited_once_with("q", "Shiva", "Shiv Purana")
+
+
+@pytest.mark.asyncio
+async def test_god_outside_hyde_set_skips_llm():
+    svc, emb = _hyde_svc("kali")
     svc._hyde = AsyncMock()
-    await svc.retrieve("raw query", god="shiva")
+    await svc.retrieve("raw query", god="kali")
     svc._hyde.assert_not_awaited()
     emb.embed_text.assert_awaited_once_with("raw query")
