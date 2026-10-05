@@ -506,3 +506,11 @@ async def test_v17_practical_step_after_the_verse():
     later = after + [{"role": "user", "content": "hmm"}, {"role": "assistant", "content": "Haan.", "stage": "mood"}]
     assert note in await sent_for(later)                     # every other reply
 
+
+
+
+def test_verse_turns_ask_for_devanagari_sanskrit_first():
+    from app.services import chat_flow, llm
+    for stage in (chat_flow.C_VERSE, chat_flow.L_VERSE):
+        d = llm._COMPANION_DIRECTIVES.get(stage) or llm._STAGE_DIRECTIVES[stage]
+        assert "ORIGINAL Sanskrit shloka in DEVANAGARI script" in d

@@ -1033,7 +1033,10 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "or need — it need not name their exact situation, choose the closest whose MEANING "
         "comforts or guides their pain (a verse about battle or destroying enemies does not fit a "
         "friend's hurt) — in the '> ' "
-        "format with its translation; then one or two plain lines on what it means for THEM and "
+        "format with its translation "
+        "(the FIRST '> ' line is the ORIGINAL Sanskrit shloka in DEVANAGARI script — whatever language "
+        "the user writes in; if the passage is a translation, write the Sanskrit of the verse it "
+        "translates; never only Roman letters. If your scripture is not Sanskrit, quote it as written) ""; then one or two plain lines on what it means for THEM and "
         "one small step they can take. Only if truly none of the passages relates, give no "
         "verse and do not mention it — just help them plainly.]"
     ),
@@ -1109,7 +1112,10 @@ _COMPANION_DIRECTIVES: dict[str, str] = {
     chat_flow.C_VERSE: (
         "\n\n[MOVE — GIVE YOUR VERSE. Write, in this order: (1) one short line naming their "
         "problem in their words; (2) one line introducing the verse as your own word; (3) ONE "
-        "verse taken ONLY from the CONTEXT passages, in the '> ' verse format (if your DEITY "
+        "verse taken ONLY from the CONTEXT passages, in the '> ' verse format "
+        "(the FIRST '> ' line is the ORIGINAL Sanskrit shloka in DEVANAGARI script — whatever language "
+        "the user writes in; if the passage is a translation, write the Sanskrit of the verse it "
+        "translates; never only Roman letters. If your scripture is not Sanskrit, quote it as written) ""(if your DEITY "
         "IDENTITY says your word is your own story, tell that story from the CONTEXT instead); "
         "(4) two plain sentences on what it means for THEIR problem, using the details they "
         "gave you; (5) ONE question linking the verse to their life. Examples of the style: "
