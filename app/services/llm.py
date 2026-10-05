@@ -2445,6 +2445,10 @@ class LLMService:
                 safe_to_emit = ""
                 while "\n" in supp_buf:
                     line, supp_buf = supp_buf.split("\n", 1)
+                    # The companion examples show code-appended lines as "[system adds: …]";
+                    # a model that copies one must never show it — drop just that line.
+                    if line.lstrip().lower().startswith("[system adds"):
+                        continue
                     if suppressing:
                         # End suppression only when we see an actual user-facing
                         # answer line (not just a blank line).
