@@ -515,6 +515,7 @@ def test_verse_turns_ask_for_devanagari_sanskrit_first():
         d = llm._COMPANION_DIRECTIVES.get(stage) or llm._STAGE_DIRECTIVES[stage]
         assert "ORIGINAL Sanskrit shloka in DEVANAGARI script" in d
         assert "TRANSLATION line is in the user's language" in d
+        assert "NEVER compose, guess or translate into Sanskrit" in d
 
 
 class ScriptedProvider(FakeProvider):
