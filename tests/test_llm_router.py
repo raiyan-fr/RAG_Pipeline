@@ -465,3 +465,21 @@ async def test_v17_asks_only_after_two_replies_without_a_question():
     text, sent = await turn(quiet)
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
     assert "Tell me, what happened then?" in text
+
+
+
+@pytest.mark.asyncio
+async def test_v17_repetition_guards():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "hi"},
+               {"role": "assistant", "content": "Main yahin hoon.\nKya hua?"},
+               {"role": "user", "content": "dost se ladai ho gayi"},
+               {"role": "assistant", "content": "Yeh chubhta hai.\nKis baat par ladai hui?"}]
+    _ = [d async for d in svc.generate_stream(
+        "chhoti baat par", [], history, "hi",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+    sent = gemini.last_messages[-1]["content"]
+    assert "Do NOT use any 'I am here'" in sent
+    assert "You already asked: Kya hua? | Kis baat par ladai hui?" in sent

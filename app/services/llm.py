@@ -847,6 +847,7 @@ _PRESENCE_LINE = re.compile(
     r"\bI(?:'| a)m (?:listening|here|right here|with you)\b"
     r"|\ball the time in the world\b"
     r"|\bmain (?:hoon na|yahin hoon|yahan hoon|sun raha hoon|sun rahi hoon|tumhare saath hoon)\b"
+    r"|\b(?:tum|aap) akele nahi\b|\byou are not alone\b"
     r"|मैं (?:हूँ ना|यहीं हूँ|सुन रहा हूँ|सुन रही हूँ)",
     re.IGNORECASE,
 )
@@ -856,6 +857,16 @@ _PRESENCE_LOOKBACK = 3
 def _presence_line_recent(deity_replies: list[dict]) -> bool:
     recent = deity_replies[-_PRESENCE_LOOKBACK:]
     return any(_PRESENCE_LINE.search(r.get("content") or "") for r in recent)
+
+
+def _recent_questions(deity_replies: list[dict], n: int = 3) -> list[str]:
+    """The questions the deity ended its last n replies on — so v17 can't re-ask them."""
+    out = []
+    for r in deity_replies[-n:]:
+        lines = [ln.strip() for ln in (r.get("content") or "").split("\n") if ln.strip()]
+        if lines and lines[-1].endswith(("?", "？")):
+            out.append(lines[-1])
+    return out
 
 
 _NO_PRESENCE_NOTE = (
@@ -2331,6 +2342,15 @@ class LLMService:
                 augmented_query += _NO_QUESTION_NOTE
         elif ask_turn:
             augmented_query += _ASK_NOTE   # direct scripture request: no stage, still asks
+        if v17_flow and light_turn and stage_used != chat_flow.OPEN:
+            # Repetition guards (eval: "repeats 'main yahin hoon' too often", "keeps re-asking").
+            recent = _flow_deity_replies(history)
+            if _presence_line_recent(recent):
+                augmented_query += _NO_PRESENCE_NOTE
+            asked = _recent_questions(recent)
+            if asked:
+                augmented_query += ("\n\n[You already asked: " + " | ".join(asked)
+                                    + " — do NOT ask these again in any wording.]")
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE else _LIGHT_LENGTH_NOTE
