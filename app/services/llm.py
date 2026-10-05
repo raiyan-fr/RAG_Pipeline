@@ -1629,7 +1629,10 @@ class LLMService:
             "whether it is English or romanized Hindi (Hinglish), then reply in that SAME language and "
             "script. Romanized, abbreviated or phonetic Hindi counts as Hinglish -- e.g. 'm bhut presan "
             "hu' or 'kaise ho' is Hinglish; 'tell me the answer' or 'how are you doing' is English. "
-            f"If the message is too short to tell (hi, ok, hmm, an emoji), reply in {default}. "
+            "ANY Hindi word in ANY spelling makes it Hinglish — including a Hindi word for God: "
+            "'hello bagwan', 'namaste bhagwaaan', 'prabhu ji', 'radhe radhe kanha' are all Hinglish. "
+            f"Only if there is no Hindi word at all and it is too short to tell (hi, ok, hmm, an "
+            f"emoji), reply in {default}. "
             "If it is Hinglish: Roman script only, EVERY word (no Devanagari); pick the word a "
             "Hinglish speaker would actually say, English or Hindi, and NEVER add a translation in "
             "brackets. " + address,
