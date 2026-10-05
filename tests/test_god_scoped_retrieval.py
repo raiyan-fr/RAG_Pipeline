@@ -280,3 +280,17 @@ async def test_god_outside_hyde_set_skips_llm():
     await svc.retrieve("raw query", god="kali")
     svc._hyde.assert_not_awaited()
     emb.embed_text.assert_awaited_once_with("raw query")
+
+
+
+def test_teaching_passages_come_before_battles_and_hymns():
+    from app.models.document import DocumentChunk
+    from app.services.retrieval import _prefer_teaching
+
+    def ch(i, kind=None):
+        return DocumentChunk(chunk_id=str(i), doc_id="d", text=f"t{i}", language="en", chunk_index=i, char_start=0, char_end=1,
+                             metadata={"kind": kind} if kind else {})
+    ranked = _prefer_teaching([ch(0, "battle"), ch(1, "hymn"), ch(2, "teaching"), ch(3, "lesson_story"), ch(4, "battle")])
+    assert [c.chunk_id for c in ranked] == ["2", "3", "1", "0", "4"]
+    untagged = [ch(0), ch(1), ch(2)]
+    assert _prefer_teaching(untagged) == untagged          # untagged gods unaffected

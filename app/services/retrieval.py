@@ -155,6 +155,23 @@ def _dedup_by_text(chunks: list[DocumentChunk], limit: int) -> list[DocumentChun
     return out
 
 
+# Passage kind (RG-H142): set by a one-off tagging pass on gods whose corpus is
+# mostly battles and hymns (Kali: 145 battle + 112 hymn of 338). Among the 20
+# nearest candidates, battles and hymns move to the back. Teaching and lesson
+# stories rank EQUAL: ranking stories lower dropped the Devis' best fits (the
+# king who lost his kingdom, for a job loss) in the blind check. Untagged chunks
+# keep their place, so gods that aren't tagged are unaffected.
+_KIND_RANK = {"teaching": 0, "lesson_story": 0, "hymn": 1, "battle": 2}
+
+
+def _prefer_teaching(chunks: list[DocumentChunk]) -> list[DocumentChunk]:
+    """Stable re-order of the KNN candidates by passage kind; similarity order is
+    kept within each kind. A no-op when no candidate is tagged."""
+    if not any(c.metadata.get("kind") for c in chunks):
+        return chunks
+    return sorted(chunks, key=lambda c: _KIND_RANK.get(c.metadata.get("kind"), 1))
+
+
 def _doc_to_chunk(data: dict) -> DocumentChunk:
     return DocumentChunk(
         chunk_id=data["chunk_id"],
@@ -166,7 +183,7 @@ def _doc_to_chunk(data: dict) -> DocumentChunk:
         chunk_index=data.get("chunk_index", 0),
         char_start=data.get("char_start", 0),
         char_end=data.get("char_end", 0),
-        metadata=data.get("metadata", {}),
+        metadata={**data.get("metadata", {}), **({"kind": data["kind"]} if data.get("kind") else {})},
         created_at=data.get("created_at"),
     )
 
@@ -358,12 +375,12 @@ class RetrievalService:
             scored.sort(key=lambda x: x[0], reverse=True)
             # Dedup across the ranked candidate pool BEFORE slicing so duplicates
             # don't eat top_k slots.
-            results = _dedup_by_text([_doc_to_chunk(data) for _, data in scored], top_k)
+            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(data) for _, data in scored]), top_k)
         else:
             # Single KNN result: Firestore already returns docs in cosine-similarity
             # order (unit-normalized vectors, COSINE distance measure). Dedup the
             # full candidate pool by text, then take the first top_k distinct.
-            results = _dedup_by_text([_doc_to_chunk(doc.to_dict()) for doc in docs], top_k)
+            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(doc.to_dict()) for doc in docs]), top_k)
 
         latency_ms = (time.monotonic() - start) * 1000
         logger.info(
