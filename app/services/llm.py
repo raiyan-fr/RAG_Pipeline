@@ -754,14 +754,17 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 _ASK_FLOW_PROFILES = frozenset({"v15", "v16"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17"})
+# V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
+# a practical step after the verse. Each is gated on this set so v16 stays as shipped.
+_V17_PROFILES = frozenset({"v17"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 _COMPANION_PROFILES = frozenset({"companion"})
