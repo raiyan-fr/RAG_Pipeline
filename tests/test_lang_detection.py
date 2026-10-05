@@ -143,3 +143,11 @@ def test_short_hindi_address_greeting_is_hinglish():
     assert _classify_message("namaste bhagwan") == "hinglish"
     assert _classify_message("Radhe Radhe") != "hinglish"           # unchanged
     assert _classify_message("i am sad bhagwan") != "hinglish"    # English grammar wins
+
+
+
+def test_unclear_roman_message_tells_gemini_any_hindi_spelling_is_hinglish():
+    from app.services.llm import LLMService
+    svc = LLMService.__new__(LLMService)
+    rule, _ = svc._detect_lang_instruction("hello bagwaaaan", "en", "English", history=[])
+    assert "ANY Hindi word in ANY spelling makes it Hinglish" in rule
