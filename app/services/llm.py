@@ -1063,8 +1063,7 @@ _COMPANION_DIRECTIVES: dict[str, str] = {
         "'Which part of this feels closest to you?' / 'Does this speak to what you are going "
         "through with your friend?' / 'What would change if you held on to this?' "
         "AT MOST 100 WORDS outside the '> ' lines and the translation. If no CONTEXT passage "
-        "fits their problem, give NO verse — say plainly that the scriptures do not speak of "
-        "this exactly, comfort them in 1 sentence, and still end with one question. Never "
+        "fits their problem, give NO verse — comfort them in 1 sentence, and still end with one question. Never "
         "invent a verse, a reference, or its wording. No practice." + _C_ASK + _C_ALWAYS
     ),
     chat_flow.C_TALK: (
@@ -2258,8 +2257,7 @@ class LLMService:
             augmented_query += (
                 "\n\n[NO SCRIPTURE WAS RETRIEVED FOR THIS TURN — there is none to "
                 "quote. Do NOT quote or invent any verse or scripture reference now. "
-                "Comfort and guide from your own presence, story, and wisdom instead; "
-                "if the scriptures do not name their situation, say so plainly. You "
+                "Comfort and guide from your own presence, story, and wisdom instead. You "
                 "may still give a practice from your Practice Map if the moment calls "
                 "for it.]"
             )
