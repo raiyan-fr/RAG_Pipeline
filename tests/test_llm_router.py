@@ -575,3 +575,17 @@ async def test_v17_first_hello_gets_the_greeting_cap():
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="v17")]
     assert "at most 12 words" in gemini.last_messages[-1]["content"]
+
+
+
+@pytest.mark.asyncio
+async def test_v17_every_turn_forbids_invented_names():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "naukri chali gayi"},
+               {"role": "assistant", "content": "> shloka\n> — Gita\nKal kisi se baat karoge?", "stage": "l_verse"}]
+    _ = [d async for d in svc.generate_stream(
+        "ok", [], history, "hi",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+    assert "Never invent people or names" in gemini.last_messages[-1]["content"]
