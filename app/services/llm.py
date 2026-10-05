@@ -1002,8 +1002,8 @@ _STAGE_DIRECTIVES: dict[str, str] = {
     ),
     chat_flow.OFFER: (
         "\n\n[READ THE MOMENT (see CONVERSATION — READ THE MOMENT): answer what they just said, "
-        "in your own voice. Do NOT give any practice, mantra or puja yet, and do NOT ask any "
-        "question — the system adds one line after your reply offering them a practice.]"
+        "in your own voice. Do NOT give any practice, mantra or puja yet. Your ONLY question is "
+        "your last line, written exactly: \"{offer}\" — no other question anywhere.]"
     ),
     chat_flow.L_VERSE: (
         "\n\n[YOUR WORD — they have told you what is wrong. In this reply: one short line on "
@@ -2318,7 +2318,8 @@ class LLMService:
             if _presence_line_recent(deity_replies):
                 augmented_query += _NO_PRESENCE_NOTE
         elif stage_used is not None:
-            augmented_query += _STAGE_DIRECTIVES[stage_used]
+            augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
+                "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
             if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER):
                 augmented_query += _ASK_NOTE
             elif stage_used == chat_flow.MOOD and chat_flow.questions_in_a_row(deity_replies) >= 1:
@@ -2512,8 +2513,11 @@ class LLMService:
                 emitted_text += tail
                 yield tail
             # V15: every reply ends on a question — append one if the model forgot.
-            if light_flow and stage_used == chat_flow.OFFER:
-                offer = "\n\n" + _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
+            offer_line = _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
+            # The model writes the offer itself (so it can't ask a 2nd question first);
+            # code appends it only when the model left it out.
+            if light_flow and stage_used == chat_flow.OFFER and offer_line.rstrip("?") not in emitted_text:
+                offer = "\n\n" + offer_line
                 token_count += 1
                 emitted_text += offer
                 yield offer

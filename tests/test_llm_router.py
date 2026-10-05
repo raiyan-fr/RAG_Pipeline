@@ -441,4 +441,5 @@ async def test_v16_offer_line_and_hinglish_lock():
     text, sent = await _v16_turn(hist, query="main office mein uski baat kar raha tha")
     assert text.rstrip().endswith("Kya main iske liye ek upay bataun?")
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
+    assert 'written exactly: "Kya main iske liye ek upay bataun?"' in sent
     assert sent.rstrip().endswith("no English sentences.]")
