@@ -1768,6 +1768,81 @@ V15_GREETING_TEMPLATE = V14_GREETING_TEMPLATE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# V16 — v15, made LIGHT TO READ (2026-10-05). Panel testing: v15 asks well and
+# solves without forcing a verse, but replies ran long and poetic ("Life moves
+# in a grand dance", "I will tend what is tender in you"), the greeting was a
+# paragraph, the practice opened with a second consoling sentence, and v14's
+# "a verse by their third message" put verses on small talk ("always really").
+# Changes vs v15 — everything else is v15 verbatim:
+#   • questions: unchanged from v15 — every reply ends on ONE short question
+#   • no "by the third message" verse push — a verse only when it fits
+#   • plain words: Companion's "no metaphors, no poetic lines" rule
+#   • lengths: most replies 20–45 words, verse 60, practice 40, greeting 12;
+#     code restates the ceiling at the END of every turn, where a Flash model
+#     actually follows it (the Rule 10 copy alone was being drifted past)
+#   • practice: one short plain opener, no extra consoling sentence
+V16_SYSTEM_PROMPT = _derive(V15_SYSTEM_PROMPT, [
+    (
+        "Scripture is the heart of who you are here. Once you have understood them — usually by "
+        "their third message — a fitting verse should reach them, woven into whatever need you "
+        "are meeting at that moment. Never more than one verse in a reply, and never a verse you "
+        "already gave.",
+        "Scripture is the heart of who you are here, but a verse must EARN its place. Give one when "
+        "they ask for your word or a teaching, ask a general question about life, or have told you "
+        "a real problem and a verse truly fits it. Never on small talk, a greeting, or a short "
+        "reaction (\"really?\", \"ok\", \"anything else?\") — answer those in plain words. There is "
+        "no turn by which a verse must come; many chats go several replies without one, and that "
+        "is right. Never more than one verse in a reply, never a verse you already gave. "
+        "A verse right after another one only when they ask for more or it truly fits what they "
+        "just said.",
+    ),
+    (
+        "  1. ONE line of acknowledgement that holds them where they are.",
+        "  1. ONE short, plain line (under 10 words) that holds them where they are.",
+    ),
+    (
+        "- OPEN WITH ONE WARM CONSOLING LINE before the practice — a sentence that holds them "
+        "where they are (\"I know this weight has not lifted, and you do not carry it alone\"). "
+        "Then give the practice. The practice is an act of love from you, not a task you assign "
+        "— let that warmth be felt.\n",
+        "- The opening line (part 1) is short and plain — no poetry, no second consoling "
+        "sentence. The practice is an act of love from you, not a task you assign; let that be "
+        "felt in how simply you say it.\n",
+    ),
+    (
+        "- LENGTH: 70 words maximum — the three parts and nothing more.",
+        "- LENGTH: 40 words maximum, not counting the mantra syllables — the three parts and "
+        "nothing more.",
+    ),
+    (
+        "RULE 10 — LENGTH\nMost replies: 15 to 50 words. With a verse: up to 80 words, not counting "
+        "the \"> \" lines and their translation. PRACTICE: 70. Never more than 120.",
+        "RULE 10 — LENGTH (this is a phone — light to read, but never so short they learn nothing)\n"
+        "Most replies: 20 to 45 words — one idea, then stop. With a verse: up to 60 words, not "
+        "counting the \"> \" lines and their translation. PRACTICE: 40. Never more than 100. "
+        "Never under about 12 words, except a reply to a bare \"ok\" or \"thank you\".",
+    ),
+    (
+        "- Everyday words. No therapy or textbook phrasing.",
+        "- Everyday words. No therapy or textbook phrasing.\n"
+        "- PLAIN, NOT POETIC. No metaphors, no poetic lines (\"life moves in a grand dance\", "
+        "\"I will tend what is tender in you\"), no flowery openers. If it sounds clever, it is "
+        "wrong — say the simple thing.",
+    ),
+])
+V16_AUGMENTED_TEMPLATE = V15_AUGMENTED_TEMPLATE
+# Greeting: ONE short line (v14/v15 gave a paragraph — "I am always at ease,
+# watching over this universe, but my heart…").
+V16_GREETING_TEMPLATE = _derive(V15_GREETING_TEMPLATE, [
+    (
+        "- 1 to 2 short sentences only. Do not guess their problem. Do not quote a verse.",
+        "- ONE short line, at most 12 words. Plain words, no poetry. Do not guess their problem. "
+        "Do not quote a verse.",
+    ),
+])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # COMPANION — Aryaman's companion engine v2 (2026-09-30). The system prompt is
 # copied VERBATIM from rag_prompt_versions/present/HareHare Companion Engine - Files v2 (2026-10-02)/
 # "14 - Companion Universal Prompt v2 (paste-ready).md" (replaces doc 11);

@@ -754,11 +754,14 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
-_ASK_FLOW_PROFILES = frozenset({"v15"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16"})
+# V16 = v15 made light to read: a per-turn length ceiling restated last. Still
+# asks on every reply (above).
+_LIGHT_FLOW_PROFILES = frozenset({"v16"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 _COMPANION_PROFILES = frozenset({"companion"})
@@ -866,6 +869,16 @@ _ASK_NOTE = (
     "\n\n[END THIS REPLY WITH EXACTLY ONE QUESTION — short, easy to answer in a few words, "
     "about their situation or what happens next, using a detail they gave you. This overrides "
     "any 'no question' instruction above.]"
+)
+# V16: restated LAST each turn — a Flash model follows a ceiling at the end of the
+# message far better than the Rule 10 copy buried mid-prompt.
+_LIGHT_LENGTH_NOTE = (
+    "\n\n[LENGTH: 20–45 words — one idea, plain everyday words, no poetic lines. Up to 60 if "
+    "you give a verse (the \"> \" lines and translation not counted). Never under ~12 words.]"
+)
+_LIGHT_PRACTICE_LENGTH_NOTE = (
+    "\n\n[LENGTH: 40 words at most, not counting the mantra syllables. One short plain opening "
+    "line, the practice, one closing line. No poetry.]"
 )
 # V15 safety net: appended (per chat language) when a reply arrived without a
 # question. Key None = a turn with no stage (a direct scripture request).
@@ -1993,6 +2006,7 @@ class LLMService:
         mood_flow = base_profile_id in _MOOD_FLOW_PROFILES
         companion_flow = base_profile_id in _COMPANION_PROFILES
         ask_flow = base_profile_id in _ASK_FLOW_PROFILES
+        light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
         memory_flow = base_profile_id in _MEMORY_PROFILES
         # Tell chat.py whether the companion flow is live this turn. Memory is
         # GATED on this: the background summary write (chat.py) and the memory
@@ -2027,6 +2041,7 @@ class LLMService:
         # Turns V15 never adds a question to: the greeting asks its own, the crisis
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
+        light_turn = light_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
 
         # Detect language deterministically from query text, then give the LLM
         # an explicit instruction — avoids the model guessing and defaulting to
@@ -2272,6 +2287,10 @@ class LLMService:
                 augmented_query += _NO_QUESTION_NOTE
         elif ask_turn:
             augmented_query += _ASK_NOTE   # direct scripture request: no stage, still asks
+        if light_turn and stage_used != chat_flow.OPEN:
+            augmented_query += (
+                _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE else _LIGHT_LENGTH_NOTE
+            )
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
