@@ -80,9 +80,8 @@ async def test_build_note_passes_today_and_caps_length():
     assert len(note) <= devotee_memory.MEMORY_MAX_CHARS
 
 
-def test_memory_runs_with_v14_and_companion_never_v13():
-    assert {"v14", "companion"} <= llm._MEMORY_PROFILES
-    assert "v13" not in llm._MEMORY_PROFILES
+def test_memory_runs_for_every_profile():
+    assert not hasattr(llm, "_MEMORY_PROFILES")  # memory runs for every profile now
 
 
 def test_date_line_is_india_time():

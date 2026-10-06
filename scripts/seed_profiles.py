@@ -122,6 +122,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     COMPANION_SYSTEM_PROMPT,
     COMPANION_AUGMENTED_TEMPLATE,
     COMPANION_GREETING_TEMPLATE,
+    V18_SYSTEM_PROMPT,
+    V18_AUGMENTED_TEMPLATE,
+    V18_GREETING_TEMPLATE,
 )
 
 
@@ -276,11 +279,19 @@ PROFILES = {
     ),
     "companion": _profile_record(
         name="Companion (explain → verse → remedy + memory)", type_="base", users="all",
-        desc="Aryaman's companion engine (PR #55): understand & explain the problem → the verse the moment the god can name it → the remedy once a verse has landed → stay present. No turn count. Cross-session memory per (devotee, deity) and the update-ask for returning devotees are gated on this profile id. Prompt text from rag-engine/docs/companion/11. INACTIVE — switch production to it in Settings; back to v13/v14 anytime.",
+        desc="Companion — since 2026-10-06 runs the V17 prompt and flow (read the moment; verse once the problem is named, required unless every passage is battle/ritual/praise; question forced after 1 reply without one; practice offered; cross-session memory). The earlier scripted engine is v18. INACTIVE — switch production to it in Settings.",
         active=False,
-        system_prompt=COMPANION_SYSTEM_PROMPT,
-        augmented=COMPANION_AUGMENTED_TEMPLATE,
-        greeting=COMPANION_GREETING_TEMPLATE,
+        system_prompt=V17_SYSTEM_PROMPT,
+        augmented=V17_AUGMENTED_TEMPLATE,
+        greeting=V17_GREETING_TEMPLATE,
+    ),
+    "v18": _profile_record(
+        name="V18 (Scripted companion: find → confirm → verse → practice)", type_="base", users="all",
+        desc="V18 — the scripted companion engine (PR #55, ran as 'companion' until 2026-10-06): code picks one move per reply (find the problem → 'So…' check → verse → talk + offer → practice → stay), the model writes only that move; fixed lines and chips from code; cross-session memory. INACTIVE — switch production to it in Settings.",
+        active=False,
+        system_prompt=V18_SYSTEM_PROMPT,
+        augmented=V18_AUGMENTED_TEMPLATE,
+        greeting=V18_GREETING_TEMPLATE,
     ),
 }
 
