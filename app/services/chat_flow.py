@@ -397,6 +397,7 @@ DOMAIN_WORDS = re.compile(
     re.IGNORECASE,
 )
 FEELING_VERSE_AFTER = 4   # feelings only, no situation yet: the verse still comes by then
+RICH_WORDS = 15           # a message this long that names the situation is enough context
 
 
 def _felt(text: str) -> bool:
@@ -417,6 +418,22 @@ def _said_the_problem(query: str, user_msgs: list[str]) -> bool:
     if any(_felt(m) for m in msgs) and any(DOMAIN_WORDS.search(m or "") for m in msgs):
         return True
     return _felt(q) and len(_words(q)) >= DETAIL_WORDS
+
+
+def situation_known_before(query: str, user_msgs: list[str]) -> bool:
+    """The situation was named in an EARLIER message (they have since been asked about
+    it), and this message is not a bare nod or a question back."""
+    q = (query or "").strip()
+    if not user_msgs or is_acknowledgment(q) or _ASKS_BACK.search(q):
+        return False
+    return _said_the_problem(user_msgs[-1], user_msgs[:-1])
+
+
+def situation_just_named(query: str, user_msgs: list[str]) -> bool:
+    """This message is the first to name the situation — ask about it before the verse."""
+    return _said_the_problem(query, user_msgs) and not (
+        user_msgs and _said_the_problem(user_msgs[-1], user_msgs[:-1])
+    )
 
 
 def _only_feelings(query: str, user_msgs: list[str]) -> bool:
@@ -446,8 +463,13 @@ def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool
     # verse-less — one weak retrieval and the flow thought the verse was done).
     verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
     tries = [i for i, r in enumerate(replies) if r.get("stage") == L_VERSE]
+    # More context = a verse for THIS problem: once the situation is named, the god
+    # asks one question to understand it, and the verse comes on the next turn
+    # (search then sees the situation AND its detail). A message that already
+    # explains it at length gets the verse at once.
     first_try = not tries and (
-        _said_the_problem(query, user_msgs or [])
+        situation_known_before(query, user_msgs or [])
+        or (_said_the_problem(query, user_msgs or []) and len(_words(query)) >= RICH_WORDS)
         or (len(replies) >= FEELING_VERSE_AFTER and _only_feelings(query, user_msgs or []))
     )
     retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)

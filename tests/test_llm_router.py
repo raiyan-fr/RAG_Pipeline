@@ -609,6 +609,8 @@ async def test_v17_no_verse_note_until_the_verse_moment():
              {"role": "user", "content": "Main thoda preshan hu"},
              {"role": "assistant", "content": "Kis baat ne gher rakha hai?", "stage": "mood"}]
     assert "NO VERSE in this reply" in await sent_for("bahut kuch ho chuka hain", early)
+    named = await sent_for("boss roz sabke saamne daant-ta hai", early)
+    assert "They just told you what is wrong. NO VERSE yet" in named          # ask about it first
     landed = early + [{"role": "user", "content": "boss ne daanta"},
                       {"role": "assistant", "content": "> श्लोक\n> — Gita\n\"t\"\nKab se?", "stage": "l_verse"}]
     assert "NO VERSE in this reply" not in await sent_for("roz hota hai", landed)

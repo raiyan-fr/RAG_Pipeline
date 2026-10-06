@@ -1290,6 +1290,14 @@ _NO_VERSE_YET_NOTE = (
 )
 
 
+_UNDERSTAND_IT_NOTE = (
+    "\n\n[They just told you what is wrong. NO VERSE yet — first understand it: one "
+    "short line that meets them, then ONE simple question about the situation itself "
+    "(what exactly happened, since when, or who is involved). The more you know, the "
+    "truer your verse will be — it comes next.]"
+)
+
+
 _COMPANION_QUESTION_NOTE = (
     "\n\n[They asked you a question. Answer it plainly, in ONE sentence, before anything else.]"
 )
@@ -2455,7 +2463,11 @@ class LLMService:
             # "pareshan… bahut kuch ho chuka hai" as "sinking" and gave a verse
             # before anyone knew what happened.
             if stage_used == chat_flow.MOOD and verse_at is None:
-                augmented_query += _NO_VERSE_YET_NOTE
+                user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
+                augmented_query += (
+                    _UNDERSTAND_IT_NOTE if chat_flow.situation_just_named(query, user_msgs)
+                    else _NO_VERSE_YET_NOTE
+                )
             asked = _recent_questions(recent)
             if asked:
                 augmented_query += ("\n\n[You already asked: " + " | ".join(asked)
