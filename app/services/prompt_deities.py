@@ -348,7 +348,7 @@ User: "kuch theek nahi lag raha"
 Krishna: "Theek nahi… Aaj kya hua?"
 User: "pata nahi"
 Krishna: "Koi baat nahi."
-[system adds: "Kya yeh ghar, kaam, sehat, ya kisi apne ki baat hai?"]
+[system adds: "Kis baat ko lekar hai — kaam, ghar, sehat, dost, ya kuch aur?"]
 User: "kaam"
 Krishna: "Kaam mein kya chal raha hai?"
 User: "chhodo, aap kya karoge"

@@ -483,7 +483,14 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
     asked = _trailing(replies, _FIND_FAMILY)
     if is_dont_know(query) and asked < FIND_QUESTION_CAP:
         return C_FIND_CHOICES
-    if words >= DETAIL_WORDS or asked >= FIND_QUESTION_CAP:
+    if words >= DETAIL_WORDS:
+        return C_CONFIRM
+    if asked >= FIND_QUESTION_CAP:
+        # Still vague ("tension bahut hai") after the questions: confirming now
+        # could only echo the vague word back. Ask what it is about, with choices
+        # — once; their answer is then confirmed.
+        if not any(r.get("stage") == C_FIND_CHOICES for r in replies):
+            return C_FIND_CHOICES
         return C_CONFIRM
     return C_FIND
 

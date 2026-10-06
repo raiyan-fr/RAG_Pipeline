@@ -1257,9 +1257,9 @@ _COMPANION_FIXED_CHIPS: dict[str, dict[str, list[str]]] = {
         "hi": ["हाँ, बताओ", "अभी नहीं"],
     },
     chat_flow.C_FIND_CHOICES: {
-        "en": ["Home", "Work", "Health", "Someone close"],
-        "hi-en": ["Ghar", "Kaam", "Sehat", "Koi apna"],
-        "hi": ["घर", "काम", "सेहत", "कोई अपना"],
+        "en": ["Work", "Home", "Health", "A friend"],
+        "hi-en": ["Kaam", "Ghar", "Sehat", "Dost"],
+        "hi": ["काम", "घर", "सेहत", "दोस्त"],
     },
 }
 
@@ -1277,9 +1277,9 @@ _COMPANION_FIXED_LINES: dict[str, dict[str, str]] = {
         "hi": "क्या यही बात है?",
     },
     chat_flow.C_FIND_CHOICES: {
-        "en": "Is it about home, work, health, or someone close to you?",
-        "hi-en": "Kya yeh ghar, kaam, sehat, ya kisi apne ki baat hai?",
-        "hi": "क्या यह घर, काम, सेहत, या किसी अपने की बात है?",
+        "en": "What is it about — work, home, health, a friend, or something else?",
+        "hi-en": "Kis baat ko lekar hai — kaam, ghar, sehat, dost, ya kuch aur?",
+        "hi": "किस बात को लेकर है — काम, घर, सेहत, दोस्त, या कुछ और?",
     },
     chat_flow.C_FIND_ASK_FIRST: {
         "en": "First, tell me: what happened?",
