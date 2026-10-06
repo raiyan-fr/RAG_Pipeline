@@ -592,3 +592,23 @@ async def test_v17_every_turn_forbids_invented_names():
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="v17")]
     assert "Never invent people or names" in gemini.last_messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_v17_no_verse_note_until_the_verse_moment():
+    async def sent_for(query, history):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        _ = [d async for d in svc.generate_stream(
+            query, [], history, "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="companion")]
+        return gemini.last_messages[-1]["content"]
+    early = [{"role": "user", "content": "Kaise ho aap"},
+             {"role": "assistant", "content": "Main yahin hoon. Kya hua?", "stage": "mood"},
+             {"role": "user", "content": "Main thoda preshan hu"},
+             {"role": "assistant", "content": "Kis baat ne gher rakha hai?", "stage": "mood"}]
+    assert "NO VERSE in this reply" in await sent_for("bahut kuch ho chuka hain", early)
+    landed = early + [{"role": "user", "content": "boss ne daanta"},
+                      {"role": "assistant", "content": "> श्लोक\n> — Gita\n\"t\"\nKab se?", "stage": "l_verse"}]
+    assert "NO VERSE in this reply" not in await sent_for("roz hota hai", landed)
