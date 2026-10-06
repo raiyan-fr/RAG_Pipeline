@@ -764,23 +764,22 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 _ASK_FLOW_PROFILES = frozenset({"v15", "v16"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
-_V17_PROFILES = frozenset({"v17"})
+# "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
+_V17_PROFILES = frozenset({"v17", "companion"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
-_COMPANION_PROFILES = frozenset({"companion"})
-# Cross-session memory + the date line run with the NEW versions only — never
-# v13 — so the live version is untouched until production is switched.
-_MEMORY_PROFILES = _MOOD_FLOW_PROFILES | _COMPANION_PROFILES
+# Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
+_COMPANION_PROFILES = frozenset({"v18"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -1059,8 +1058,10 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "(e.g. a Bhagavad Gita shloka); NEVER compose, guess or translate into Sanskrit — if you do "
         "not know that verse exactly, quote the passage's own words in its own script instead; "
         "never only Roman letters. If your scripture is not Sanskrit, quote it as written; the quoted TRANSLATION line is in the user's language — Hinglish chat → Hinglish, Hindi → Hindi, English → English — rendered from the passage, never copied in another language) ""; then one or two plain lines on what it means for THEM and "
-        "one small step they can take. Only if truly none of the passages relates, give no "
-        "verse and do not mention it — just help them plainly.]"
+        "one small step they can take. A verse is REQUIRED in this reply: choose the passage whose "
+        "meaning comes closest to comforting or guiding them, even if it does not name their exact "
+        "situation. Only if EVERY passage is battle, ritual detail or praise with no comfort in it, "
+        "give no verse — do not mention it, just help them plainly.]"
     ),
     chat_flow.OPEN: (
         "\n\n[STAGE — OPEN CONVERSATION (the teaching arc is complete: understand, "
@@ -2124,12 +2125,11 @@ class LLMService:
         ask_flow = base_profile_id in _ASK_FLOW_PROFILES
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
         v17_flow = base_profile_id in _V17_PROFILES
-        memory_flow = base_profile_id in _MEMORY_PROFILES
-        # Tell chat.py whether the companion flow is live this turn. Memory is
-        # GATED on this: the background summary write (chat.py) and the memory
-        # injection (below) only happen when companion is the active profile, so
-        # deploying this code changes NOTHING for v13/v14 until you switch the
-        # production profile to companion.
+        # Cross-session memory (note, facts, name, date line) runs for EVERY profile:
+        # memory is per (devotee, deity), so switching versions never loses it.
+        memory_flow = True
+        # Tell chat.py which flow answered: "companion" = the scripted v18 engine
+        # (fixed lines + chips); "memory" = run the background note write.
         if stage_result is not None:
             stage_result["companion"] = companion_flow
             stage_result["memory"] = memory_flow
@@ -2159,9 +2159,9 @@ class LLMService:
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
         light_turn = light_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
-        # V17 asks when it helps; code forces a question only after 2 replies without
-        # one, so the chat never goes quiet (eval: always-ask read as a chatbot script).
-        if v17_flow and light_turn and chat_flow.replies_without_question(_flow_deity_replies(history)) >= 2:
+        # V17 asks when it helps; code forces a question after 1 reply without one,
+        # so nearly every reply invites them on (CEO rule) without a fixed script.
+        if v17_flow and light_turn and chat_flow.replies_without_question(_flow_deity_replies(history)) >= 1:
             ask_turn = True
 
         # Detect language deterministically from query text, then give the LLM
@@ -2217,8 +2217,7 @@ class LLMService:
         # including ones added later. See _CONDUCT_BOUNDARY_RULE (RG-H60).
         system_prompt += "\n\n" + _CONDUCT_BOUNDARY_RULE
 
-        # CROSS-SESSION MEMORY (v14 + companion only, never v13 — see
-        # _MEMORY_PROFILES). Every turn gets today's date, so "kal interview hai"
+        # CROSS-SESSION MEMORY (every profile). Every turn gets today's date, so "kal interview hai"
         # can be followed up correctly. chat.py passes `memory` (+ when they last
         # visited) only at the START of a session, so the note is a one-inject
         # cost per conversation. Per-deity by construction: the note is stored per

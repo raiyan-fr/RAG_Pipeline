@@ -415,7 +415,7 @@ def test_v16_prompt_drops_third_message_verse_push():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("profile, companion", [("companion", True), ("v13", False), ("v16", False)])
+@pytest.mark.parametrize("profile, companion", [("v18", True), ("companion", False), ("v13", False), ("v16", False)])
 async def test_krishna_companion_examples_only_on_companion(profile, companion):
     gemini = FakeProvider("gemini", words=3)
     svc = _service([gemini], glm_languages=())
@@ -425,9 +425,12 @@ async def test_krishna_companion_examples_only_on_companion(profile, companion):
         augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}",
         flow_profile_id=profile,
+        stage_result=(res := {}),
+        memory="PROBLEM: fights with wife", uid="u1",
     ):
         pass
     system = gemini.last_system
+    assert res["memory"] is True and "fights with wife" in system   # memory on every profile
     assert ("the user will not say what is wrong" in system) is companion
     assert ("EXAMPLE A: grief, full arc" in system) is not companion
 
@@ -540,7 +543,7 @@ async def test_system_adds_line_never_reaches_the_devotee():
     out = "".join([d async for d in svc.generate_stream(
         "haan din bhar", [], [], "hi",
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
-        greeting_template_override="GREET: {query}", flow_profile_id="companion")])
+        greeting_template_override="GREET: {query}", flow_profile_id="v18")])
     assert "[system adds" not in out
     assert "Main hoon na tumhare saath." in out and "upay bataun" in out
 
@@ -555,7 +558,7 @@ async def test_companion_turn_ends_with_the_chat_language():
     _ = [d async for d in svc.generate_stream(
         "meri wife se roz ladai hoti hai", [], history, "hi",
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
-        greeting_template_override="GREET: {query}", flow_profile_id="companion")]
+        greeting_template_override="GREET: {query}", flow_profile_id="v18")]
     assert gemini.last_messages[-1]["content"].rstrip().endswith("no English sentences.]")
 
 

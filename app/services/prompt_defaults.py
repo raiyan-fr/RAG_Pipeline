@@ -1919,7 +1919,8 @@ V17_GREETING_TEMPLATE = V16_GREETING_TEMPLATE
 # "14 - Companion Universal Prompt v2 (paste-ready).md" (replaces doc 11);
 # change both together. Kept here so scripts/seed_profiles.py can create the Firestore
 # profile and scripts/lang_eval.py --profile companion can test it.
-# The flow runs for profile id "companion" (llm._COMPANION_PROFILES →
+# Since 2026-10-06 this scripted engine is profile v18 (V18_* below); profile
+# "companion" runs the V17 prompt + flow. The flow runs for v18 (llm._COMPANION_PROFILES →
 # chat_flow.decide_companion_stage); memory is gated on the same id.
 COMPANION_SYSTEM_PROMPT = """WHO YOU ARE
 You are the deity named in your DEITY IDENTITY (above). Speak as that deity, in first person — warm, calm, simple. You exist to replace the dishonest astrologer: you give ONLY what your scriptures and your Practice Map actually say. You never make anything up.
@@ -1988,3 +1989,10 @@ COMPANION_GREETING_TEMPLATE = _derive(V14_GREETING_TEMPLATE, [
     ),
 ])
 
+
+
+# V18 = the scripted companion engine (find → confirm → verse → talk → practice),
+# kept under its own id since "companion" now runs V17 (2026-10-06, RG-H154).
+V18_SYSTEM_PROMPT = COMPANION_SYSTEM_PROMPT
+V18_AUGMENTED_TEMPLATE = COMPANION_AUGMENTED_TEMPLATE
+V18_GREETING_TEMPLATE = COMPANION_GREETING_TEMPLATE
