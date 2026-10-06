@@ -1130,10 +1130,17 @@ _COMPANION_DIRECTIVES: dict[str, str] = {
         "any question yourself — the system adds it." + _C_ALWAYS
     ),
     chat_flow.C_CONFIRM: (
-        "\n\n[MOVE — CHECK YOU UNDERSTOOD. AT MOST 12 WORDS. Write ONE short sentence that "
+        "\n\n[MOVE — CHECK YOU UNDERSTOOD. AT MOST 12 WORDS (20 if you ask what it is about). FIRST judge: have they told you what "
+        "the problem is ABOUT (a situation: work, a person, an exam, money, health…), or only "
+        "a feeling ('tension hai', 'sad hoon', 'pareshan hoon')? "
+        "IF ONLY A FEELING: do not check anything — ask ONE natural question, in your own "
+        "words, about what it is about, offering a few likely options that fit what they "
+        "said, e.g. 'Kis baat ki tension hai — kaam, ghar, padhai, ya kuch aur?' / 'What is "
+        "making you sad — something at home, at work, or someone close?' Then stop. "
+        "OTHERWISE: write ONE short sentence that "
         "starts with 'So' ('Toh' in Hindi/Hinglish) and NAMES the topic of their problem in "
         "a few words — never copy their sentence, never list what they said. Examples: 'So "
-        "this is about the promotion at work.' / 'Toh baat boss ki hai.' Nothing else. Do NOT ask any question yourself — the system adds 'Is that "
+        "this is about the promotion at work.' / 'Toh baat boss ki hai.' Nothing else, and NO question — the system adds 'Is that "
         "right?' after your sentence. No verse. No practice." + _C_ALWAYS
     ),
     chat_flow.C_VERSE: (
@@ -1262,6 +1269,18 @@ _COMPANION_FIXED_CHIPS: dict[str, dict[str, list[str]]] = {
         "hi": ["काम", "घर", "सेहत", "दोस्त"],
     },
 }
+
+# A CONFIRM after the devotee already answered a clarify question: no second
+# clarify (it is bounded to one), check what they said.
+_C_CONFIRM_NOW = (
+    "\n\n[They have already told you what it is about. Do NOT ask anything — write the "
+    "'So…' sentence now.]"
+)
+
+
+def _ends_on_question(text: str) -> bool:
+    return (text or "").rstrip().rstrip("*_ ").endswith(("?", "？"))
+
 
 _COMPANION_QUESTION_NOTE = (
     "\n\n[They asked you a question. Answer it plainly, in ONE sentence, before anything else.]"
@@ -2388,6 +2407,10 @@ class LLMService:
         # Last word goes to the stage directive (see ORDERING above).
         if stage_used is not None and companion_flow:
             augmented_query += _COMPANION_DIRECTIVES[stage_used]
+            if stage_used == chat_flow.C_CONFIRM and any(
+                r.get("stage") == chat_flow.C_CLARIFY for r in deity_replies
+            ):
+                augmented_query += _C_CONFIRM_NOW
             if chat_flow.is_question(query) and stage_used not in (
                 chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST,
             ):
@@ -2604,6 +2627,14 @@ class LLMService:
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
             fixed = _companion_fixed_line(stage_used, chat_lang) if companion_flow else ""
+            if stage_used == chat_flow.C_CONFIRM and _ends_on_question(emitted_text):
+                # The model judged it still vague and asked what it is about instead
+                # of checking — no "Is that right?", and record it as a clarify turn
+                # (chips then follow its question; next turn confirms the answer).
+                fixed = ""
+                if stage_result is not None:
+                    stage_result["stage"] = chat_flow.C_CLARIFY
+                logger.info("companion_confirm_clarified")
             if companion_flow and not fixed:
                 # Every god message ends on a question (product rule). If the
                 # model forgot, append the move's fallback question.
