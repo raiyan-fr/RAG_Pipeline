@@ -237,6 +237,8 @@ def test_companion_decision_table():
     assert d([], "i lost my job and my wife is angry with me") == chat_flow.C_CONFIRM
     assert d([_r(chat_flow.C_FIND)], "pata nahi") == chat_flow.C_FIND_CHOICES
     assert d([_r(chat_flow.C_FIND), _r(chat_flow.C_FIND)], "sad") == chat_flow.C_CONFIRM
+    # the model judged the check still vague and asked what it is about → their answer is checked
+    assert d([_r(chat_flow.C_FIND), _r(chat_flow.C_CLARIFY)], "kaam") == chat_flow.C_CONFIRM
     assert d([], "give me a mantra") == chat_flow.C_FIND_ASK_FIRST
     assert d([_r(chat_flow.C_CONFIRM)], "haan") == chat_flow.C_VERSE
     assert d([_r(chat_flow.C_CONFIRM)], "no one talks to me") == chat_flow.C_VERSE

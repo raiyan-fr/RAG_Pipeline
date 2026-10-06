@@ -297,13 +297,14 @@ C_FIND = "c_find"                 # one plain question built on what they said
 C_FIND_CHOICES = "c_find_choices" # one kind line + code appends the simple choices
 C_FIND_ASK_FIRST = "c_find_ask_first"  # remedy asked before we know the problem
 C_CONFIRM = "c_confirm"           # "So <problem>." + code appends "Is that right?"
+C_CLARIFY = "c_clarify"           # a CONFIRM turn where the model judged it still vague and asked what it is about
 C_VERSE = "c_verse"               # the verse + what it means for THEIR problem
 C_TALK = "c_talk"                 # talk with them
 C_TALK_OFFER = "c_talk_offer"     # talk + code appends the practice offer
 C_CLOSE = "c_close"               # short blessing on goodbye
 # PRACTICE and OPEN are shared with the v13 flow (safety + history already
 # understand them).
-_FIND_FAMILY = (C_FIND, C_FIND_CHOICES, C_FIND_ASK_FIRST)
+_FIND_FAMILY = (C_FIND, C_FIND_CHOICES, C_FIND_ASK_FIRST, C_CLARIFY)
 FIND_QUESTION_CAP = 2   # questions before we must CONFIRM (over-probing breaks trust)
 TALK_OFFER_EVERY = 3    # re-offer the practice after this many talk replies
 DETAIL_WORDS = 6        # a message this long describes something -> CONFIRM
@@ -478,6 +479,8 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
         return C_CONFIRM if words >= DETAIL_WORDS else C_FIND
     if last == OPEN:
         return OPEN
+    if last == C_CLARIFY and not is_dont_know(query):
+        return C_CONFIRM                              # they said what it is about → check it
 
     # Finding the problem (start of chat, after the greeting, or after a "no").
     asked = _trailing(replies, _FIND_FAMILY)
