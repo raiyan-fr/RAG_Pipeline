@@ -242,6 +242,10 @@ def test_companion_decision_table():
     assert d([_r(chat_flow.C_CONFIRM)], "no one talks to me") == chat_flow.C_VERSE
     assert d([_r(chat_flow.C_CONFIRM)], "no") == chat_flow.C_FIND
     assert d([_r(chat_flow.C_CONFIRM)], "no, it is that i feel it is my fault") == chat_flow.C_CONFIRM
+    # the verse is compulsory: after CONFIRM_CAP checks, a "no" no longer loops
+    two_checks = [_r(chat_flow.C_CONFIRM), _r(chat_flow.C_CONFIRM)]
+    assert d(two_checks, "no") == chat_flow.C_VERSE
+    assert d(two_checks, "no, it is that i feel it is my fault") == chat_flow.C_VERSE
     verse_turn = {"content": "> shloka\n> — Gita\nok?", "stage": chat_flow.C_VERSE}  # a verse appeared
     assert d([verse_turn], "that helps") == chat_flow.C_TALK_OFFER
     assert d([_r(chat_flow.C_TALK_OFFER)], "yes") == chat_flow.PRACTICE

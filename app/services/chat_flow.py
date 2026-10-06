@@ -293,8 +293,8 @@ _QUESTION_START = frozenset(
 # Companion stages. Recorded on each god reply (chat history "stage" field), so
 # the next turn reads them back — never re-parsed from text, never counted by
 # the model. Distinct from the v13 stage names so the two flows never mix.
-C_FIND = "c_find"                 # say back + one plain question
-C_FIND_CHOICES = "c_find_choices" # say back + code appends the simple choices
+C_FIND = "c_find"                 # one plain question built on what they said
+C_FIND_CHOICES = "c_find_choices" # one kind line + code appends the simple choices
 C_FIND_ASK_FIRST = "c_find_ask_first"  # remedy asked before we know the problem
 C_CONFIRM = "c_confirm"           # "So <problem>." + code appends "Is that right?"
 C_VERSE = "c_verse"               # the verse + what it means for THEIR problem
@@ -307,6 +307,7 @@ _FIND_FAMILY = (C_FIND, C_FIND_CHOICES, C_FIND_ASK_FIRST)
 FIND_QUESTION_CAP = 2   # questions before we must CONFIRM (over-probing breaks trust)
 TALK_OFFER_EVERY = 3    # re-offer the practice after this many talk replies
 DETAIL_WORDS = 6        # a message this long describes something -> CONFIRM
+CONFIRM_CAP = 2         # after this many checks the verse comes anyway (it is compulsory)
 
 
 def is_yes(text: str) -> bool:
@@ -468,7 +469,9 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
             return C_TALK_OFFER
         return C_TALK
     if last == C_CONFIRM:
-        if not is_no(query):
+        # The verse is compulsory: a "no" after CONFIRM_CAP checks no longer loops
+        # back into finding/confirming — the verse comes and the talk continues.
+        if not is_no(query) or sum(r.get("stage") == C_CONFIRM for r in replies) >= CONFIRM_CAP:
             return C_VERSE
         # "no" + a real correction ("no, it's that I feel it's my fault") →
         # confirm the corrected problem now; a bare "no" → ask again.
