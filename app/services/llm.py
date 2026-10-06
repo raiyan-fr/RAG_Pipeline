@@ -1283,6 +1283,21 @@ def _ends_on_question(text: str) -> bool:
     return (text or "").rstrip().rstrip("*_ ").endswith(("?", "？"))
 
 
+_NO_VERSE_YET_NOTE = (
+    "\n\n[NO VERSE in this reply — you do not yet know what happened, only how they feel. "
+    "Stay with them and find out what is going on. (Only if they asked what you taught, "
+    "what your scripture says, or a general question about life, give one verse.)]"
+)
+
+
+_UNDERSTAND_IT_NOTE = (
+    "\n\n[They just told you what is wrong. NO VERSE yet — first understand it: one "
+    "short line that meets them, then ONE simple question about the situation itself "
+    "(what exactly happened, since when, or who is involved). The more you know, the "
+    "truer your verse will be — it comes next.]"
+)
+
+
 _COMPANION_QUESTION_NOTE = (
     "\n\n[They asked you a question. Answer it plainly, in ONE sentence, before anything else.]"
 )
@@ -2444,6 +2459,15 @@ class LLMService:
                 _HELP_ASK.search(query or "") or (len(recent) - verse_at) % 2 == 0
             ):
                 augmented_query += _PRACTICAL_STEP_NOTE
+            # Code owns the verse moment (chat_flow.L_VERSE). Before it, Gemini read
+            # "pareshan… bahut kuch ho chuka hai" as "sinking" and gave a verse
+            # before anyone knew what happened.
+            if stage_used == chat_flow.MOOD and verse_at is None:
+                user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
+                augmented_query += (
+                    _UNDERSTAND_IT_NOTE if chat_flow.situation_just_named(query, user_msgs)
+                    else _NO_VERSE_YET_NOTE
+                )
             asked = _recent_questions(recent)
             if asked:
                 augmented_query += ("\n\n[You already asked: " + " | ".join(asked)

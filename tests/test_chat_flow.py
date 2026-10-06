@@ -303,11 +303,15 @@ def test_v17_verse_once_they_say_what_is_wrong():
     two = [m(), m()]
     assert v(two, "kya hi batau") == chat_flow.MOOD                         # vague
     assert v(two, "main bata dunga to aap kya karoge") == chat_flow.MOOD    # asking back
-    assert v(two, said) == chat_flow.L_VERSE
+    assert v(two, said) == chat_flow.MOOD                                   # named: understand it first
+    vu = lambda r, q, u: chat_flow.decide_light_stage(r, q, verse_moment=True, user_msgs=u)  # noqa: E731
+    assert vu([m()] * 3, "kal raat se", ["hi", said]) == chat_flow.L_VERSE   # one exchange later: verse
+    rich = "meri best friend se kal bahut badi ladai ho gayi aur ab woh mera phone bhi nahi utha rahi"
+    assert v(two, rich) == chat_flow.L_VERSE                                # rich message: verse at once
     assert v([m()] * 4, "bas aise hi baat karne ka mann tha") == chat_flow.MOOD   # small talk, no problem named
     assert v([m()] * 4, "bas aise hi") == chat_flow.MOOD                     # small talk: no fallback
     assert v(two + [m(chat_flow.L_VERSE)], "haan woh bahut gussa hai mujhpe") == chat_flow.MOOD  # once
-    assert chat_flow.decide_light_stage(two, said) == chat_flow.MOOD        # v16: no verse moment
+    assert chat_flow.decide_light_stage(two, rich) == chat_flow.MOOD        # v16: no verse moment
 
 
 
@@ -354,3 +358,20 @@ def test_short_typed_nods_are_acknowledgments():
     assert chat_flow.decide_light_stage([m()] * 4, "hn", verse_moment=True,
                                         user_msgs=["feeling sad", "failing"]) != chat_flow.L_VERSE
     assert not chat_flow.is_acknowledgment("h mujhe job nahi mili")   # real content still counts
+
+
+def test_v17_verse_waits_for_what_happened_not_a_feeling():
+    m = lambda s="mood": {"content": "x?", "stage": s}  # noqa: E731
+    v = lambda r, q, u: chat_flow.decide_light_stage(r, q, verse_moment=True, user_msgs=u)  # noqa: E731
+    # the panel chat (2026-10-06): feelings only → no verse yet
+    assert v([m()] * 3, "bahut kuch ho chuka hain", ["Kaise ho aap", "Main thoda preshan hu"]) == chat_flow.MOOD
+    assert v([m()] * 3, "tension bhi hai", ["hi", "pareshan hoon"]) == chat_flow.MOOD
+    # a situation arrives → understand it first, the verse comes on the next turn
+    assert v([m()] * 3, "office mein boss roz daant-ta hai", ["hi", "pareshan hoon"]) == chat_flow.MOOD
+    assert v([m()] * 4, "sabke saamne", ["hi", "pareshan hoon", "office mein boss roz daant-ta hai"]) == chat_flow.L_VERSE
+    assert v([m()] * 3, "dost ne dhokha diya", ["hi", "kuch nahi"]) == chat_flow.MOOD
+    assert v([m()] * 4, "haan", ["hi", "kuch nahi", "dost ne dhokha diya"]) == chat_flow.MOOD   # a bare nod: not yet
+    # feelings only for 4 replies → the verse still comes (it is compulsory)
+    assert v([m()] * 4, "bas mann bhaari hai", ["hi", "pareshan hoon", "pata nahi", "bahut kuch"]) == chat_flow.L_VERSE
+    # domain words alone are not a feeling: small talk about office/job gets no verse
+    assert v([m()] * 3, "office se aaya, job theek hai", ["hi", "exam khatam"]) == chat_flow.MOOD

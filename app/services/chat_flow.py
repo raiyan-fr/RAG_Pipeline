@@ -372,7 +372,7 @@ PROBLEM_WORDS = re.compile(
     r"\b(sad|upset|depress\w*|lonely|alone|fail\w*|loss|lost my|job|jobless|business|exams?|"
     r"studies|marks|breakup|broke up|divorce|fight\w*|angry|anger|stress\w*|anxious|anxiety|"
     r"worr\w*|scared|afraid|fear|sick|illness|hospital|money|debt|loan|rent|betray\w*|"
-    r"cheat\w*|hurt|pain|cry\w*|tension|pareshan\w*|presan\w*|dukhi|dukh|udaas|udas|akela|"
+    r"cheat\w*|hurt|pain|cry\w*|tension|p[ae]?r[ae]?sh?aa?n\w*|dukhi|dukh|udaas|udas|akela|"
     r"akeli|gussa|ladai|jhagda|jhagde|naraz|bimar|beemar|paisa|paise|karz|karza|naukri|"
     r"padhai|chinta|darr|rona|takleef|mushkil|problem|dhokha|toot\w*)\b"
     r"|परेशान|दुख|दुखी|अकेला|अकेली|गुस्सा|लड़ाई|झगड़ा|नाराज़|नाराज|बीमार|पैसा|कर्ज़|कर्ज|"
@@ -381,14 +381,67 @@ PROBLEM_WORDS = re.compile(
 )
 
 
+# A SITUATION, not just a feeling: "pareshan hoon" / "tension hai" / "bahut kuch ho
+# gaya" say how they feel, not what happened — the verse waits for what happened.
+HARD_PROBLEM_WORDS = re.compile(
+    r"\b(fail\w*|lost my|loss|jobless|breakup|broke up|divorce|fight\w*|sick|illness|"
+    r"hospital|debt|loan|betray\w*|cheat\w*|ladai|jhagda|jhagde|bimar|beemar|karz|karza|"
+    r"dhokha|toot\w*)\b|लड़ाई|झगड़ा|बीमार|कर्ज़|कर्ज|धोखा",
+    re.IGNORECASE,
+)
+DOMAIN_WORDS = re.compile(
+    r"\b(job|naukri|business|exams?|studies|marks|result|padhai|money|paisa|paise|rent|"
+    r"boss|office|kaam|promotion|interview|wife|husband|shaadi|marriage|ghar|family|"
+    r"parents?|papa|mummy|maa|beta|beti|dost|friends?|girlfriend|boyfriend|sas|saas|"
+    r"health|sehat)\b|नौकरी|पढ़ाई|परीक्षा|पैसा|घर|परिवार|दोस्त|शादी|काम",
+    re.IGNORECASE,
+)
+FEELING_VERSE_AFTER = 4   # feelings only, no situation yet: the verse still comes by then
+RICH_WORDS = 15           # a message this long that names the situation is enough context
+
+
+def _felt(text: str) -> bool:
+    """A feeling/problem word that is not just a domain word ("job", "exam", "office")."""
+    return bool(PROBLEM_WORDS.search(DOMAIN_WORDS.sub(" ", text or "")))
+
+
 def _said_the_problem(query: str, user_msgs: list[str]) -> bool:
-    """They have NAMED what is wrong: two problem words across their messages, or one
-    inside a fuller message — not a nod, a question back, or small talk."""
+    """They have said WHAT is wrong: a hard problem word anywhere, a domain word (job,
+    exam, wife…) alongside a feeling, or a feeling inside a fuller message — not a
+    feeling alone, a nod, a question back, or small talk."""
     q = (query or "").strip()
     if is_acknowledgment(q) or _ASKS_BACK.search(q):
         return False
-    signals = sum(bool(PROBLEM_WORDS.search(m or "")) for m in [*user_msgs, q])
-    return signals >= 2 or (bool(PROBLEM_WORDS.search(q)) and len(_words(q)) >= DETAIL_WORDS)
+    msgs = [*user_msgs, q]
+    if any(HARD_PROBLEM_WORDS.search(m or "") for m in msgs):
+        return True
+    if any(_felt(m) for m in msgs) and any(DOMAIN_WORDS.search(m or "") for m in msgs):
+        return True
+    return _felt(q) and len(_words(q)) >= DETAIL_WORDS
+
+
+def situation_known_before(query: str, user_msgs: list[str]) -> bool:
+    """The situation was named in an EARLIER message (they have since been asked about
+    it), and this message is not a bare nod or a question back."""
+    q = (query or "").strip()
+    if not user_msgs or is_acknowledgment(q) or _ASKS_BACK.search(q):
+        return False
+    return _said_the_problem(user_msgs[-1], user_msgs[:-1])
+
+
+def situation_just_named(query: str, user_msgs: list[str]) -> bool:
+    """This message is the first to name the situation — ask about it before the verse."""
+    return _said_the_problem(query, user_msgs) and not (
+        user_msgs and _said_the_problem(user_msgs[-1], user_msgs[:-1])
+    )
+
+
+def _only_feelings(query: str, user_msgs: list[str]) -> bool:
+    """A feeling was shared but no situation yet (the verse fallback)."""
+    q = (query or "").strip()
+    if is_acknowledgment(q) or _ASKS_BACK.search(q):
+        return False
+    return any(_felt(m) for m in [*user_msgs, q])
 
 
 def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool = False,
@@ -410,7 +463,15 @@ def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool
     # verse-less — one weak retrieval and the flow thought the verse was done).
     verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
     tries = [i for i, r in enumerate(replies) if r.get("stage") == L_VERSE]
-    first_try = not tries and _said_the_problem(query, user_msgs or [])
+    # More context = a verse for THIS problem: once the situation is named, the god
+    # asks one question to understand it, and the verse comes on the next turn
+    # (search then sees the situation AND its detail). A message that already
+    # explains it at length gets the verse at once.
+    first_try = not tries and (
+        situation_known_before(query, user_msgs or [])
+        or (_said_the_problem(query, user_msgs or []) and len(_words(query)) >= RICH_WORDS)
+        or (len(replies) >= FEELING_VERSE_AFTER and _only_feelings(query, user_msgs or []))
+    )
     retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)
     if (
         verse_moment
