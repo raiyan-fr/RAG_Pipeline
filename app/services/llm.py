@@ -768,7 +768,9 @@ _MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16"})
+# V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
+# on a full stop and the chat died there — ending on a question is a must.
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
 _LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion"})
@@ -932,6 +934,18 @@ _LIGHT_LENGTH_NOTE = (
 )
 _LIGHT_GREETING_NOTE = (
     "\n\n[GREETING: ONE short line, at most 12 words — welcome them and ask how they are. Nothing more.]"
+)
+# V17: "kaise ho aap" got "Main wahi hoon jahan hamesha rehta hoon… mera haal mat pooch" from
+# Khatu Shyam — no rule says how a god answers "how are you", so a stoic persona dodged it.
+_HOW_ARE_YOU = re.compile(
+    r"\bhow\s+(are|r)\s+(you|u)\b|\b(kaise|kaisi|kese)\s+(ho|hain)\b(?!\s+(gay|sak|ja|pa))"
+    r"|\bkya\s+haal\b|कैसे\s+(हो|हैं)(?!\s*(गय|सक|जा|पा))|क्या\s+हाल",
+    re.IGNORECASE,
+)
+_HOW_ARE_YOU_NOTE = (
+    "\n\n[They asked how YOU are. Answer that first, warmly and plainly, like a loving elder "
+    "(\"Main bilkul theek hoon — tum aaye, accha laga.\" / \"I am well, and glad you came.\"). "
+    "Never dodge it, never tell them not to ask about you. Then turn to them.]"
 )
 _LIGHT_PRACTICE_LENGTH_NOTE = (
     "\n\n[LENGTH: 40 words at most, not counting the mantra syllables. One short plain opening "
@@ -2174,10 +2188,6 @@ class LLMService:
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
         light_turn = light_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
-        # V17 asks when it helps; code forces a question after 1 reply without one,
-        # so nearly every reply invites them on (CEO rule) without a fixed script.
-        if v17_flow and light_turn and chat_flow.replies_without_question(_flow_deity_replies(history)) >= 1:
-            ask_turn = True
 
         # Detect language deterministically from query text, then give the LLM
         # an explicit instruction — avoids the model guessing and defaulting to
@@ -2475,6 +2485,8 @@ class LLMService:
         # V17: a first message with no problem in it ("hello bagwan") is a greeting —
         # the 12-word cap must be restated last, or it came back as 23 words.
         first_hello = (v17_flow and not history and not chat_flow.PROBLEM_WORDS.search(query or ""))
+        if v17_flow and _HOW_ARE_YOU.search(query or ""):
+            augmented_query += _HOW_ARE_YOU_NOTE
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE

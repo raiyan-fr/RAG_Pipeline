@@ -552,16 +552,6 @@ def decide_companion_stage(deity_replies: list[dict], query: str) -> str:
     return C_FIND
 
 
-def replies_without_question(deity_replies: list[dict]) -> int:
-    """How many of the deity's latest replies, back to back, did NOT end on a question."""
-    n = 0
-    for r in reversed(deity_replies):
-        if (r.get("content") or "").rstrip().rstrip("*_ ").endswith(("?", "？")):
-            break
-        n += 1
-    return n
-
-
 def questions_in_a_row(deity_replies: list[dict]) -> int:
     """How many of the deity's latest replies, back to back, ended on a question."""
     n = 0

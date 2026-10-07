@@ -268,7 +268,7 @@ PROFILES = {
     ),
     "v17": _profile_record(
         name="V17 (Best of v15/v16/companion)", type_="base", users="all",
-        desc="V17 — v16 plus the whole-conversation eval fixes (2026-10-05, RG-H139): the verse comes once the devotee has said what is wrong (companion's timing, code-marked); questions when they help, not after a step (code forces one after 2 replies without); speak as God, not a helper; one concrete real-world step once the problem is known; presence-line and repeated-question guards; practice offered, not forced; reply language locked. INACTIVE — switch production to it in Settings.",
+        desc="V17 — v16 plus the whole-conversation eval fixes (2026-10-05, RG-H139): the verse comes once the devotee has said what is wrong (companion's timing, code-marked); every reply ends on one question, the practice too (RG-H156); 'how are you' answered, not dodged; speak as God, not a helper; one concrete real-world step once the problem is known; presence-line and repeated-question guards; practice offered, not forced; reply language locked. INACTIVE — switch production to it in Settings.",
         active=False,
         system_prompt=V17_SYSTEM_PROMPT,
         augmented=V17_AUGMENTED_TEMPLATE,
@@ -276,7 +276,7 @@ PROFILES = {
     ),
     "companion": _profile_record(
         name="Companion (explain → verse → remedy + memory)", type_="base", users="all",
-        desc="Companion — since 2026-10-06 runs the V17 prompt and flow (read the moment; verse once the problem is named, required unless every passage is battle/ritual/praise; question forced after 1 reply without one; practice offered; cross-session memory). The earlier scripted engine is v18. INACTIVE — switch production to it in Settings.",
+        desc="Companion — since 2026-10-06 runs the V17 prompt and flow (read the moment; verse once the problem is named, required unless every passage is battle/ritual/praise; every reply ends on one question, the practice too (RG-H156); 'how are you' answered, not dodged; practice offered; cross-session memory). The earlier scripted engine is v18. INACTIVE — switch production to it in Settings.",
         active=False,
         system_prompt=V17_SYSTEM_PROMPT,
         augmented=V17_AUGMENTED_TEMPLATE,

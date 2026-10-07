@@ -450,24 +450,41 @@ async def test_v16_offer_line_and_hinglish_lock():
 
 
 @pytest.mark.asyncio
-async def test_v17_asks_only_after_two_replies_without_a_question():
-    async def turn(history):
+async def test_v17_every_reply_ends_on_a_question_practice_too():
+    async def turn(query, history, profile="v17"):
         gemini = FakeProvider("gemini", words=3)
         svc = _service([gemini], glm_languages=())
         out = [d async for d in svc.generate_stream(
-            "my exams went badly", [], history, "en",
+            query, [], history, "en",
             system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
-            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+            greeting_template_override="GREET: {query}", flow_profile_id=profile)]
         return "".join(out), gemini.last_messages[-1]["content"]
     asked = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "How are you?"}]
-    text, sent = await turn(asked)
-    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent and "?" not in text
-    assert "This reply asks NONE" not in sent           # v14's no-question note is off for v17
-    quiet = asked + [{"role": "user", "content": "ok"}, {"role": "assistant", "content": "Rest now."},
-                     {"role": "user", "content": "fine"}, {"role": "assistant", "content": "Do it today."}]
-    text, sent = await turn(quiet)
-    assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
-    assert "Tell me, what happened then?" in text
+    for profile in ("v17", "companion"):
+        text, sent = await turn("my exams went badly", asked, profile)
+        assert "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent    # even right after a question
+        assert "This reply asks NONE" not in sent
+        assert "Tell me, what happened then?" in text
+    # The practice turn ("koi upay?") must not end the chat on a full stop.
+    text, sent = await turn("koi upay batao", asked)
+    assert "STAGE — PRACTICE" in sent and "END THIS REPLY WITH EXACTLY ONE QUESTION" in sent
+    assert "Kya aaj se shuru kar sakte ho?" in text            # Hinglish chat, Hinglish ask
+
+
+@pytest.mark.asyncio
+async def test_v17_answers_how_are_you_instead_of_dodging():
+    async def sent_for(query):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        _ = [d async for d in svc.generate_stream(
+            query, [], [], "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return gemini.last_messages[-1]["content"]
+    for q in ("Kaise ho aap", "aap kaise hain prabhu?", "how are you", "आप कैसे हो"):
+        assert "They asked how YOU are" in await sent_for(q), q
+    for q in ("ye sab kaise ho gaya", "mera kaam kaise ho payega", "naukri chali gayi"):
+        assert "They asked how YOU are" not in await sent_for(q), q
 
 
 
