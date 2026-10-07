@@ -309,7 +309,7 @@ def test_v17_verse_once_they_say_what_is_wrong():
     rich = "meri best friend se kal bahut badi ladai ho gayi aur ab woh mera phone bhi nahi utha rahi"
     assert v(two, rich) == chat_flow.L_VERSE                                # rich message: verse at once
     assert v([m()] * 4, "bas aise hi baat karne ka mann tha") == chat_flow.MOOD   # small talk, no problem named
-    assert v([m()] * 4, "bas aise hi") == chat_flow.MOOD                     # small talk: no fallback
+    assert v([m()] * 5, "bas aise hi") == chat_flow.L_VERSE                  # 5 replies, no verse: it comes now
     assert v(two + [m(chat_flow.L_VERSE)], "haan woh bahut gussa hai mujhpe") == chat_flow.MOOD  # once
     assert chat_flow.decide_light_stage(two, rich) == chat_flow.MOOD        # v16: no verse moment
 
@@ -375,3 +375,19 @@ def test_v17_verse_waits_for_what_happened_not_a_feeling():
     assert v([m()] * 4, "bas mann bhaari hai", ["hi", "pareshan hoon", "pata nahi", "bahut kuch"]) == chat_flow.L_VERSE
     # domain words alone are not a feeling: small talk about office/job gets no verse
     assert v([m()] * 3, "office se aaya, job theek hai", ["hi", "exam khatam"]) == chat_flow.MOOD
+
+
+def test_v17_verse_comes_even_when_no_word_list_matches():
+    # Krishna panel chat 2026-10-07: 7 turns + an upay, never a verse — no message hit a word list.
+    users = ["Hello", "kaise ho aap", "Kuch theek nhi hain sab khatm hote ja raha hain",
+             "Main jis ladki se pyar karta hu vo kisi or se shadi kar rhi hain", "kya hi btau ab apko",
+             "Ghar vale hi to nhi maan rahe uske"]
+    replies, stages = [], []
+    for i, q in enumerate(users):
+        stage = chat_flow.decide_light_stage(replies, q, verse_moment=True, user_msgs=users[:i])
+        stages.append(stage)
+        replies.append({"content": "x?", "stage": stage})
+    assert stages[-1] == chat_flow.L_VERSE and chat_flow.L_VERSE not in stages[:-1]
+    five = [{"content": "x?", "stage": "mood"}] * 5
+    assert chat_flow.decide_light_stage(five, "hn", verse_moment=True) != chat_flow.L_VERSE        # a nod
+    assert chat_flow.decide_light_stage(five, "aap kya karoge", verse_moment=True) != chat_flow.L_VERSE  # asks back
