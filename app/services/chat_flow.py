@@ -397,6 +397,10 @@ DOMAIN_WORDS = re.compile(
     re.IGNORECASE,
 )
 FEELING_VERSE_AFTER = 4   # feelings only, no situation yet: the verse still comes by then
+# No verse by this many replies → the next real message gets it, whatever words they
+# used. The verse is compulsory, and the word lists above miss real phrasing ("jis
+# ladki se pyar karta hu vo kisi aur se shadi kar rhi" matched nothing: 7 turns, no verse).
+VERSE_AFTER = 5
 RICH_WORDS = 15           # a message this long that names the situation is enough context
 
 
@@ -436,12 +440,15 @@ def situation_just_named(query: str, user_msgs: list[str]) -> bool:
     )
 
 
+def _says_something(query: str) -> bool:
+    """Not a bare nod and not a question back — enough to carry the fallback verse."""
+    q = (query or "").strip()
+    return not (is_acknowledgment(q) or _ASKS_BACK.search(q))
+
+
 def _only_feelings(query: str, user_msgs: list[str]) -> bool:
     """A feeling was shared but no situation yet (the verse fallback)."""
-    q = (query or "").strip()
-    if is_acknowledgment(q) or _ASKS_BACK.search(q):
-        return False
-    return any(_felt(m) for m in [*user_msgs, q])
+    return _says_something(query) and any(_felt(m) for m in [*user_msgs, query])
 
 
 def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool = False,
@@ -471,6 +478,7 @@ def decide_light_stage(deity_replies: list[dict], query: str, verse_moment: bool
         situation_known_before(query, user_msgs or [])
         or (_said_the_problem(query, user_msgs or []) and len(_words(query)) >= RICH_WORDS)
         or (len(replies) >= FEELING_VERSE_AFTER and _only_feelings(query, user_msgs or []))
+        or (len(replies) >= VERSE_AFTER and _says_something(query))
     )
     retry = len(tries) == 1 and len(replies) - tries[0] >= 2 and not is_acknowledgment(query)
     if (
