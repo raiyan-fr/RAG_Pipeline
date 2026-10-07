@@ -1061,8 +1061,8 @@ _STAGE_DIRECTIVES: dict[str, str] = {
         "your last line, written exactly: \"{offer}\" — no other question anywhere.]"
     ),
     chat_flow.L_VERSE: (
-        "\n\n[YOUR WORD — they have told you what is wrong. In this reply: one short line on "
-        "their situation; then ONE verse from the CONTEXT passages that speaks to what they feel "
+        "\n\n[YOUR WORD — this reply carries your verse. In this reply: one short line on "
+        "what they told you; then ONE verse from the CONTEXT passages that speaks to what they feel "
         "or need — it need not name their exact situation, choose the closest whose MEANING "
         "comforts or guides their pain (a verse about battle or destroying enemies does not fit a "
         "friend's hurt) — in the '> ' "
@@ -1298,9 +1298,10 @@ def _ends_on_question(text: str) -> bool:
 
 
 _NO_VERSE_YET_NOTE = (
-    "\n\n[NO VERSE in this reply — you do not yet know what happened, only how they feel. "
-    "Stay with them and find out what is going on. (Only if they asked what you taught, "
-    "what your scripture says, or a general question about life, give one verse.)]"
+    "\n\n[VERSE: if this message tells you WHAT happened (an event, a person, a loss — not "
+    "only how they feel), give your verse in this reply if one fits their situation. If you "
+    "only know how they feel, no verse yet — stay with them and find out what is going on. "
+    "(If they asked what you taught or a general question about life, give one verse.)]"
 )
 
 
