@@ -942,20 +942,24 @@ _LIGHT_LENGTH_NOTE = (
     "you give a verse (the \"> \" lines and translation not counted). Never under ~12 words.]"
 )
 _LIGHT_GREETING_NOTE = (
-    "\n\n[GREETING: ONE short line, at most 12 words — greet them back the way a person would "
-    "and ask how they are. No 'I am here' / 'main yahin hoon' line. Nothing more.]"
+    "\n\n[GREETING: ONE short line, at most 12 words — welcome them the way you, this deity, "
+    "would receive a devotee who has come to sit before you, and invite them to open their heart "
+    "(\"Aao, mere paas baitho. Aaj mann mein kya hai?\" / \"Come, sit with me. What is in your "
+    "heart today?\"). Never 'Hi' / 'Hello' / 'Hey' — that is cold. No 'I am here' / 'main yahin "
+    "hoon' line. Nothing more.]"
 )
 # A returning devotee's "Radhe Radhe": the 12-word "nothing more" cap above came last and
 # crushed the memory block's update-ask, so this replaces it when there is a memory note.
 _RETURN_GREETING_NOTE = (
-    "\n\n[RETURNING DEVOTEE: at most 25 words — greet them back warmly, then ask about the one "
-    "thing from last time by its name (see WHAT YOU REMEMBER). No 'I am here' line.]"
+    "\n\n[RETURNING DEVOTEE: at most 25 words — welcome them back as you, this deity, would "
+    "(never 'Hi' / 'Hello' / 'Hey'), then ask about the one thing from last time by its name "
+    "(see WHAT YOU REMEMBER). No 'I am here' line.]"
 )
 # First message that already carries the problem ("kal interview hai, darr lag raha"): it
 # got the greeting cap and came back as a bare hello. Greet briefly, show it was heard.
 _FIRST_SHARE_NOTE = (
     "\n\n[FIRST MESSAGE — THEY ALREADY TOLD YOU WHAT IS WRONG. At most 50 words: one short "
-    "greeting, then show you heard it — name their situation in a few of your own words (never "
+    "welcome in your own voice (never 'Hi' / 'Hello' / 'Hey'), then show you heard it — name their situation in a few of your own words (never "
     "repeat their sentence back), then ONE question about it. No 'I am here' line.]"
 )
 # V17: "kaise ho aap" got "Main wahi hoon jahan hamesha rehta hoon… mera haal mat pooch" from
