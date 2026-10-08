@@ -122,9 +122,9 @@ from app.services.prompt_defaults import (  # noqa: E402
     V18_SYSTEM_PROMPT,
     V18_AUGMENTED_TEMPLATE,
     V18_GREETING_TEMPLATE,
-    V19_SYSTEM_PROMPT,
-    V19_AUGMENTED_TEMPLATE,
-    V19_GREETING_TEMPLATE,
+    V20_SYSTEM_PROMPT,
+    V20_AUGMENTED_TEMPLATE,
+    V20_GREETING_TEMPLATE,
 )
 
 
@@ -293,13 +293,13 @@ PROFILES = {
         augmented=V18_AUGMENTED_TEMPLATE,
         greeting=V18_GREETING_TEMPLATE,
     ),
-    "v19": _profile_record(
-        name="V19 (Drawn flow: understand → check → verse → make it theirs → practice)", type_="base", users="all",
-        desc="V19 — Companion (V17) exactly: same prompt, voice, greeting, personas, memory and verse search. Only the chat flow changes, to Aryaman's drawing (2026-10-08): understand the problem (what happened / who / what they want) → 'So …' + 'Is that right?' → verse → two 'make it theirs' replies → practice offered (3 wordings, one re-offer) → practice → plan → keep talking; or keep talking on a no. INACTIVE — switch production to it in Settings.",
+    "v20": _profile_record(
+        name="V20 (Companion + drawn flow)", type_="base", users="all",
+        desc="V20 — Companion (V17) exactly: same prompt, voice, greeting, personas, memory and verse search. Only the chat flow changes, to Aryaman's drawing (2026-10-08): understand the problem (what happened / who / what they want) → 'So …' + 'Is that right?' → verse → two 'make it theirs' replies → practice offered (3 wordings, one re-offer) → practice → plan → keep talking; or keep talking on a no. INACTIVE — switch production to it in Settings.",
         active=False,
-        system_prompt=V19_SYSTEM_PROMPT,
-        augmented=V19_AUGMENTED_TEMPLATE,
-        greeting=V19_GREETING_TEMPLATE,
+        system_prompt=V20_SYSTEM_PROMPT,
+        augmented=V20_AUGMENTED_TEMPLATE,
+        greeting=V20_GREETING_TEMPLATE,
     ),
 }
 

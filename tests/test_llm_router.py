@@ -650,7 +650,7 @@ async def test_v17_no_verse_note_until_the_verse_moment():
 
 @pytest.mark.asyncio
 async def test_system_adds_as_last_line_never_reaches_the_devotee():
-    # Live Preview 2026-10-08 (V19): the copied line was the reply's LAST line,
+    # Live Preview 2026-10-08 (V20): the copied line was the reply's LAST line,
     # with no newline after it, so the line filter never saw it.
     text = ("Taking time on Sunday is a good choice.\n"
             "[system adds: \"Would you like a practice to help with this?\"]")
@@ -664,14 +664,14 @@ async def test_system_adds_as_last_line_never_reaches_the_devotee():
     out = "".join([d async for d in svc.generate_stream(
         "ok I can try that on sunday", [], [], "en",
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
-        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+        greeting_template_override="GREET: {query}", flow_profile_id="v20")])
     assert "[system adds" not in out
     assert "Taking time on Sunday" in out
 
 
 @pytest.mark.asyncio
-async def test_v19_runs_companion_turn_with_flow_note():
-    # V19 = Companion (V17) + the drawn flow: the V17 per-turn notes (language,
+async def test_v20_runs_companion_turn_with_flow_note():
+    # V20 = Companion (V17) + the drawn flow: the V17 per-turn notes (language,
     # length, no invented people) still apply, and the check gets "Is that right?".
     gemini = FakeProvider("gemini", words=3)
     svc = _service([gemini], glm_languages=())
@@ -682,7 +682,7 @@ async def test_v19_runs_companion_turn_with_flow_note():
     out = "".join([d async for d in svc.generate_stream(
         "I just want peace at home again", [], history, "en",
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
-        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+        greeting_template_override="GREET: {query}", flow_profile_id="v20")])
     turn = gemini.last_messages[-1]["content"]
     assert "Never invent people or names" in turn          # V17 note still there
     assert "LENGTH:" in turn
@@ -691,7 +691,7 @@ async def test_v19_runs_companion_turn_with_flow_note():
 
 
 @pytest.mark.asyncio
-async def test_v19_chips_get_the_users_words_and_never_invent():
+async def test_v20_chips_get_the_users_words_and_never_invent():
     class Chips(FakeProvider):
         async def complete(self, *, messages, model=None, timeout=None):
             self.prompt = messages[0]["content"]
@@ -701,6 +701,6 @@ async def test_v19_chips_get_the_users_words_and_never_invent():
     svc = _service([chips], glm_languages=())
     out = await svc.generate_suggestions(
         "home", "Is it your parents, your husband, or your children?", "en",
-        history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v19=True)
+        history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v20=True)
     assert out == ["Parents", "My husband"]
     assert "NEVER INVENT" in chips.prompt and "not good | home" in chips.prompt

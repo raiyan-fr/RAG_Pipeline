@@ -572,7 +572,7 @@ def questions_in_a_row(deity_replies: list[dict]) -> int:
     return n
 
 
-# ── V19 flow (Aryaman's drawing, 2026-10-08) ─────────────────────────────────
+# ── V20 flow (Aryaman's drawing, 2026-10-08) ─────────────────────────────────
 # greet → UNDERSTAND (fill the problem card: what happened / who / what they want)
 # → CHECK ("So …" + "Is that right?") → VERSE → MAKE IT THEIRS ×2 (rotating
 # moves) → OFFER → practice (yes) → PLAN → STAY, or keep talking (no) with one
@@ -584,7 +584,7 @@ def questions_in_a_row(deity_replies: list[dict]) -> int:
 #
 # Stage strings may carry a suffix after ":" (the box asked about, the move used,
 # the offer wording, "deepen"). base_stage() strips it, so fixed lines, chips and
-# fallback questions key on the plain stage. Spec: "V19 Flow Spec v1".
+# fallback questions key on the plain stage. Spec: "V20 Flow Spec v1".
 V_ASK = "v_ask"          # one question about an empty card box (suffix = the box)
 V_TALK = "v_talk"        # "make it theirs" after the verse (suffix = the move)
 V_PLAN = "v_plan"        # after the practice: when / where / what might stop them
@@ -592,13 +592,14 @@ V_STAY = "v_stay"        # after the plan: keep talking about the problem
 V_NOTALK = "v_notalk"    # they declined the practice: keep helping
 
 CARD_SLOTS = ("what", "who", "want")
-V19_ASK_CAP = 3           # questions before we check what we have
-V19_TALK_MOVES = ("reflect", "tried", "step", "control")
-V19_STAY_MOVES = ("feel", "step", "other", "anything")
-V19_TALK_TURNS = 2        # "make it theirs" replies before the offer
-V19_REOFFER_AFTER = 3     # declined: offer once more after this many replies
-V19_OFFER_CAP = 2         # never a third offer
-_V19_FIND_FAMILY = (V_ASK, C_FIND_CHOICES, C_FIND_ASK_FIRST, C_CLARIFY)
+V20_ASK_CAP = 3           # questions before we check what we have
+V20_QUESTION_CAP = 4      # understand questions + the check: then the verse, always
+V20_TALK_MOVES = ("reflect", "tried", "step", "control")
+V20_STAY_MOVES = ("feel", "step", "other", "anything")
+V20_TALK_TURNS = 2        # "make it theirs" replies before the offer
+V20_REOFFER_AFTER = 3     # declined: offer once more after this many replies
+V20_OFFER_CAP = 2         # never a third offer
+_V20_FIND_FAMILY = (V_ASK, C_FIND_CHOICES, C_FIND_ASK_FIRST, C_CLARIFY)
 _BATAO = re.compile(r"\b(batao|bataiye|bataye|bataao|btao|tell me|go ahead)\b|बताओ|बताइए", re.I)
 
 
@@ -611,13 +612,13 @@ def stage_suffix(stage: str | None) -> str:
     return stage.split(":", 1)[1] if stage and ":" in stage else ""
 
 
-def _v19_seed(seed_text: str) -> int:
+def _v20_seed(seed_text: str) -> int:
     return zlib.crc32((seed_text or "").encode("utf-8"))
 
 
-def v19_rotation(moves: tuple[str, ...], seed_text: str) -> list[str]:
+def v20_rotation(moves: tuple[str, ...], seed_text: str) -> list[str]:
     """The moves in a per-chat order (same chat → same order; new chat → new order)."""
-    s = _v19_seed(seed_text)
+    s = _v20_seed(seed_text)
     order = list(moves)
     for i in range(len(order) - 1, 0, -1):     # Fisher–Yates on a tiny LCG
         s = (s * 1103515245 + 12345) & 0x7FFFFFFF
@@ -626,12 +627,12 @@ def v19_rotation(moves: tuple[str, ...], seed_text: str) -> list[str]:
     return order
 
 
-def v19_offer_variant(seed_text: str, nth_offer: int) -> int:
+def v20_offer_variant(seed_text: str, nth_offer: int) -> int:
     """Which of the 3 offer wordings to use (the 2nd offer never reuses the 1st)."""
-    return (_v19_seed(seed_text) + nth_offer) % 3
+    return (_v20_seed(seed_text) + nth_offer) % 3
 
 
-def _v19_yes(text: str) -> bool:
+def _v20_yes(text: str) -> bool:
     return is_yes(text) or bool(_BATAO.search(text or ""))
 
 
@@ -651,20 +652,20 @@ def _count_trailing(bases: list, stage: str) -> int:
     return n
 
 
-def _v19_talk(kind: str, bases: list, seed_text: str) -> str:
+def _v20_talk(kind: str, bases: list, seed_text: str) -> str:
     """Next "make it theirs" move. V_NOTALK continues the same rotation after V_TALK."""
     n = sum(b in (V_TALK, V_NOTALK) for b in bases)
-    moves = v19_rotation(V19_TALK_MOVES, seed_text)
+    moves = v20_rotation(V20_TALK_MOVES, seed_text)
     return f"{kind}:{moves[n % len(moves)]}"
 
 
-def decide_v19_stage(
+def decide_v20_stage(
     deity_replies: list[dict],
     query: str,
     card: dict | None,
     seed_text: str,
 ) -> str:
-    """The ONE step for the next reply under V19. First match wins.
+    """The ONE step for the next reply under V20. First match wins.
 
     card: the problem card so far ({what, who, want, summary}), or None when the
     helper failed or was not run (it is not run once the verse is given).
@@ -684,7 +685,7 @@ def decide_v19_stage(
         if last_base == PRACTICE:
             return V_PLAN
         n = sum(b == V_STAY for b in bases)
-        moves = v19_rotation(V19_STAY_MOVES, seed_text)
+        moves = v20_rotation(V20_STAY_MOVES, seed_text)
         return f"{V_STAY}:{moves[n % len(moves)]}"
 
     # ── after the verse: make it theirs → offer → practice / keep talking ────
@@ -698,21 +699,31 @@ def decide_v19_stage(
             return C_VERSE                             # the passages didn't fit: retry once
         offers = sum(b == C_TALK_OFFER for b in bases)
         if last_base == C_TALK_OFFER:
-            if _v19_yes(query) and not is_no(query):
+            if _v20_yes(query) and not is_no(query):
                 return PRACTICE
-            return _v19_talk(V_NOTALK, bases, seed_text)
+            return _v20_talk(V_NOTALK, bases, seed_text)
         if offers:                                     # they declined earlier
-            if offers < V19_OFFER_CAP and _count_trailing(bases, V_NOTALK) >= V19_REOFFER_AFTER:
-                return f"{C_TALK_OFFER}:{v19_offer_variant(seed_text, offers)}"
-            return _v19_talk(V_NOTALK, bases, seed_text)
-        if sum(b == V_TALK for b in bases) >= V19_TALK_TURNS:
-            return f"{C_TALK_OFFER}:{v19_offer_variant(seed_text, 0)}"
-        return _v19_talk(V_TALK, bases, seed_text)
+            if offers < V20_OFFER_CAP and _count_trailing(bases, V_NOTALK) >= V20_REOFFER_AFTER:
+                return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
+            return _v20_talk(V_NOTALK, bases, seed_text)
+        if sum(b == V_TALK for b in bases) >= V20_TALK_TURNS:
+            return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, 0)}"
+        return _v20_talk(V_TALK, bases, seed_text)
+
+    # ── at most 4 questions, then the verse (Aryaman: "no fishing for 10 messages") ─
+    # Every understand question and the check count; the greeting does not.
+    questions = sum(b in _V20_FIND_FAMILY or b == C_CONFIRM for b in bases)
+    if questions >= V20_QUESTION_CAP:
+        return C_VERSE
+    # The check came back with the god's own question on it (recorded as a clarify):
+    # whatever they answer, the problem is known — the verse comes now, never a
+    # second check (Live Preview 2026-10-08: "failing in my business" → two checks).
+    if last_base == C_CLARIFY:
+        return C_VERSE
 
     # ── the check ────────────────────────────────────────────────────────────
     if last_base == C_CONFIRM:
-        checks = sum(b == C_CONFIRM for b in bases)
-        if not is_no(query) or checks >= CONFIRM_CAP:
+        if not is_no(query):
             return C_VERSE
         if len(_words(query)) >= DETAIL_WORDS:
             return C_CONFIRM                           # "no, it's that …" → check again
@@ -722,8 +733,8 @@ def decide_v19_stage(
         return C_FIND_ASK_FIRST                        # problem first, then the practice
 
     # ── understand: what happened, who is involved, what they want ──────────
-    asked = sum(b in _V19_FIND_FAMILY for b in bases)
-    if is_dont_know(query) and C_FIND_CHOICES not in bases and asked < V19_ASK_CAP:
+    asked = sum(b in _V20_FIND_FAMILY for b in bases)
+    if is_dont_know(query) and C_FIND_CHOICES not in bases and asked < V20_ASK_CAP:
         return C_FIND_CHOICES
     if card is None:
         # Helper failed: V18's plain rule, so the chat never stalls.
@@ -731,7 +742,7 @@ def decide_v19_stage(
             return C_CONFIRM
         return f"{V_ASK}:what"
     missing = card_missing(card)
-    if asked >= V19_ASK_CAP or not missing:
+    if asked >= V20_ASK_CAP or not missing:
         return C_CONFIRM
     asked_slots = {stage_suffix(s) for s in stages if base_stage(s) == V_ASK}
     # WHAT HAPPENED is asked once as an open question. If the answer is still
