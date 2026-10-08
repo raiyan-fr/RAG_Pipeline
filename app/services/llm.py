@@ -927,6 +927,85 @@ _V20_OWN_WORDS_NOTE = (
     "\n\n[Use only what they told you, in their own words. If they said 'someone', say "
     "'someone'. Never add a person, place or detail they did not mention.]"
 )
+# V20: as specific to THEIR problem as possible (Aryaman, 2026-10-08: "I am not here
+# for generic advice"). No example sentences on purpose — Flash copies examples word
+# for word into every chat. Instead the code passes this chat's real material (their
+# details in their own words, the verse actually given) and the notes give rules plus
+# a self-check.
+_V20_DETAILS_NOTE = (
+    "\n\n[THEIR DETAILS — from their own words: {details}. Build this reply on the most "
+    "specific of these, using their exact words for it. Do not move to a broader theme they "
+    "did not name.]"
+)
+_V20_ADVICE_NOTE = (
+    "\n\n[When you advise: it must name their situation from THEIR DETAILS and give one action "
+    "a real person could take this week — what to do and with whom, from their own life. "
+    "Self-check before you answer: if this sentence could be said to anyone else, it is too "
+    "general — rewrite it for this person.]"
+)
+_V20_VERSE_TIE_NOTE = (
+    "\n\n[THE VERSE YOU GAVE THEM: \"{verse}\". Connect this reply to what that verse means for "
+    "their situation, in fresh words of your own. Do not quote it again, and never reuse a "
+    "phrase you have already said in this chat.]"
+)
+_V20_VERSE_FIT_NOTE = (
+    "\n\n[Choose the passage whose meaning speaks most directly to THEIR DETAILS. After the "
+    "verse, explain what it means for their exact situation — name it in their own words and "
+    "show how this verse applies to it. Self-check: if your explanation could follow this verse "
+    "for anyone else's problem, it is too general — rewrite it for this person.]"
+)
+_V20_ADVICE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY, chat_flow.C_TALK_OFFER)
+_V20_AFTER_VERSE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY,
+                           chat_flow.C_TALK_OFFER)
+
+
+def _given_verse(history: list[dict]) -> str:
+    """The translation line of the verse the god gave in this chat ("" if none):
+    the first quoted line after a '> ' block in a god reply."""
+    for m in history:
+        if m.get("role") != "assistant":
+            continue
+        lines = [ln.strip() for ln in (m.get("content") or "").split("\n")]
+        seen_verse = False
+        for ln in lines:
+            if ln.startswith(">"):
+                seen_verse = True
+            elif seen_verse and ln[:1] in "\"“'":
+                return ln.strip("\"“”' ")[:300]
+            elif seen_verse and ln:
+                break
+    return ""
+
+
+def _v20_details(card: dict | None, history: list[dict], query: str) -> str:
+    """Their details in their own words: the problem card (until the verse) plus
+    their last few messages verbatim."""
+    parts = []
+    for k, label in (("what", "what happened"), ("who", "who"), ("want", "what they want")):
+        if card and (card.get(k) or "").strip():
+            parts.append(f'{label}: "{card[k].strip()}"')
+    said = [m.get("content") or "" for m in history if m.get("role") == "user"][-3:] + [query]
+    said = [s.strip()[:200] for s in said if s.strip()]
+    if said:
+        parts.append("their messages: " + " | ".join(f'"{s}"' for s in said))
+    return "; ".join(parts)
+
+
+def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict], query: str) -> str:
+    """Details on every reply; the verse fit on the verse reply; advice and the verse
+    tie-back on the replies after it."""
+    base = chat_flow.base_stage(stage)
+    notes = _V20_DETAILS_NOTE.format(details=_v20_details(card, history, query))
+    if base == chat_flow.C_VERSE:
+        notes += _V20_VERSE_FIT_NOTE
+    if base in _V20_ADVICE_STAGES:
+        notes += _V20_ADVICE_NOTE
+    verse = _given_verse(history)
+    if verse and base in _V20_AFTER_VERSE_STAGES:
+        notes += _V20_VERSE_TIE_NOTE.format(verse=verse)
+    return notes
+
+
 _V20_VOICE_NOTE = (
     "\n\n[YOU ARE {name}. Speak with your own warmth and your own personality, exactly as your "
     "DEITY IDENTITY describes you — your words for them, your tone, your way of speaking — so "
@@ -2803,6 +2882,9 @@ class LLMService:
                 # more warmth: lean into the god's own personality on every reply.
                 augmented_query += _V20_OWN_WORDS_NOTE + _V20_VOICE_NOTE.format(
                     name=persona.display_name or "your deity")
+                if not first_hello:
+                    augmented_query += _v20_specific_notes(
+                        stage_used, v20_plan.get("card"), history, query)
             elif v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,

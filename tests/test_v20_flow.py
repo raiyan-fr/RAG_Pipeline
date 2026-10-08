@@ -196,3 +196,30 @@ def test_plain_short_english_is_english():
     from app.services.llm import _plain_english
     assert _plain_english("not good") and _plain_english("am sad")
     assert not _plain_english("mann nahi lag raha") and not _plain_english("kya karu")
+
+
+# ── specific to THEIR problem (Aryaman, 2026-10-08: "I am not here for generic advice") ─
+def test_specific_notes_carry_their_words_and_the_real_verse():
+    from app.services.llm import _given_verse, _v20_specific_notes
+    hist = [
+        {"role": "user", "content": "trying to sell my app, no buyer closes"},
+        {"role": "assistant", "content": "I told Arjun —\n> कर्मण्येवाधिकारस्ते\n> — Bhagavad Gita 2.47\n"
+                                         "\"Your right is to your work alone, never to its fruits.\"\n\nYou built it."},
+    ]
+    assert _given_verse(hist) == "Your right is to your work alone, never to its fruits."
+    c = card("trying to sell his app", "buyers", "a buyer to close")
+    after = _v20_specific_notes("v_talk:step", None, hist, "the second buyer")
+    assert '"the second buyer"' in after and "sell my app" in after          # their words
+    assert "could be said to anyone else" in after                          # advice self-check
+    assert "Your right is to your work alone" in after                      # the real verse
+    verse_turn = _v20_specific_notes(cf.C_VERSE, c, hist[:1], "yes")
+    assert "trying to sell his app" in verse_turn and "anyone else's problem" in verse_turn
+    ask = _v20_specific_notes("v_ask:who", c, hist[:1], "work")
+    assert "THEIR DETAILS" in ask and "could be said to anyone else" not in ask
+
+
+def test_specific_notes_have_no_example_sentences_to_copy():
+    from app.services import llm
+    for note in (llm._V20_DETAILS_NOTE, llm._V20_ADVICE_NOTE, llm._V20_VERSE_TIE_NOTE,
+                 llm._V20_VERSE_FIT_NOTE):
+        assert "e.g." not in note and "for example" not in note.lower()
