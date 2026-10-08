@@ -591,7 +591,7 @@ V_PLAN = "v_plan"        # after the practice: when / where / what might stop th
 V_STAY = "v_stay"        # after the plan: keep talking about the problem
 V_NOTALK = "v_notalk"    # they declined the practice: keep helping
 
-CARD_SLOTS = ("what", "who", "want")
+CARD_SLOTS = ("what", "who", "when")   # Aryaman, 2026-10-08: what, who, when before the verse
 V20_ASK_CAP = 3           # questions before we check what we have
 V20_QUESTION_CAP = 4      # understand questions + the check: then the verse, always
 V20_TALK_MOVES = ("reflect", "tried", "step", "control")
@@ -667,7 +667,7 @@ def decide_v20_stage(
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
 
-    card: the problem card so far ({what, who, want, summary}), or None when the
+    card: the problem card so far ({what, who, when, summary}), or None when the
     helper failed or was not run (it is not run once the verse is given).
     seed_text: stable per chat (its first message) — picks the move order.
     """
@@ -689,8 +689,12 @@ def decide_v20_stage(
         return f"{V_STAY}:{moves[n % len(moves)]}"
 
     # ── after the verse: make it theirs → offer → practice / keep talking ────
+    # One verse per chat, enforced here: a verse the god slipped into ANY earlier
+    # reply counts as the verse (Live Preview 2026-10-08: Gita 3.8 inside the check,
+    # then Gita 2.47 on the verse step — two verses back to back).
     verse_tries = sum(b == C_VERSE for b in bases)
-    if verse_tries:
+    verse_shown = any(_has_verse(r.get("content") or "") for r in replies)
+    if verse_tries or verse_shown:
         if is_remedy_ask(query):
             return PRACTICE
         verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
@@ -732,31 +736,23 @@ def decide_v20_stage(
     if is_remedy_ask(query) and len(_words(query)) < 8:
         return C_FIND_ASK_FIRST                        # problem first, then the practice
 
-    # ── understand: what happened, who is involved, what they want ──────────
+    # ── understand: WHAT happened, WHO is involved, WHEN — before the verse ─
+    # First a gentle invitation to tell everything; then one question for each box
+    # still empty, once each. No options or guesses, no work/home/health choices,
+    # and a "don't know" never restarts the questions — it just moves on.
     asked = sum(b in _V20_FIND_FAMILY for b in bases)
-    if is_dont_know(query) and C_FIND_CHOICES not in bases and asked < V20_ASK_CAP:
-        return C_FIND_CHOICES
+    asked_slots = {stage_suffix(s) for s in stages if base_stage(s) == V_ASK}
     if card is None:
         # Helper failed: V18's plain rule, so the chat never stalls.
         if len(_words(query)) >= DETAIL_WORDS or asked >= 2:
             return C_CONFIRM
-        return f"{V_ASK}:what"
+        return f"{V_ASK}:invite" if "invite" not in asked_slots else C_CONFIRM
     missing = card_missing(card)
     if asked >= V20_ASK_CAP or not missing:
         return C_CONFIRM
-    asked_slots = {stage_suffix(s) for s in stages if base_stage(s) == V_ASK}
-    # WHAT HAPPENED is asked once as an open question. If the answer is still
-    # vague, never ask it again in new words: ask ONE smaller question with a
-    # few concrete options built on their own word ("home" → parents, partner,
-    # children), then check what we have. (Live Preview 2026-10-08: "what has
-    # been happening at home?" → "what exactly has been happening there?")
-    if "what" in missing:
-        if "what" not in asked_slots and C_FIND_CHOICES not in bases:
-            return f"{V_ASK}:what"
-        if "narrow" not in asked_slots:
-            return f"{V_ASK}:narrow"
-        return C_CONFIRM
-    for slot in ("who", "want"):                       # once each, then move on
+    if "invite" not in asked_slots:
+        return f"{V_ASK}:invite"
+    for slot in CARD_SLOTS:
         if slot in missing and slot not in asked_slots:
             return f"{V_ASK}:{slot}"
     return C_CONFIRM

@@ -14,8 +14,8 @@ def r(stage, content="..."):
     return {"stage": stage, "content": content}
 
 
-def card(what="", who="", want=""):
-    return {"what": what, "who": who, "want": want, "summary": f"You {what}" if what else ""}
+def card(what="", who="", when=""):
+    return {"what": what, "who": who, "when": when, "summary": f"You {what}" if what else ""}
 
 
 def decide(replies, query, c=None):
@@ -26,53 +26,55 @@ GREET = r(None, "How are you feeling today?")
 
 
 # ── understand: the card gates the verse ─────────────────────────────────────
-def test_feeling_only_asks_what_happened():
-    assert decide([GREET], "not good, very sad", card()) == "v_ask:what"
+def test_first_question_is_the_gentle_invitation():
+    assert decide([GREET], "not good, very sad", card()) == "v_ask:invite"
 
 
-def test_asks_first_empty_box_in_order():
-    assert decide([GREET], "my wife and I fight", card("fight every day")) == "v_ask:who"
-    assert decide([GREET, r("v_ask:who")], "with my wife", card("fight", "wife")) == "v_ask:want"
+def test_then_only_the_missing_boxes_once_each_what_who_when():
+    # Aryaman, 2026-10-08: what, who and when before the verse.
+    assert decide([GREET, r("v_ask:invite")], "i lost my job", card("lost his job")) == "v_ask:who"
+    assert decide([GREET, r("v_ask:invite"), r("v_ask:who")], "my manager",
+                  card("lost his job", "manager")) == "v_ask:when"
+    full = card("lost his job", "manager", "last friday")
+    assert decide([GREET, r("v_ask:invite"), r("v_ask:who"), r("v_ask:when")], "last friday", full) == cf.C_CONFIRM
 
 
-def test_full_card_goes_to_check_not_verse():
-    c = card("fight every day", "wife", "peace at home")
-    assert decide([GREET, r("v_ask:want")], "i want peace", c) == cf.C_CONFIRM
+def test_full_story_in_one_message_goes_straight_to_check():
+    full = card("lost his job", "manager", "last friday")
+    assert decide([GREET], "my manager let me go last friday", full) == cf.C_CONFIRM
 
 
-def test_who_and_want_are_asked_only_once():
-    c = card("lost job", "", "")
-    replies = [GREET, r("v_ask:who"), r("v_ask:want")]
-    assert decide(replies, "dont want to say", c) == cf.C_CONFIRM
+def test_dont_know_never_restarts_the_questions():
+    # Live Preview: "i lost my job" → "i dont know" got "work, home, health…?".
+    c = card("lost his job", "no one else")
+    out = decide([GREET, r("v_ask:invite"), r("v_ask:when")], "i dont know", c)
+    assert out == cf.C_CONFIRM and out != cf.C_FIND_CHOICES
+
+
+def test_no_options_or_choices_step_in_v20():
+    assert decide([GREET], "pata nahi", card()) == "v_ask:invite"
+    assert decide([GREET, r("v_ask:invite")], "pata nahi", card()) == "v_ask:what"
 
 
 def test_question_cap_forces_the_check():
-    replies = [GREET] + [r("v_ask:what")] * 3
+    replies = [GREET, r("v_ask:invite"), r("v_ask:what"), r("v_ask:who")]
     assert decide(replies, "hmm just bad", card()) == cf.C_CONFIRM
 
 
 def test_never_more_than_four_questions_before_the_verse():
-    # Aryaman: "I do not want to be fishing for the problem for 10 messages. At best 4."
-    replies = [GREET, r("v_ask:what"), r("v_ask:narrow"), r("v_ask:who"), r(cf.C_CONFIRM)]
+    replies = [GREET, r("v_ask:invite"), r("v_ask:what"), r("v_ask:who"), r(cf.C_CONFIRM)]
     assert decide(replies, "no", card("x")) == cf.C_VERSE
 
 
 def test_check_that_asked_its_own_question_goes_to_verse_not_a_second_check():
-    # Live Preview 2026-10-08: "failing in my business" → two checks, no verse.
-    replies = [GREET, r("v_ask:what"), r(cf.C_CLARIFY)]
+    replies = [GREET, r("v_ask:invite"), r(cf.C_CLARIFY)]
     assert decide(replies, "building up", card("failing business")) == cf.C_VERSE
 
 
-def test_unsure_gets_choices_once():
-    assert decide([GREET], "pata nahi", card()) == cf.C_FIND_CHOICES
-    assert decide([GREET, r(cf.C_FIND_CHOICES)], "ghar", card()) == "v_ask:narrow"
-
-
-def test_vague_answer_narrows_then_checks_never_reasks():
-    # Live Preview 2026-10-08: "what has been happening at home?" asked twice.
-    assert decide([GREET], "sad", card()) == "v_ask:what"
-    assert decide([GREET, r("v_ask:what")], "home", card()) == "v_ask:narrow"
-    assert decide([GREET, r("v_ask:what"), r("v_ask:narrow")], "everyone", card()) == cf.C_CONFIRM
+def test_a_verse_slipped_in_early_counts_as_the_verse():
+    # Live Preview 2026-10-08: Gita 3.8 inside the check, then Gita 2.47 — two verses.
+    replies = [GREET, r("v_ask:invite"), r(cf.C_CLARIFY, VERSE)]
+    assert cf.base_stage(decide(replies, "haan, apply karunga", card("x"))) == cf.V_TALK
 
 
 def test_remedy_before_problem():
@@ -80,7 +82,7 @@ def test_remedy_before_problem():
 
 
 def test_helper_failure_falls_back_and_never_stalls():
-    assert decide([GREET], "sad", None) == "v_ask:what"
+    assert decide([GREET], "sad", None) == "v_ask:invite"
     assert decide([GREET], "my boss shouts at me in front of everyone", None) == cf.C_CONFIRM
 
 
@@ -167,7 +169,7 @@ def test_offer_wording_rotates_and_check_line_is_fixed():
 def test_notes_carry_the_card_and_no_voice_of_their_own():
     from app.services import llm
     c = card("fight every day", "wife", "peace at home")
-    assert "fight every day" in _v20_note("v_ask:want", c)
+    assert "fight every day" in _v20_note("v_ask:when", c)
     assert c["summary"] in _v20_note(cf.C_CONFIRM, c)
     # the verse, offer and practice steps are Companion's (V17) own instructions
     assert _v20_note(cf.C_VERSE, c) == llm._STAGE_DIRECTIVES[cf.L_VERSE]
