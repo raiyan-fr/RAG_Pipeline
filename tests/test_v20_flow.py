@@ -176,8 +176,9 @@ def test_notes_carry_the_card_and_no_voice_of_their_own():
     c = card("fight every day", "wife", "peace at home")
     assert "fight every day" in _v20_note("v_ask:when", c)
     assert c["summary"] in _v20_note(cf.C_CONFIRM, c)
-    # the verse, offer and practice steps are Companion's (V17) own instructions
-    assert _v20_note(cf.C_VERSE, c) == llm._STAGE_DIRECTIVES[cf.L_VERSE]
+    # the offer and practice steps are Companion's (V17) own instructions; the verse
+    # step is V20's own since 2026-10-08 (the god's promise + what they want to happen)
+    assert _v20_note(cf.C_VERSE, c) == llm._V20_VERSE_NOTE
     assert _v20_note("c_talk_offer:1", c) == llm._STAGE_DIRECTIVES[cf.OFFER]
     assert _v20_note(cf.PRACTICE, c) == llm._STAGE_DIRECTIVES[cf.PRACTICE]
     for stage in ("v_ask:what", "c_confirm", "c_verse", "v_talk:step", "v_notalk:tried",
