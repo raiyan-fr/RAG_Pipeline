@@ -945,6 +945,10 @@ _NO_INVENTED_PEOPLE_NOTE = (
 _V20_OWN_WORDS_NOTE = (
     "\n\n[Use only what they told you, in their own words. If they said 'someone', say "
     "'someone'. Never add a person, place or detail they did not mention.]"
+    "\n\n[PEOPLE — HARD RULES: (1) Refer to every person exactly the way the user does, word for "
+    "word. (2) Never drop a respect word they use: ji, sir, madam, bhaiya, didi, sahab. (3) Never "
+    "use a name they did not give you. (4) Family — mother, father, wife, husband, brother, sister, "
+    "children, grandparents, in-laws: use the user's own word for them; never ask their name.]"
 )
 # V20: as specific to THEIR problem as possible (Aryaman, 2026-10-08: "I am not here
 # for generic advice"). No example sentences on purpose — Flash copies examples word
@@ -1539,6 +1543,12 @@ _V20_ASK = {
     "who": "You do not yet know WHO was involved. Ask who was involved.",
     "when": "You do not yet know WHEN it happened. Ask when it happened.",
     "missed": "You said their problem back and they said it was not right. Ask what you missed.",
+    # People (Aryaman, 2026-10-08) — HARD RULES, asked once, right after "who".
+    "name": ("HARD RULE: ask ONLY the name of the {who} they mentioned. One short question. "
+             "Ask nothing else in this reply."),
+    "callname": ("HARD RULE: ask ONLY what they call their {who} — the way they address this "
+                 "person. One short question. Do NOT ask for a first name. Ask nothing else in "
+                 "this reply."),
 }
 
 _V20_TALK = {
@@ -1570,7 +1580,8 @@ def _v20_note(stage: str, card: dict | None) -> str:
     summary = (card or {}).get("summary") or ""
     if base == chat_flow.V_ASK:
         return (_v20_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
-                + _V20_ASK.get(suf, _V20_ASK["what"])
+                + _V20_ASK.get(suf, _V20_ASK["what"]).replace(
+                    "{who}", ((card or {}).get("who") or "person").strip())
                 + " One open question, the way you would ask it (see QUESTIONS); never offer options "
                 "or guesses. Begin by meeting their exact "
                 "words, or go straight to the question — never a general saying about life (no 'Home "
