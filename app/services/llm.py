@@ -974,7 +974,8 @@ _V20_NO_BODYCARE_NOTE = (
     "\n\n[HARD RULE — NO BODY-CARE ADVICE: never tell them to eat, drink water, sleep, rest, "
     "take a walk, breathe deeply, write a journal, or call or talk to a friend or 'someone "
     "you trust' — unless they asked about it or it IS their problem. That is a wellness app "
-    "talking, not you. Your advice acts on the problem itself.]"
+    "talking, not you. Your advice acts on the problem itself. (A vrat or fast, and the food "
+    "rules of a practice, are devotion, not body-care: talk about them freely.)]"
 )
 # Aryaman 2026-10-08: the verse must come across confident — the god standing behind
 # its word, there for the user. Replaces the L_VERSE directive for V20 only: no opening
@@ -1076,7 +1077,8 @@ _V20_BODYCARE_GROUPS: tuple[tuple[re.Pattern, re.Pattern], ...] = tuple(
         (   # food
             r"\b(eat|eaten)\b|\b(simple|light|proper|warm|small)\s+meal\b|\bnourish\w*"
             r"|\bkhana\s+kha\w*|\bkuch\s+kha\w*|\bkha\s?(lo|lena|liya)\b|खाना\s*खा|कुछ\s*खा|खा\s*लो",
-            r"\b(eat|ate|eaten|eating|food|meal|hungry|khana|khaya|bhook\w*)\b|खाना|भूख",
+            r"\b(eat|ate|eaten|eating|food|meals?|hungry|starv\w*|fast|fasting|vrat|upvaa?s|"
+            r"khana|khane|khaya|bhook\w*|bhukh\w*|langar|bhandara)\b|खाना|खाने|भूख|व्रत|उपवास",
         ),
         (   # water
             r"\b(drink|sip)\w*\b[^.?!।]{0,25}\bwater\b|\bglass of water\b|\bpaani\s+(pi|pee)\w*"
@@ -1089,7 +1091,8 @@ _V20_BODYCARE_GROUPS: tuple[tuple[re.Pattern, re.Pattern], ...] = tuple(
             r"|\b(get|take|some)\s+(some\s+)?rest\b|\brest\s+(your|tonight|today|now|for|a\s+while)\b"
             r"|\blet\s+yourself\s+rest\b|\bso\s+ja\w*|\bneend\s+(lo|le|poori)\w*"
             r"|\baa?raa?m\s+(kar|karo|karna|kar\s+lo)\b|सो\s*जा|नींद|आराम\s*कर",
-            r"\b(sleep|slept|tired|rest|neend|insomnia|thak\w*)\b|नींद|थक",
+            r"\b(sleep\w*|slept|tired|rest|awake|night|neend|insomnia|thak\w*|jaag\w*|"
+            r"raat\s+bhar|raat\s+ko|so\s+nahi|so\s+nhi)\b|नींद|थक|जाग|रात\s*भर|रात\s*को",
         ),
         (   # a walk
             r"\b(take|go\s+for|go\s+on)\s+(a\s+)?(short\s+|little\s+|quiet\s+|long\s+)?(walk|stroll)\b"
@@ -3138,8 +3141,11 @@ class LLMService:
             v20_flow and chat_flow.base_stage(stage_used) in _V20_BODYCARE_STAGES
             and not chat_flow.is_safety_signal(query)
         )
+        # A topic is free when the user raised it, or when the practice given in this
+        # chat brought it in (a vrat's food rules are never "body-care advice").
         v20_patterns = _v20_bodycare_patterns(" ".join(
-            [m.get("content") or "" for m in history if m.get("role") == "user"] + [query]
+            [m.get("content") or "" for m in history if m.get("role") == "user"
+             or chat_flow.base_stage(m.get("stage")) == chat_flow.PRACTICE] + [query]
         )) if v20_guard else []
         v20_state: dict = {"held": None}     # list of held lines (with their newlines)
 
@@ -3163,9 +3169,9 @@ class LLMService:
             if not verse and "?" in line:
                 out = ""
                 if held is not None:      # an earlier question: keep its line, cut the question
-                    out = "".join(
+                    out = re.sub(r"\n{3,}", "\n\n", "".join(
                         _v20_strip_questions(h.rstrip("\n")) + ("\n" if h.endswith("\n") else "")
-                        for h in held)
+                        for h in held)).lstrip("\n")
                 v20_state["held"] = None if final else [line + end]
                 return out + line if final else out
             if held is not None:
@@ -3316,7 +3322,8 @@ class LLMService:
             # V20: a guard cut the closing question (or the model forgot it) — add one.
             v20_q = _v20_fallback_question(stage_used, chat_lang, emitted_text) if v20_guard else ""
             if v20_q:
-                tail = "\n\n" + v20_q
+                tail = ("" if emitted_text.endswith("\n\n") else
+                        "\n" if emitted_text.endswith("\n") else "\n\n") + v20_q
                 token_count += 1
                 emitted_text += tail
                 logger.info("v20_question_appended", stage=stage_used)

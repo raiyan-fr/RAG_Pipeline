@@ -110,3 +110,49 @@ async def test_two_questions_become_one():
     assert out.count("?") == 1
     assert out.rstrip().endswith("Do you want to try, or let her go?")
     assert "Send her one honest line" in out
+
+
+# Aryaman 2026-10-09: the food rule must never clash with a vrat in the practice.
+def test_vrat_and_fasting_never_clash():
+    asked = llm._v20_bodycare_patterns("should i keep a fast for you baba? vrat rakhu?")
+    assert llm._v20_clean_line("I put food in her hands and made her eat.", asked) != ""
+    practice_said = llm._v20_bodycare_patterns("ok | Solah Somvar ka vrat rakho, shaam ko phal lena.")
+    assert llm._v20_clean_line("On your vrat day, eat only fruit after sunset.", practice_said) != ""
+    assert "A vrat or fast" in llm._V20_NO_BODYCARE_NOTE
+
+
+@pytest.mark.asyncio
+async def test_vrat_food_rules_survive_after_the_practice():
+    history = _AFTER_VERSE + [
+        {"role": "user", "content": "haan batao"},
+        {"role": "assistant", "stage": chat_flow.PRACTICE,
+         "content": "Solah Somvar ka vrat rakho. Shaam ko phal aur doodh lena."},
+    ]
+    reply = "Vrat ke din shaam ko sirf phal aur doodh lena, kuch kha lo bas itna.\n\nPehla Somvar kab se?"
+    svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: "v_stay:step"
+    try:
+        out = "".join([d async for d in svc.generate_stream(
+            "ok", [], history, "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v20")])
+    finally:
+        chat_flow.decide_v20_stage = orig
+    assert "kuch kha lo" in out
+
+
+@pytest.mark.asyncio
+async def test_the_practice_reply_itself_is_never_filtered():
+    reply = "सोलह सोमवार का व्रत रखो। शाम को फल और दूध लो, आराम से पूजा करो।"
+    svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: chat_flow.PRACTICE
+    try:
+        out = "".join([d async for d in svc.generate_stream(
+            "हाँ बताओ", [], _AFTER_VERSE, "hi",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v20")])
+    finally:
+        chat_flow.decide_v20_stage = orig
+    assert "आराम से पूजा" in out and "फल और दूध" in out
