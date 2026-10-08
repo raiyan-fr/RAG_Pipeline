@@ -1,10 +1,10 @@
-"""V19 flow (Aryaman's drawing, 2026-10-08): chat_flow.decide_v19_stage.
+"""V20 flow (Aryaman's drawing, 2026-10-08): chat_flow.decide_v20_stage.
 
 Each test is one moment in a conversation: the god's earlier replies (with the
 stage code recorded on them), the devotee's new message, and the problem card.
 """
 from app.services import chat_flow as cf
-from app.services.llm import _companion_fixed_line, _parse_card, _v19_note
+from app.services.llm import _companion_fixed_line, _parse_card, _v20_note
 
 SEED = "mann pareshan hai"
 VERSE = "I told Arjun —\n> कर्मण्येवाधिकारस्ते\n> — Bhagavad Gita 2.47\n\"Your right is to the work.\"\n\nThis means…"
@@ -19,7 +19,7 @@ def card(what="", who="", want=""):
 
 
 def decide(replies, query, c=None):
-    return cf.decide_v19_stage(replies, query, c, SEED)
+    return cf.decide_v20_stage(replies, query, c, SEED)
 
 
 GREET = r(None, "How are you feeling today?")
@@ -47,8 +47,20 @@ def test_who_and_want_are_asked_only_once():
 
 
 def test_question_cap_forces_the_check():
-    replies = [GREET] + [r("v_ask:what")] * 4
+    replies = [GREET] + [r("v_ask:what")] * 3
     assert decide(replies, "hmm just bad", card()) == cf.C_CONFIRM
+
+
+def test_never_more_than_four_questions_before_the_verse():
+    # Aryaman: "I do not want to be fishing for the problem for 10 messages. At best 4."
+    replies = [GREET, r("v_ask:what"), r("v_ask:narrow"), r("v_ask:who"), r(cf.C_CONFIRM)]
+    assert decide(replies, "no", card("x")) == cf.C_VERSE
+
+
+def test_check_that_asked_its_own_question_goes_to_verse_not_a_second_check():
+    # Live Preview 2026-10-08: "failing in my business" → two checks, no verse.
+    replies = [GREET, r("v_ask:what"), r(cf.C_CLARIFY)]
+    assert decide(replies, "building up", card("failing business")) == cf.C_VERSE
 
 
 def test_unsure_gets_choices_once():
@@ -81,10 +93,9 @@ def test_bare_no_asks_what_was_missed():
     assert decide([GREET, r(cf.C_CONFIRM)], "no", card("x")) == "v_ask:missed"
 
 
-def test_no_with_correction_checks_again_then_verse_anyway():
+def test_no_with_correction_checks_again_within_the_cap():
     c = card("x")
     assert decide([GREET, r(cf.C_CONFIRM)], "no it is about my father not my wife", c) == cf.C_CONFIRM
-    assert decide([GREET, r(cf.C_CONFIRM), r(cf.C_CONFIRM)], "no", c) == cf.C_VERSE
 
 
 def test_no_one_talks_to_me_is_not_a_no():
@@ -103,7 +114,7 @@ def test_two_make_it_theirs_moves_then_offer():
 
 
 def test_move_order_differs_between_chats():
-    orders = {tuple(cf.v19_rotation(cf.V19_TALK_MOVES, s)) for s in
+    orders = {tuple(cf.v20_rotation(cf.V20_TALK_MOVES, s)) for s in
               ("hi", "mann pareshan hai", "my boss", "exam fail", "wife", "paisa nahi")}
     assert len(orders) > 1
 
@@ -156,22 +167,22 @@ def test_offer_wording_rotates_and_check_line_is_fixed():
 def test_notes_carry_the_card_and_no_voice_of_their_own():
     from app.services import llm
     c = card("fight every day", "wife", "peace at home")
-    assert "fight every day" in _v19_note("v_ask:want", c)
-    assert c["summary"] in _v19_note(cf.C_CONFIRM, c)
+    assert "fight every day" in _v20_note("v_ask:want", c)
+    assert c["summary"] in _v20_note(cf.C_CONFIRM, c)
     # the verse, offer and practice steps are Companion's (V17) own instructions
-    assert _v19_note(cf.C_VERSE, c) == llm._STAGE_DIRECTIVES[cf.L_VERSE]
-    assert _v19_note("c_talk_offer:1", c) == llm._STAGE_DIRECTIVES[cf.OFFER]
-    assert _v19_note(cf.PRACTICE, c) == llm._STAGE_DIRECTIVES[cf.PRACTICE]
+    assert _v20_note(cf.C_VERSE, c) == llm._STAGE_DIRECTIVES[cf.L_VERSE]
+    assert _v20_note("c_talk_offer:1", c) == llm._STAGE_DIRECTIVES[cf.OFFER]
+    assert _v20_note(cf.PRACTICE, c) == llm._STAGE_DIRECTIVES[cf.PRACTICE]
     for stage in ("v_ask:what", "c_confirm", "c_verse", "v_talk:step", "v_notalk:tried",
                   "c_talk_offer:0", "practice", "v_plan", "v_stay:feel", "c_close",
                   "c_find_choices", "c_find_ask_first", "open"):
-        assert _v19_note(stage, c).strip()
+        assert _v20_note(stage, c).strip()
 
 
-def test_v19_uses_companion_prompts():
+def test_v20_uses_companion_prompts():
     from app.services import prompt_defaults as pd
-    assert pd.V19_SYSTEM_PROMPT == pd.V17_SYSTEM_PROMPT
-    assert pd.V19_GREETING_TEMPLATE == pd.V17_GREETING_TEMPLATE
+    assert pd.V20_SYSTEM_PROMPT == pd.V17_SYSTEM_PROMPT
+    assert pd.V20_GREETING_TEMPLATE == pd.V17_GREETING_TEMPLATE
 
 
 def test_card_parser():
@@ -179,3 +190,9 @@ def test_card_parser():
     assert _parse_card(raw)["who"] == "no one else"
     assert _parse_card('{"what": "", "summary": "x"}')["summary"] == ""   # no what → no summary
     assert _parse_card("not json") is None
+
+
+def test_plain_short_english_is_english():
+    from app.services.llm import _plain_english
+    assert _plain_english("not good") and _plain_english("am sad")
+    assert not _plain_english("mann nahi lag raha") and not _plain_english("kya karu")

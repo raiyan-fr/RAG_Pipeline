@@ -202,6 +202,18 @@ def _classify_message(text: str) -> str | None:
     return None
 
 
+def _plain_english(text: str) -> bool:
+    """V20: a short Roman message with no Hindi word and at least one English word
+    ("not good", "am sad") is English — it used to read "unclear" and get the app's
+    Hindi-UI default, so "not good" was answered in Hinglish (Live Preview 2026-10-08)."""
+    if re.search(r"[ऀ-ॿ]", text or ""):
+        return False
+    words = {w for w in re.findall(r"[a-zA-Z']+", (text or "").lower()) if w not in _LANGUAGE_NEUTRAL_WORDS}
+    if not words or any(w in _HINDI_ROMAN_WORDS or _LATIN_HINDI_RE.fullmatch(w) for w in words):
+        return False
+    return bool(words & _ENGLISH_FUNCTION_WORDS)
+
+
 def _resolve_chat_language(query: str, history: list[dict] | None) -> str | None:
     """The language to reply in, from the WHOLE conversation, not one message.
 
@@ -764,30 +776,30 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v19"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v19"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v19"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v19"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
 _COMPANION_PROFILES = frozenset({"v18"})
-# V19 = Companion (V17) exactly — prompt, voice, greeting, personas, memory — with
+# V20 = Companion (V17) exactly — prompt, voice, greeting, personas, memory — with
 # only the chat flow changed to Aryaman's drawing (2026-10-08): understand the
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
-# Code picks the step (chat_flow.decide_v19_stage); _v19_note says what it must do.
-_V19_PROFILES = frozenset({"v19"})
+# Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
+_V20_PROFILES = frozenset({"v20"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -1376,8 +1388,8 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
     base = chat_flow.base_stage(stage)
     lang = (language or "en").lower()
     if base == chat_flow.C_TALK_OFFER and chat_flow.stage_suffix(stage).isdigit():
-        # V19: one of three offer wordings, chosen per chat by code.
-        lines = _V19_OFFER_LINES.get(lang, _V19_OFFER_LINES["en"])
+        # V20: one of three offer wordings, chosen per chat by code.
+        lines = _V20_OFFER_LINES.get(lang, _V20_OFFER_LINES["en"])
         return lines[int(chat_flow.stage_suffix(stage)) % len(lines)]
     lines = _COMPANION_FIXED_LINES.get(base or "")
     if not lines:
@@ -1385,13 +1397,13 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
     return lines.get(lang, lines["en"])
 
 
-# ── V19 flow: the per-step instructions ───────────────────────────────────────
-# chat_flow.decide_v19_stage picks the step (and, after ":", the box to ask
-# about or the move to make); _v19_note renders that step's instruction
+# ── V20 flow: the per-step instructions ───────────────────────────────────────
+# chat_flow.decide_v20_stage picks the step (and, after ":", the box to ask
+# about or the move to make); _v20_note renders that step's instruction
 # with the problem card filled in. Same rules as the companion moves above
 # (_C_ASK / _C_ALWAYS); each step adds its own job, word cap and example
-# questions to copy the STYLE from. Spec: "V19 Flow Spec v1 (2026-10-08)".
-_V19_OFFER_LINES: dict[str, list[str]] = {
+# questions to copy the STYLE from. Spec: "V20 Flow Spec v1 (2026-10-08)".
+_V20_OFFER_LINES: dict[str, list[str]] = {
     "en": [
         "Would you like a practice to help with this?",
         "There is something you can do each day for this. Shall I tell you?",
@@ -1409,11 +1421,11 @@ _V19_OFFER_LINES: dict[str, list[str]] = {
     ],
 }
 
-# Each V19 step note says only WHAT this reply must do. HOW it sounds — the
+# Each V20 step note says only WHAT this reply must do. HOW it sounds — the
 # deity's voice, "a loving elder, never a counsellor", the length, the language —
-# comes from the Companion prompt (V17) and its per-turn notes, which V19 runs
+# comes from the Companion prompt (V17) and its per-turn notes, which V20 runs
 # unchanged. So these notes never give their own voice rules or sample wording.
-_V19_ASK = {
+_V20_ASK = {
     "what": "You do not yet know WHAT HAPPENED — the situation behind how they feel. Ask about that.",
     "narrow": ("They could not say what happened. Make it easy for them: ask ONE short question "
                "that offers two or three concrete options built on their own words — e.g. 'home' → "
@@ -1424,14 +1436,14 @@ _V19_ASK = {
     "missed": "You said their problem back and they said it was not right. Ask what you missed.",
 }
 
-_V19_TALK = {
+_V20_TALK = {
     "reflect": "ask which part of your word feels true for them now, or hardest to accept, in their situation.",
     "tried": "ask what they have already tried about it. No advice in this reply.",
     "step": "give ONE small real-world step for THEIR situation this week (what to say, to whom, or what to do), then ask if they can do it.",
     "control": "show them, through your word, the part of this that is in their hands and the part that is not; then ask what they can do about the part in their hands.",
 }
 
-_V19_STAY = {
+_V20_STAY = {
     "feel": "ask how their heart feels about it now.",
     "step": "give ONE more small real-world step for their situation, different from any you gave.",
     "other": "ask about a part of their problem you have not talked about yet.",
@@ -1439,7 +1451,7 @@ _V19_STAY = {
 }
 
 
-def _v19_card_line(card: dict | None) -> str:
+def _v20_card_line(card: dict | None) -> str:
     """What the god knows so far — so it never re-asks a filled box."""
     if not card:
         return ""
@@ -1447,13 +1459,13 @@ def _v19_card_line(card: dict | None) -> str:
     return ("\n\n[WHAT YOU KNOW SO FAR (from their own words): " + "; ".join(parts) + "]") if parts else ""
 
 
-def _v19_note(stage: str, card: dict | None) -> str:
-    """The flow note for ONE V19 step. Voice and length stay Companion's (V17)."""
+def _v20_note(stage: str, card: dict | None) -> str:
+    """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
     summary = (card or {}).get("summary") or ""
     if base == chat_flow.V_ASK:
-        return (_v19_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
-                + _V19_ASK.get(suf, _V19_ASK["what"])
+        return (_v20_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
+                + _V20_ASK.get(suf, _V20_ASK["what"])
                 + " One question, the way you would ask it (see QUESTIONS). Begin by meeting their exact "
                 "words, or go straight to the question — never a general saying about life (no 'Home "
                 "can wear a heart down…', 'Trouble at home takes a toll…').]")
@@ -1464,12 +1476,12 @@ def _v19_note(stage: str, card: dict | None) -> str:
     if base == chat_flow.C_VERSE:
         return _STAGE_DIRECTIVES[chat_flow.L_VERSE]
     if base == chat_flow.V_TALK:
-        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + _V19_TALK.get(suf, _V19_TALK["reflect"])
+        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + _V20_TALK.get(suf, _V20_TALK["reflect"])
                 + " If they asked something, answer it first; if they shared something new and heavy, "
                 "stay with that instead. No new verse, no practice.]")
     if base == chat_flow.V_NOTALK:
         return ("\n\n[They do not want a practice now — never push it. Keep helping with their "
-                "problem: " + _V19_TALK.get(suf, _V19_TALK["step"])
+                "problem: " + _V20_TALK.get(suf, _V20_TALK["step"])
                 + " If they asked something, answer it first. No new verse.]")
     if base == chat_flow.C_TALK_OFFER:
         return _STAGE_DIRECTIVES[chat_flow.OFFER]      # {offer} filled by the caller
@@ -1478,7 +1490,7 @@ def _v19_note(stage: str, card: dict | None) -> str:
                 "it, ask what might get in the way; if not, ask when they will do it. No new "
                 "practice, no verse.]")
     if base == chat_flow.V_STAY:
-        return ("\n\n[KEEP TALKING ABOUT THEIR PROBLEM: " + _V19_STAY.get(suf, _V19_STAY["anything"])
+        return ("\n\n[KEEP TALKING ABOUT THEIR PROBLEM: " + _V20_STAY.get(suf, _V20_STAY["anything"])
                 + " If they asked something, answer it first. Never a second practice on your own.]")
     if base == chat_flow.C_FIND_CHOICES:
         return ("\n\n[They are not sure what it is about. One short, kind line — no question: the "
@@ -1496,7 +1508,7 @@ def _v19_note(stage: str, card: dict | None) -> str:
 
 
 # Steps whose closing question is code-owned (a fixed line, or the offer).
-_V19_CODE_ASKS = (chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST,
+_V20_CODE_ASKS = (chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST,
                   chat_flow.C_TALK_OFFER)
 
 
@@ -1921,7 +1933,7 @@ class LLMService:
         history: list[dict] | None = None,
         stage: str | None = None,
         companion: bool = False,
-        v19: bool = False,
+        v20: bool = False,
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language.
 
@@ -1934,10 +1946,10 @@ class LLMService:
         # — chips are a nice-to-have, never a hard dependency for the reply itself.
         resolved = _resolve_chat_language(query, history)
         has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
-        # V19 chips are the user's answers too — but only ever built from what the
+        # V20 chips are the user's answers too — but only ever built from what the
         # user has said or what the deity's question offers (Live Preview 2026-10-08:
         # chips invented "My sister's job." / "The dog's health.").
-        companion = companion or v19
+        companion = companion or v20
         # Companion fixed answer chips need no model — return before the lookup.
         if companion:
             lang_key = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
@@ -1989,14 +2001,16 @@ class LLMService:
                 f"must differ from each other. "
                 f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Yes, at work\", \"Not really\"].\n\n"
             )
-            if v19:
+            if v20:
                 said = [m.get("content") or "" for m in (history or []) if m.get("role") == "user"] + [query]
                 task += (
                     "WHAT THE USER HAS SAID SO FAR: " + " | ".join(x[:200] for x in said[-6:]) + "\n"
                     "NEVER INVENT: use only things the user has already said, or the options the "
                     "deity's question itself names. Never introduce a new person, relative, pet, "
                     "place, job or event the user did not mention. If the question offers no options, "
-                    "keep the replies short and general (\"I'm not sure\", \"It's hard to say\").\n\n"
+                    "keep the replies short and general (\"I'm not sure\", \"It's hard to say\"). "
+                    "These are a devotee's words to their god: plain and respectful, never casual "
+                    "chat slang (no \"What's up?\", \"Got news?\").\n\n"
                 )
             script_rule = script_rule.replace("questions", "replies")
         else:
@@ -2071,9 +2085,9 @@ class LLMService:
             return ""
 
     async def extract_problem_card(self, user_msgs: list[str]) -> dict | None:
-        """V19: fill the problem card (what happened / who / what they want) from the
+        """V20: fill the problem card (what happened / who / what they want) from the
         devotee's OWN words. Cheap helper model (the "memory" slot), short timeout.
-        None on any failure — chat_flow.decide_v19_stage then falls back to V18's
+        None on any failure — chat_flow.decide_v20_stage then falls back to V18's
         plain rule, so a slow helper never stalls the chat."""
         msgs = [m.strip() for m in user_msgs if (m or "").strip()][-8:]
         if not msgs:
@@ -2095,16 +2109,16 @@ class LLMService:
                 timeout=3.5,
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("v19_card_failed", error=str(exc))
+            logger.warning("v20_card_failed", error=str(exc))
             return None
         card = _parse_card(raw)
         logger.info(
-            "v19_card", ms=round((time.monotonic() - t0) * 1000), parsed=card is not None,
+            "v20_card", ms=round((time.monotonic() - t0) * 1000), parsed=card is not None,
             missing=chat_flow.card_missing(card),
         )
         return card
 
-    async def plan_v19_turn(
+    async def plan_v20_turn(
         self,
         query: str,
         history: list[dict],
@@ -2112,11 +2126,11 @@ class LLMService:
         god: str | None = None,
         flow_profile_id: str | None = None,
     ) -> dict | None:
-        """V19 pre-turn work: which profile is live and — until the verse has been
+        """V20 pre-turn work: which profile is live and — until the verse has been
         given — the problem card. Does NOT touch the verse search (retrieval stays
-        build_contextual_query). None when the live (or previewed) profile is not V19."""
+        build_contextual_query). None when the live (or previewed) profile is not V20."""
         base = (flow_profile_id or (await _load_active_profile())["id"]).split("+")[0]
-        if base not in _V19_PROFILES:
+        if base not in _V20_PROFILES:
             return None
         stages = [chat_flow.base_stage(r.get("stage")) for r in _flow_deity_replies(history)]
         plan: dict = {"profile": base, "card": None}
@@ -2316,7 +2330,7 @@ class LLMService:
         apply_production_model: bool = True,
         stage_result: dict | None = None,
         flow_profile_id: str | None = None,
-        v19_plan: dict | None = None,
+        v20_plan: dict | None = None,
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -2406,11 +2420,11 @@ class LLMService:
         ask_flow = base_profile_id in _ASK_FLOW_PROFILES
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
         v17_flow = base_profile_id in _V17_PROFILES
-        v19_flow = base_profile_id in _V19_PROFILES
-        if v19_flow and v19_plan is None:
+        v20_flow = base_profile_id in _V20_PROFILES
+        if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
-            v19_plan = await self.plan_v19_turn(query, history, uid, god, flow_profile_id=base_profile_id)
-        v19_plan = v19_plan or {}
+            v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)
+        v20_plan = v20_plan or {}
         # Cross-session memory (note, facts, name, date line) runs for EVERY profile:
         # memory is per (devotee, deity), so switching versions never loses it.
         memory_flow = True
@@ -2418,7 +2432,7 @@ class LLMService:
         # (fixed lines + chips); "memory" = run the background note write.
         if stage_result is not None:
             stage_result["companion"] = companion_flow
-            stage_result["v19"] = v19_flow
+            stage_result["v20"] = v20_flow
             stage_result["memory"] = memory_flow
             stage_result["profile"] = base_profile_id  # which prompt version answered
             # The conversation's language so far (hindi / hinglish / en / None) —
@@ -2451,16 +2465,19 @@ class LLMService:
         # an explicit instruction — avoids the model guessing and defaulting to
         # Hindi when the deity personality block is written in Hindi/Sanskrit style.
         lang_name = self._lang_config.get_language_name(language) if language not in ("auto", "hi-en") else language
+        # V20: plain short English ("not good") is English, not the app-language guess.
+        v20_english = (v20_flow and _resolve_chat_language(query, history) is None
+                       and _plain_english(query))
         lang_instruction, lang_prepend = self._detect_lang_instruction(
             query, language, lang_name, history=history, god_id=persona.id,
-            remembered_lang=memory_lang if memory_flow else None,
+            remembered_lang="en" if v20_english else (memory_lang if memory_flow else None),
         )
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.
         # Nothing clear yet on a Hindi-UI app: the reply went out in Roman Hinglish
         # (see _detect_lang_instruction), so the question must too — not Devanagari.
         chat_lang = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
-            _resolve_chat_language(query, history) or "",
+            _resolve_chat_language(query, history) or ("en" if v20_english else ""),
             "hi-en" if (language or "").lower() in ("hi", "hinglish") else language,
         )
 
@@ -2612,10 +2629,10 @@ class LLMService:
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            if v19_flow:
+            if v20_flow:
                 user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
-                stage_used = chat_flow.decide_v19_stage(
-                    deity_replies, query, v19_plan.get("card"),
+                stage_used = chat_flow.decide_v20_stage(
+                    deity_replies, query, v20_plan.get("card"),
                     seed_text=(user_msgs[0] if user_msgs else query),
                 )
             elif companion_flow:
@@ -2629,7 +2646,7 @@ class LLMService:
             else:
                 stage_used = chat_flow.decide_stage(deity_replies)
             # V16: a "haan" to the practice offer is the yes, not a bare nod.
-            if not companion_flow and not v19_flow and not (light_flow and stage_used == chat_flow.PRACTICE):
+            if not companion_flow and not v20_flow and not (light_flow and stage_used == chat_flow.PRACTICE):
                 stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
@@ -2708,12 +2725,12 @@ class LLMService:
             # Language last of all: the Practice Map is English and Flash copied it
             # verbatim into Hinglish chats ("Offer flowers and a diya…").
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
-        elif stage_used is not None and v19_flow:
-            # V19: Companion's turn, with the flow note for this step in place of
+        elif stage_used is not None and v20_flow:
+            # V20: Companion's turn, with the flow note for this step in place of
             # "read the moment". Voice, length and language notes follow as for V17.
-            augmented_query += _v19_note(stage_used, v19_plan.get("card")).replace(
+            augmented_query += _v20_note(stage_used, v20_plan.get("card")).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
-            if ask_turn and chat_flow.base_stage(stage_used) not in (*_V19_CODE_ASKS, chat_flow.OPEN):
+            if ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN):
                 augmented_query += _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
@@ -2946,7 +2963,7 @@ class LLMService:
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
             fixed = _companion_fixed_line(stage_used, chat_lang) if (
-                companion_flow or (v19_flow and chat_flow.base_stage(stage_used) in (
+                companion_flow or (v20_flow and chat_flow.base_stage(stage_used) in (
                     chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST))
             ) else ""
             if chat_flow.base_stage(stage_used) == chat_flow.C_CONFIRM and _ends_on_question(emitted_text):
@@ -2981,10 +2998,10 @@ class LLMService:
             offer_line = _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
             # The model writes the offer itself (so it can't ask a 2nd question first);
             # code appends it only when the model left it out.
-            if v19_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER:
+            if v20_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER:
                 offer_line = _companion_fixed_line(stage_used, chat_lang)   # one of three wordings
             if light_flow and (stage_used == chat_flow.OFFER or (
-                v19_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER
+                v20_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER
             )) and offer_line.rstrip("?") not in emitted_text:
                 offer = "\n\n" + offer_line
                 token_count += 1
@@ -2992,10 +3009,10 @@ class LLMService:
                 yield offer
             ask_q = (
                 _ask_fallback_question(
-                    chat_flow.MOOD if v19_flow and chat_flow.base_stage(stage_used) == chat_flow.V_ASK
+                    chat_flow.MOOD if v20_flow and chat_flow.base_stage(stage_used) == chat_flow.V_ASK
                     else stage_used, chat_lang, emitted_text)
                 if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER)
-                and not (v19_flow and chat_flow.base_stage(stage_used) in _V19_CODE_ASKS) else ""
+                and not (v20_flow and chat_flow.base_stage(stage_used) in _V20_CODE_ASKS) else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q

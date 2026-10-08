@@ -2014,9 +2014,9 @@ V18_AUGMENTED_TEMPLATE = COMPANION_AUGMENTED_TEMPLATE
 V18_GREETING_TEMPLATE = COMPANION_GREETING_TEMPLATE
 
 
-# V19 = Companion's prompts exactly (V17 — the voice, greeting and rules users have
-# now); only the chat flow differs, and that lives in code (chat_flow.decide_v19_stage,
-# llm._v19_note). Aryaman, 2026-10-08: "make changes to the existing model, not change it".
-V19_SYSTEM_PROMPT = V17_SYSTEM_PROMPT
-V19_AUGMENTED_TEMPLATE = V17_AUGMENTED_TEMPLATE
-V19_GREETING_TEMPLATE = V17_GREETING_TEMPLATE
+# V20 = Companion's prompts exactly (V17 — the voice, greeting and rules users have
+# now); only the chat flow differs, and that lives in code (chat_flow.decide_v20_stage,
+# llm._v20_note). Aryaman, 2026-10-08: "make changes to the existing model, not change it".
+V20_SYSTEM_PROMPT = V17_SYSTEM_PROMPT
+V20_AUGMENTED_TEMPLATE = V17_AUGMENTED_TEMPLATE
+V20_GREETING_TEMPLATE = V17_GREETING_TEMPLATE

@@ -319,14 +319,14 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the persona's own scripture guards still hold. When chunks come
                 # back, the downstream sources frame and the citation sanitizer
                 # activate automatically.
-                # V19: plan the turn (the problem card). Verse search is
+                # V20: plan the turn (the problem card). Verse search is
                 # unchanged — it still uses build_contextual_query below. None for
                 # every other prompt version (one cached profile read).
-                v19_plan = None
+                v20_plan = None
                 try:
-                    v19_plan = await llm_svc.plan_v19_turn(query, history, uid=uid, god=god)
+                    v20_plan = await llm_svc.plan_v20_turn(query, history, uid=uid, god=god)
                 except Exception as exc:  # noqa: BLE001 — never block a turn on planning
-                    logger.warning("v19_plan_failed", error=str(exc))
+                    logger.warning("v20_plan_failed", error=str(exc))
                 chunks: list = []
                 try:
                     rag_enabled = await chat_settings_service.resolve_rag_enabled(
@@ -373,7 +373,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     devotee_name=devotee_name,
                     devotee_facts=devotee_profile.facts_for_god(profile, god),
                     stage_result=stage_result,
-                    v19_plan=v19_plan,
+                    v20_plan=v20_plan,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
@@ -508,7 +508,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                             query, answer, language, history=history,
                             stage=stage_result.get("stage"),
                             companion=bool(stage_result.get("companion")),
-                            v19=bool(stage_result.get("v19")),
+                            v20=bool(stage_result.get("v20")),
                         ),
                         timeout=5.0,
                     )

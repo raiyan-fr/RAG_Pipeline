@@ -1669,16 +1669,16 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # never breaks. The sources frame then reports the real chunk count, which
         # is what tells you whether retrieval actually returned anything.
         chunks: list = []
-        v19_plan = None
+        v20_plan = None
         try:
             if await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="test"):
                 from app.services.retrieval import build_contextual_query  # noqa: PLC0415
-                # V19 preview: plan the turn (problem card) as the live /ws/chat path does.
+                # V20 preview: plan the turn (problem card) as the live /ws/chat path does.
                 try:
-                    v19_plan = await llm_svc.plan_v19_turn(
+                    v20_plan = await llm_svc.plan_v20_turn(
                         req.query, history, flow_profile_id=req.profile_id or None)
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("prompt_test_v19_plan_failed", error=str(exc))
+                    logger.warning("prompt_test_v20_plan_failed", error=str(exc))
                 retrieval_query = build_contextual_query(req.query, history)
                 chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
                 logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
@@ -1747,7 +1747,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 apply_production_model=False,
                 stage_result=stage_result,
                 flow_profile_id=req.profile_id,
-                v19_plan=v19_plan,
+                v20_plan=v20_plan,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -1827,7 +1827,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     req.query, answer, effective_language, history=history,
                     stage=stage_result.get("stage"),
                     companion=bool(stage_result.get("companion")),
-                    v19=bool(stage_result.get("v19")),
+                    v20=bool(stage_result.get("v20")),
                 )
                 if suggestions:
                     yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
