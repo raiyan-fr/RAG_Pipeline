@@ -149,14 +149,15 @@ def _format_transcript(history: list[dict], max_msgs: int = 20) -> str:
 
 
 # When to refresh the note. The server opens a new websocket per message, so the
-# RAG engine can't see a session "end". Refresh on EVERY devotee message from the
-# 2nd on (a lone "hi" is skipped, [TG-M35]): refreshing only at the 2nd / every 4th
-# lost whatever they said last if they left in between ("interview kal hai", bye).
-# Cost: one cheap background flash call per message, never on the reply path.
+# RAG engine can't see a session "end". Refresh after every 2 devotee messages
+# (2nd, 4th, 6th…) — a pair gives the summariser enough context, a lone "hi" is
+# skipped ([TG-M35]) — and on the turn a remedy is given (so the update-ask can
+# name it). Ceiling: an odd last message waits for the next session's first pair.
 def should_update(convo: list[dict], stage: str | None) -> bool:
     if stage == "practice":
         return True
-    return sum(1 for m in convo if m.get("role") == "user") >= 2
+    n = sum(1 for m in convo if m.get("role") == "user")
+    return n >= 2 and n % 2 == 0
 
 
 async def build_note(existing: str, history: list[dict], summarize_fn, today: date) -> str:
