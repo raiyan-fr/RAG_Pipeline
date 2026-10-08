@@ -223,6 +223,31 @@ async def get_memory_record(
         return "", None, None
 
 
+# ── V20 greeting bank ────────────────────────────────────────────────────────
+# Which of this god's 3–4 greetings the devotee saw last, so the next visit gets
+# the next one (never the same twice in a row). One small field on the same
+# per-(uid, deity) document; delete_memory clears it with the rest.
+async def get_last_greeting(db: AsyncClient, uid: str, god: str) -> int | None:
+    if not uid or not god:
+        return None
+    try:
+        doc = await _ref(db, uid, god).get()
+        v = ((doc.to_dict() or {}) if doc.exists else {}).get("last_greeting")
+        return v if isinstance(v, int) else None
+    except Exception as exc:  # noqa: BLE001 — a greeting must never fail on memory
+        logger.warning("devotee_greeting_load_failed", uid=uid, god=god, error=str(exc))
+        return None
+
+
+async def set_last_greeting(db: AsyncClient, uid: str, god: str, index: int) -> None:
+    if not uid or not god:
+        return
+    try:
+        await _ref(db, uid, god).set({"last_greeting": index, "uid": uid, "god": god}, merge=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("devotee_greeting_save_failed", uid=uid, god=god, error=str(exc))
+
+
 async def _lang_from_other_gods(db: AsyncClient, uid: str) -> str | None:
     """Language is about the person, not the god: on a first visit to a new god,
     use the language of their most recent conversation with ANY god. Only the

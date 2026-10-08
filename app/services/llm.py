@@ -43,7 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import devotee_profile
+from app.services import devotee_profile, greeting_bank
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -212,6 +212,25 @@ def _plain_english(text: str) -> bool:
     if not words or any(w in _HINDI_ROMAN_WORDS or _LATIN_HINDI_RE.fullmatch(w) for w in words):
         return False
     return bool(words & _ENGLISH_FUNCTION_WORDS)
+
+
+# V20 greeting bank: what counts as a bare first greeting (spaces and punctuation
+# ignored). Includes the common devotional hellos, so "radhe radhe" or "jai shri
+# shyam" also gets the god's own welcome rather than a model-written one.
+_V20_GREETING_WORDS = frozenset(
+    "radheradhe radheshyam jaishrikrishna jaishreekrishna jaishrishyam jaishreeshyam "
+    "jaikhatushyam omnamahshivaya omnamahshivay harharmahadev jaibholenath jaimatadi "
+    "jaimaa jaimaakali jaikali omsairam sairam jaisairam hellobhagwan hibhagwan "
+    "hellobagwan hibagwan namastebhagwan pranambhagwan hello hii hiii heyy hlo helo "
+    "राधेराधे जयश्रीकृष्ण जयश्रीश्याम हरहरमहादेव जयमातादी जयमाँकाली ओमसाईराम साईराम "
+    "ॐनमःशिवाय ओमनमःशिवाय नमस्तेभगवान".split()
+)
+
+
+def _is_v20_bare_greeting(query: str, simple: bool) -> bool:
+    if simple:
+        return True
+    return re.sub(r"[\s!.,?।🙏-]+", "", (query or "").lower()) in _V20_GREETING_WORDS
 
 
 def _resolve_chat_language(query: str, history: list[dict] | None) -> str | None:
@@ -2572,6 +2591,31 @@ class LLMService:
             _resolve_chat_language(query, history) or ("en" if v20_english else ""),
             "hi-en" if (language or "").lower() in ("hi", "hinglish") else language,
         )
+
+        # V20 GREETING BANK (Aryaman, 2026-10-08): a bare first greeting gets one of
+        # this god's own 3–4 approved lines, picked by code — no model call. See
+        # greeting_bank.py. Anything else in the first message goes to the model.
+        if (v20_flow and not history and greeting_bank.has_bank(persona.id)
+                and _is_v20_bare_greeting(query, self._is_simple_greeting(query))):
+            g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
+            if _resolve_chat_language(query, history) is None and memory_lang:
+                g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
+            db = None
+            if uid and god:
+                from app.dependencies import get_firestore_client  # noqa: PLC0415
+                from app.services import devotee_memory  # noqa: PLC0415
+                db = get_firestore_client()
+                last = await devotee_memory.get_last_greeting(db, uid, god)
+            else:
+                last = None
+            idx = greeting_bank.next_index(persona.id, last)
+            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name)
+            if db is not None:
+                await devotee_memory.set_last_greeting(db, uid, god, idx)
+            logger.info("v20_greeting_bank", god=persona.id, index=idx, lang=g_lang,
+                        named=bool(devotee_name), returning=last is not None)
+            yield text
+            return
 
         # Inject into system_prompt so Gemini's system_instruction enforces it
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
