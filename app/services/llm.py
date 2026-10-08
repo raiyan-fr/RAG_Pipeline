@@ -845,10 +845,13 @@ def _memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datet
         "remember a friend's life. NEVER say you have notes or a memory, and never "
         "invent anything not written here.\n"
         f"{when}{memory.strip()}\n"
-        "IF their first message is only a greeting or small talk, open by warmly asking "
-        "how the problem from last time has been, and whether they kept up the remedy "
-        "you gave. IF they have brought something new, meet that first — touch the past "
-        "only if it connects."
+        "Compare every date above with TODAY. IF their first message is only a greeting "
+        "or small talk, open with the one thing from last time that matters most, by its "
+        "name — an interview, exam, illness, a person: if its date has passed, ask how it "
+        "went (\"Infosys ka interview kaisa gaya?\"); if it is still coming, say you "
+        "remember it and bless them for it. Ask about the remedy only if one is listed. "
+        "IF they have brought something new, meet that first; if something from last time "
+        "had a date that has now passed, ask about it in ONE short line at the end."
     )
 
 # Appended in the mood flow when the deity's previous reply ended on a question:
@@ -937,7 +940,21 @@ _LIGHT_LENGTH_NOTE = (
     "you give a verse (the \"> \" lines and translation not counted). Never under ~12 words.]"
 )
 _LIGHT_GREETING_NOTE = (
-    "\n\n[GREETING: ONE short line, at most 12 words — welcome them and ask how they are. Nothing more.]"
+    "\n\n[GREETING: ONE short line, at most 12 words — greet them back the way a person would "
+    "and ask how they are. No 'I am here' / 'main yahin hoon' line. Nothing more.]"
+)
+# A returning devotee's "Radhe Radhe": the 12-word "nothing more" cap above came last and
+# crushed the memory block's update-ask, so this replaces it when there is a memory note.
+_RETURN_GREETING_NOTE = (
+    "\n\n[RETURNING DEVOTEE: at most 25 words — greet them back warmly, then ask about the one "
+    "thing from last time by its name (see WHAT YOU REMEMBER). No 'I am here' line.]"
+)
+# First message that already carries the problem ("kal interview hai, darr lag raha"): it
+# got the greeting cap and came back as a bare hello. Greet briefly, show it was heard.
+_FIRST_SHARE_NOTE = (
+    "\n\n[FIRST MESSAGE — THEY ALREADY TOLD YOU WHAT IS WRONG. At most 50 words: one short "
+    "greeting, then show you heard it — name their situation in a few of your own words (never "
+    "repeat their sentence back), then ONE question about it. No 'I am here' line.]"
 )
 # V17: "kaise ho aap" got "Main wahi hoon jahan hamesha rehta hoon… mera haal mat pooch" from
 # Khatu Shyam — no rule says how a god answers "how are you", so a stoic persona dodged it.
@@ -2919,13 +2936,20 @@ class LLMService:
                                     + " — do NOT ask these again in any wording.]")
         # V17: a first message with no problem in it ("hello bagwan") is a greeting —
         # the 12-word cap must be restated last, or it came back as 23 words.
-        first_hello = (v17_flow and not history and not chat_flow.PROBLEM_WORDS.search(query or ""))
+        # A long first message is a problem being shared even when no PROBLEM_WORDS hit
+        # (RG-H157: the word list misses plenty), so only a short one counts as a hello.
+        first_msg = v17_flow and not history
+        first_hello = (first_msg and len((query or "").split()) <= 5
+                       and not chat_flow.PROBLEM_WORDS.search(query or ""))
+        greeting_note = (_RETURN_GREETING_NOTE if memory_flow and (memory or "").strip()
+                         else _LIGHT_GREETING_NOTE)
         if v17_flow and _HOW_ARE_YOU.search(query or ""):
             augmented_query += _HOW_ARE_YOU_NOTE
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
                 _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE
-                else _LIGHT_GREETING_NOTE if first_hello else _LIGHT_LENGTH_NOTE
+                else greeting_note if first_hello
+                else _FIRST_SHARE_NOTE if first_msg else _LIGHT_LENGTH_NOTE
             )
             if v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
@@ -2933,7 +2957,7 @@ class LLMService:
             # and Flash follows whatever comes last (a Hinglish chat got an English practice).
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
         if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
-            augmented_query += _LIGHT_GREETING_NOTE
+            augmented_query += greeting_note
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})

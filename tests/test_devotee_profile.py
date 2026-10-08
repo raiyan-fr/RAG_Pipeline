@@ -26,7 +26,10 @@ def test_merge_facts_dedupes_and_replaces_single_kinds():
     assert [(x["kind"], x["value"]) for x in f] == [
         ("friend", "Amit"), ("friend", "Neha"), ("mother", "Sunita Devi")]
     other = dp.merge_facts(f, [{"kind": "mother", "value": "X"}], "shiva", "2026-10-04")
-    assert len(dp.facts_for_god({"facts": other}, "krishna")) == 3     # shiva's copy is separate
+    other = dp.merge_facts(other, [{"kind": "friend", "value": "Neha"}], "shiva", "2026-10-05")
+    seen = dp.facts_for_god({"facts": other}, "kali")                  # a god never told anything
+    assert [(x["kind"], x["value"]) for x in seen] == [
+        ("friend", "Amit"), ("mother", "X"), ("friend", "Neha")]         # all gods' facts, newest mother, no dup
 
 
 def test_parse_facts_drops_bad_rows():

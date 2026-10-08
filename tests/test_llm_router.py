@@ -599,6 +599,21 @@ async def test_v17_first_hello_gets_the_greeting_cap():
 
 
 @pytest.mark.asyncio
+async def test_v17_first_message_with_problem_is_heard_not_just_greeted():
+    async def sent_for(query, memory=""):
+        gemini = FakeProvider("gemini", words=3)
+        svc = _service([gemini], glm_languages=())
+        _ = [d async for d in svc.generate_stream(
+            query, [], [], "hi", memory=memory,
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v17")]
+        return gemini.last_messages[-1]["content"]
+    long_first = await sent_for("jis ladki se pyar karta hu vo kisi aur se shadi kar rhi")
+    assert "THEY ALREADY TOLD YOU WHAT IS WRONG" in long_first and "at most 12 words" not in long_first
+    assert "RETURNING DEVOTEE" in await sent_for("Radhe Radhe", memory="ONGOING: interview")
+
+
+@pytest.mark.asyncio
 async def test_v17_every_turn_forbids_invented_names():
     gemini = FakeProvider("gemini", words=3)
     svc = _service([gemini], glm_languages=())

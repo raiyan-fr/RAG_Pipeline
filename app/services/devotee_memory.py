@@ -149,17 +149,16 @@ def _format_transcript(history: list[dict], max_msgs: int = 20) -> str:
     return "\n".join(lines)
 
 
-# When to refresh the note. PR #55 summarised after EVERY reply; TTGF's lesson
-# ([TG-M35]) is to skip throwaway sessions and not re-summarise constantly. The
-# server opens a new websocket per message, so the RAG engine can't see a
-# session "end" — instead refresh at the moments that matter: once the devotee
-# has said enough to name a problem (their 2nd message), every 4th message
-# after that, and on the turn a remedy is given (so the update-ask can name it).
+# When to refresh the note. The server opens a new websocket per message, so the
+# RAG engine can't see a session "end". Refresh after every 2 devotee messages
+# (2nd, 4th, 6th…) — a pair gives the summariser enough context, a lone "hi" is
+# skipped ([TG-M35]) — and on the turn a remedy is given (so the update-ask can
+# name it). Ceiling: an odd last message waits for the next session's first pair.
 def should_update(convo: list[dict], stage: str | None) -> bool:
     if stage == "practice":
         return True
     n = sum(1 for m in convo if m.get("role") == "user")
-    return n == 2 or (n >= 4 and n % 4 == 0)
+    return n >= 2 and n % 2 == 0
 
 
 async def build_note(existing: str, history: list[dict], summarize_fn, today: date) -> str:
