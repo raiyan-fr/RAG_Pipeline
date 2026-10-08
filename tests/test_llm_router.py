@@ -631,3 +631,24 @@ async def test_v17_no_verse_note_until_the_verse_moment():
     landed = early + [{"role": "user", "content": "boss ne daanta"},
                       {"role": "assistant", "content": "> श्लोक\n> — Gita\n\"t\"\nKab se?", "stage": "l_verse"}]
     assert "only know how they feel, no verse yet" not in await sent_for("roz hota hai", landed)
+
+
+@pytest.mark.asyncio
+async def test_system_adds_as_last_line_never_reaches_the_devotee():
+    # Live Preview 2026-10-08 (V19): the copied line was the reply's LAST line,
+    # with no newline after it, so the line filter never saw it.
+    text = ("Taking time on Sunday is a good choice.\n"
+            "[system adds: \"Would you like a practice to help with this?\"]")
+    class NoTrailingNewline(ScriptedProvider):
+        async def stream(self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False):
+            self.last_messages = messages
+            for piece in (self._text[:45], self._text[45:70], self._text[70:]):
+                yield piece
+
+    svc = _service([NoTrailingNewline("gemini", text)], glm_languages=())
+    out = "".join([d async for d in svc.generate_stream(
+        "ok I can try that on sunday", [], [], "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+    assert "[system adds" not in out
+    assert "Taking time on Sunday" in out

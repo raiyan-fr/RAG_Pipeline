@@ -3022,7 +3022,11 @@ class LLMService:
                             supp_buf = ""
                         else:
                             lower = supp_buf.lstrip().lower()
-                            looks_partial = any(marker.startswith(lower) for marker in _PARTIAL_MARKERS)
+                            looks_partial = any(marker.startswith(lower) for marker in _PARTIAL_MARKERS) or (
+                                # a copied "[system adds: …]" line with no newline yet (often the
+                                # reply's LAST line): hold it, the tail flush below drops it
+                                "[system adds".startswith(lower[:12]) and lower.startswith("[")
+                            )
                             if not looks_partial:
                                 safe_to_emit += supp_buf
                                 supp_buf = ""
@@ -3083,6 +3087,8 @@ class LLMService:
                 # still buffered so the final sentence is never dropped — this is
                 # what previously left replies cut off mid-sentence at the end.
                 tail = supp_buf if not suppressing else ""
+                if tail.lstrip().lower().startswith("[system adds"):
+                    tail = ""             # copied from the worked examples — never shown
                 if draining:
                     tail = drain_buf + tail
                 if tail.strip():
