@@ -981,7 +981,7 @@ def _v20_details(card: dict | None, history: list[dict], query: str) -> str:
     """Their details in their own words: the problem card (until the verse) plus
     their last few messages verbatim."""
     parts = []
-    for k, label in (("what", "what happened"), ("who", "who"), ("want", "what they want")):
+    for k, label in (("what", "what happened"), ("who", "who"), ("when", "when")):
         if card and (card.get(k) or "").strip():
             parts.append(f'{label}: "{card[k].strip()}"')
     said = [m.get("content") or "" for m in history if m.get("role") == "user"][-3:] + [query]
@@ -1515,13 +1515,10 @@ _V20_OFFER_LINES: dict[str, list[str]] = {
 # comes from the Companion prompt (V17) and its per-turn notes, which V20 runs
 # unchanged. So these notes never give their own voice rules or sample wording.
 _V20_ASK = {
-    "what": "You do not yet know WHAT HAPPENED — the situation behind how they feel. Ask about that.",
-    "narrow": ("They could not say what happened. Make it easy for them: ask ONE short question "
-               "that offers two or three concrete options built on their own words — e.g. 'home' → "
-               "your parents, your husband/wife, or your children; 'work' → your boss, a colleague, "
-               "or the work itself. Never repeat a question you already asked, in any wording."),
-    "who": "You know what happened. You do not yet know WHO is involved. Ask about that.",
-    "want": "You know what happened and who is involved. You do not yet know what they WANT to happen. Ask about that.",
+    "invite": "Invite them, gently and in your own voice as their god, to tell you everything about it.",
+    "what": "You do not yet know WHAT HAPPENED — the concrete event. Ask how it happened.",
+    "who": "You do not yet know WHO was involved. Ask who was involved.",
+    "when": "You do not yet know WHEN it happened. Ask when it happened.",
     "missed": "You said their problem back and they said it was not right. Ask what you missed.",
 }
 
@@ -1555,7 +1552,8 @@ def _v20_note(stage: str, card: dict | None) -> str:
     if base == chat_flow.V_ASK:
         return (_v20_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
                 + _V20_ASK.get(suf, _V20_ASK["what"])
-                + " One question, the way you would ask it (see QUESTIONS). Begin by meeting their exact "
+                + " One open question, the way you would ask it (see QUESTIONS); never offer options "
+                "or guesses. Begin by meeting their exact "
                 "words, or go straight to the question — never a general saying about life (no 'Home "
                 "can wear a heart down…', 'Trouble at home takes a toll…').]")
     if base == chat_flow.C_CONFIRM:
@@ -1604,12 +1602,12 @@ _V20_CODE_ASKS = (chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIN
 PROBLEM_CARD_PROMPT = """\
 You read what a devotee has written to a deity in a chat app (English, Hinglish or Hindi). Fill a small card with ONLY facts the devotee actually wrote. Write the card in simple English.
 
-Return ONLY JSON: {"what": "", "who": "", "want": "", "summary": ""}
+Return ONLY JSON: {"what": "", "who": "", "when": "", "summary": ""}
 
-what: the SITUATION or EVENT that is wrong ("lost his job last week", "fights with wife every day", "failed the maths exam"). A feeling alone is NOT a situation: "I am sad", "tension hai", "pareshan hoon", "not feeling good", "mann nahi lag raha" -> leave what empty. Vague words ("some problem", "bahut kuch ho gaya") -> empty.
-who: the people involved, as the devotee named them ("wife", "boss", "father"). If the problem clearly involves only the devotee (an exam, their own health, looking for a job), write "no one else". If unclear, leave empty.
-want: what the devotee hopes will happen or wants to change, ONLY if they said it ("wants to make up with her", "wants a new job"). Do not guess. Empty if not said.
-summary: if what is filled, ONE plain sentence joining what, who and want, as the deity would say it back to them, using "you" ("You and your wife have not spoken since last week's fight, and you want peace at home"). Else empty.
+what: the concrete EVENT or situation that is wrong ("lost his job at the bank", "fights with wife every day", "failed the maths exam"). A feeling or a general state is NOT what happened: "I am sad", "tension hai", "pareshan hoon", "career is not going well", "life is bad", "mann nahi lag raha" -> leave what empty. Vague words ("some problem", "bahut kuch ho gaya") -> empty.
+who: the people involved, as the devotee named them ("wife", "manager", "father"). If the problem clearly involves only the devotee (an exam, their own health, looking for a job), write "no one else". If unclear, leave empty.
+when: when it happened or since when, ONLY if they said it ("last Friday", "two years", "since last month"). Empty if not said.
+summary: if what is filled, ONE plain sentence joining what, who and when, as the deity would say it back to them, using "you" ("Last Friday your manager let you go first when the team was cut"). Else empty.
 Never invent names, places, events or feelings. Leave out anything about self-harm.
 """
 
