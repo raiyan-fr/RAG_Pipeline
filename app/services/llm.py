@@ -963,8 +963,42 @@ _V20_DETAILS_NOTE = (
 _V20_ADVICE_NOTE = (
     "\n\n[When you advise: it must name their situation from THEIR DETAILS and give one action "
     "a real person could take this week — what to do and with whom, from their own life. "
+    "If they told you what they want to happen, the action moves them toward THAT. "
     "Self-check before you answer: if this sentence could be said to anyone else, it is too "
     "general — rewrite it for this person.]"
+)
+# Aryaman 2026-10-08: after a breakup the god said "eat a simple meal… take a short walk…
+# do you have a trusted friend you can call?" — wellness-app advice, not a god's. Hard
+# rule on every V20 reply from the verse on; _v20_drop_bodycare() enforces it in code.
+_V20_NO_BODYCARE_NOTE = (
+    "\n\n[HARD RULE — NO BODY-CARE ADVICE: never tell them to eat, drink water, sleep, rest, "
+    "take a walk, breathe deeply, write a journal, or call or talk to a friend or 'someone "
+    "you trust' — unless they asked about it or it IS their problem. That is a wellness app "
+    "talking, not you. Your advice acts on the problem itself. (A vrat or fast, and the food "
+    "rules of a practice, are devotion, not body-care: talk about them freely.)]"
+)
+# Aryaman 2026-10-08: the verse must come across confident — the god standing behind
+# its word, there for the user. Replaces the L_VERSE directive for V20 only: no opening
+# line describing their pain, no advice in this reply, and the closing question asks
+# what they want to happen (the goal), so the advice after it can act on that.
+_V20_VERSE_NOTE = (
+    "\n\n[YOUR WORD — this reply carries your verse. Do NOT open by describing their pain or "
+    "feelings back to them. Give ONE verse from the CONTEXT passages whose meaning speaks to "
+    "their problem, in the '> ' format with its translation (the FIRST '> ' line is the "
+    "ORIGINAL Sanskrit shloka in DEVANAGARI script — whatever language the user writes in — "
+    "copied from the passage, or the exact verse you know word for word; NEVER compose, guess "
+    "or translate into Sanskrit — if you do not know that verse exactly, quote the passage's "
+    "own words in its own script instead; never only Roman letters. If your scripture is not "
+    "Sanskrit, quote it as written; the quoted TRANSLATION line is in the user's language — "
+    "Hinglish chat → Hinglish, Hindi → Hindi, English → English — rendered from the passage, "
+    "never copied in another language). Then speak as the god who stands behind this word: "
+    "with certainty, in your own voice, tell them this word is yours and you are keeping it "
+    "for them now, in THIS problem (name it in their own words). Sure and close, never hedged, "
+    "never a promised outcome or date. No advice and no task in this reply. End with ONE "
+    "question, in your own words, asking what they want to happen now with this problem. "
+    "A verse is REQUIRED in this reply; only if EVERY passage is battle, ritual detail or "
+    "praise with no comfort in it, give no verse — do not mention it, just stand with them "
+    "and ask that question.]"
 )
 _V20_VERSE_TIE_NOTE = (
     "\n\n[THE VERSE YOU GAVE THEM: \"{verse}\". Connect this reply to what that verse means for "
@@ -973,9 +1007,9 @@ _V20_VERSE_TIE_NOTE = (
 )
 _V20_VERSE_FIT_NOTE = (
     "\n\n[Choose the passage whose meaning speaks most directly to THEIR DETAILS. After the "
-    "verse, explain what it means for their exact situation — name it in their own words and "
-    "show how this verse applies to it. Self-check: if your explanation could follow this verse "
-    "for anyone else's problem, it is too general — rewrite it for this person.]"
+    "verse, what you say about your word must be about their exact situation — name it in "
+    "their own words. Self-check: if those lines could follow this verse for anyone else's "
+    "problem, they are too general — rewrite them for this person.]"
 )
 _V20_ADVICE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY, chat_flow.C_TALK_OFFER)
 _V20_AFTER_VERSE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY,
@@ -1023,10 +1057,121 @@ def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict
         notes += _V20_VERSE_FIT_NOTE
     if base in _V20_ADVICE_STAGES:
         notes += _V20_ADVICE_NOTE
+    if base in _V20_BODYCARE_STAGES:
+        notes += _V20_NO_BODYCARE_NOTE
     verse = _given_verse(history)
     if verse and base in _V20_AFTER_VERSE_STAGES:
         notes += _V20_VERSE_TIE_NOTE.format(verse=verse)
     return notes
+
+
+# ── V20 code guards on the reply (Aryaman 2026-10-08) ────────────────────────
+# Prompt rules alone let "eat a simple meal" and "Have you spoken to a friend or
+# eaten anything today?" through, so these run on the streamed text itself.
+# Each group: (what the god must not advise, what in the USER's words makes it
+# their real topic — then the god may talk about it).
+_V20_BODYCARE_STAGES = (chat_flow.C_VERSE, chat_flow.V_TALK, chat_flow.V_NOTALK,
+                        chat_flow.V_STAY, chat_flow.C_TALK_OFFER)
+_V20_BODYCARE_GROUPS: tuple[tuple[re.Pattern, re.Pattern], ...] = tuple(
+    (re.compile(advice, re.I), re.compile(topic, re.I)) for advice, topic in (
+        (   # food
+            r"\b(eat|eaten)\b|\b(simple|light|proper|warm|small)\s+meal\b|\bnourish\w*"
+            r"|\bkhana\s+kha\w*|\bkuch\s+kha\w*|\bkha\s?(lo|lena|liya)\b|खाना\s*खा|कुछ\s*खा|खा\s*लो",
+            r"\b(eat|ate|eaten|eating|food|meals?|hungry|starv\w*|fast|fasting|vrat|upvaa?s|"
+            r"khana|khane|khaya|bhook\w*|bhukh\w*|langar|bhandara)\b|खाना|खाने|भूख|व्रत|उपवास",
+        ),
+        (   # water
+            r"\b(drink|sip)\w*\b[^.?!।]{0,25}\bwater\b|\bglass of water\b|\bpaani\s+(pi|pee)\w*"
+            r"|पानी\s*पि|पानी\s*पी",
+            r"\bwater\b|\bpaani\b|पानी",
+        ),
+        (   # sleep, rest
+            r"\b(get|try\s+to|go\s+to|some|good|enough|proper)\s+(some\s+)?sleep\b"
+            r"|\bsleep\s+(early|well|tonight|now)\b|\b(take\s+a\s+)?nap\b"
+            r"|\b(get|take|some)\s+(some\s+)?rest\b|\brest\s+(your|tonight|today|now|for|a\s+while)\b"
+            r"|\blet\s+yourself\s+rest\b|\bso\s+ja\w*|\bneend\s+(lo|le|poori)\w*"
+            r"|\baa?raa?m\s+(kar|karo|karna|kar\s+lo)\b|सो\s*जा|नींद|आराम\s*कर",
+            r"\b(sleep\w*|slept|tired|rest|awake|night|neend|insomnia|thak\w*|jaag\w*|"
+            r"raat\s+bhar|raat\s+ko|so\s+nahi|so\s+nhi)\b|नींद|थक|जाग|रात\s*भर|रात\s*को",
+        ),
+        (   # a walk
+            r"\b(take|go\s+for|go\s+on)\s+(a\s+)?(short\s+|little\s+|quiet\s+|long\s+)?(walk|stroll)\b"
+            r"|\bstep\s+outside\b|\bfresh\s+air\b|\btehel\w*|\btahal\w*|टहल",
+            r"\b(walk|exercise|gym)\b",
+        ),
+        (   # breathing
+            r"\b(deep|slow)\s+breath\w*|\bbreathe\b|\bgehri\s+saa?ns\w*|गहरी\s*सा",
+            r"\b(breath\w*|saans|panic|anxiety)\b",
+        ),
+        (   # journaling
+            r"\bjournal\w*|\bwrite\s+(down\s+)?(your|how\s+you)\s+feel\w*",
+            r"\b(journal|diary)\b",
+        ),
+        (   # "call a friend / someone you trust"
+            r"\b(trusted|close)\s+friend|\b(call|talk\s+to|speak\s+to|spoken\s+to|reach\s+out\s+to)"
+            r"\s+(a|your|one)\s+(trusted\s+|close\s+|good\s+)?(friend|someone)\b|\bsomeone\s+you\s+trust\b"
+            r"|\bdost\s+se\s+baat|\bkisi\s+apne\s+se|दोस्त\s*से\s*बात|किसी\s*अपने\s*से",
+            r"\b(friends?|dost\w*|yaar|saheli|bestie|bff)\b|दोस्त|सहेली",
+        ),
+    )
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
+
+
+def _v20_bodycare_patterns(user_text: str) -> list[re.Pattern]:
+    """The body-care advice patterns that apply in this chat — a group is left out
+    when it is the user's own topic ("I can't sleep", "my friend…")."""
+    return [advice for advice, topic in _V20_BODYCARE_GROUPS if not topic.search(user_text or "")]
+
+
+def _v20_clean_line(line: str, patterns: list[re.Pattern]) -> str:
+    """Drop every sentence of a prose line that gives body-care advice. Verse lines
+    ('> ') pass untouched. Returns "" when nothing is left."""
+    if not patterns or line.lstrip().startswith(">"):
+        return line
+    sentences = _SENTENCE_SPLIT_RE.split(line)
+    kept = [s for s in sentences if not any(p.search(s) for p in patterns)]
+    if len(kept) == len(sentences):
+        return line
+    return " ".join(s.strip() for s in kept if s.strip())
+
+
+def _v20_strip_questions(line: str) -> str:
+    """Remove the question sentences from a line (a later line carries the one question)."""
+    if line.lstrip().startswith(">") or "?" not in line:
+        return line
+    kept = [s for s in _SENTENCE_SPLIT_RE.split(line) if not s.rstrip().endswith(("?", "？"))]
+    return " ".join(s.strip() for s in kept if s.strip())
+
+
+def _v20_last_question_only(line: str) -> str:
+    """Inside one line, keep only the LAST question sentence (one question per reply)."""
+    if line.lstrip().startswith(">") or line.count("?") < 2:
+        return line
+    sentences = _SENTENCE_SPLIT_RE.split(line)
+    q_idx = [i for i, s in enumerate(sentences) if s.rstrip().endswith(("?", "？"))]
+    drop = set(q_idx[:-1])
+    return " ".join(s.strip() for i, s in enumerate(sentences) if i not in drop and s.strip())
+
+
+# When a guard removed the closing question (or the model forgot it): one per step.
+_V20_FALLBACK_QUESTIONS: dict[str, dict[str, str]] = {
+    chat_flow.C_VERSE: {"en": "What do you want to happen now?",
+                        "hi-en": "Ab tumhara mann kya chahta hai, aage kya ho?",
+                        "hi": "अब तुम्हारा मन क्या चाहता है, आगे क्या हो?"},
+    chat_flow.V_TALK: {"en": "What will your first step be this week?",
+                       "hi-en": "Is hafte isme pehla kadam kya hoga?",
+                       "hi": "इस हफ़्ते इसमें पहला कदम क्या होगा?"},
+}
+_V20_FALLBACK_QUESTIONS[chat_flow.V_NOTALK] = _V20_FALLBACK_QUESTIONS[chat_flow.V_TALK]
+_V20_FALLBACK_QUESTIONS[chat_flow.V_STAY] = _V20_FALLBACK_QUESTIONS[chat_flow.V_TALK]
+
+
+def _v20_fallback_question(stage: str | None, language: str, text: str) -> str:
+    lines = _V20_FALLBACK_QUESTIONS.get(chat_flow.base_stage(stage) or "")
+    if not lines or not _needs_wisdom_question(text):
+        return ""
+    return lines.get((language or "en").lower(), lines["en"])
 
 
 _V20_VOICE_NOTE = (
@@ -1591,7 +1736,7 @@ def _v20_note(stage: str, card: dict | None) -> str:
                 "Hinglish), in your own words, built from: " + (summary or "what they told you")
                 + ". No question — the system adds one after your sentence. No verse, no practice.]")
     if base == chat_flow.C_VERSE:
-        return _STAGE_DIRECTIVES[chat_flow.L_VERSE]
+        return _V20_VERSE_NOTE
     if base == chat_flow.V_TALK:
         return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + _V20_TALK.get(suf, _V20_TALK["reflect"])
                 + " If they asked something, answer it first; if they shared something new and heavy, "
@@ -2988,6 +3133,55 @@ class LLMService:
         supp_buf = ""   # accumulates text while we haven't decided to suppress
         suppressing = False
 
+        # V20 reply guards (Aryaman 2026-10-08): no body-care advice, one question.
+        # Lines are released whole (never a half line). From the first question on,
+        # lines are held until the end: if a later line asks again, the earlier
+        # question is cut (one question per reply).
+        v20_guard = bool(
+            v20_flow and chat_flow.base_stage(stage_used) in _V20_BODYCARE_STAGES
+            and not chat_flow.is_safety_signal(query)
+        )
+        # A topic is free when the user raised it, or when the practice given in this
+        # chat brought it in (a vrat's food rules are never "body-care advice").
+        v20_patterns = _v20_bodycare_patterns(" ".join(
+            [m.get("content") or "" for m in history if m.get("role") == "user"
+             or chat_flow.base_stage(m.get("stage")) == chat_flow.PRACTICE] + [query]
+        )) if v20_guard else []
+        v20_state: dict = {"held": None}     # list of held lines (with their newlines)
+
+        def _v20_take(line: str, final: bool = False) -> str:
+            """Text to emit now for one complete line (final=True: the reply's last bit)."""
+            if not v20_guard:
+                return line if final else line + "\n"
+            end = "" if final else "\n"
+            held = v20_state["held"]
+            verse = line.lstrip().startswith(">")
+            if line.strip() and not verse:
+                cleaned = _v20_last_question_only(_v20_clean_line(line, v20_patterns))
+                if cleaned != line:
+                    logger.info("v20_reply_guard", stage=stage_used, dropped=line[:160])
+                if not cleaned.strip():
+                    if final and held is not None:
+                        v20_state["held"] = None
+                        return "".join(held)
+                    return ""
+                line = cleaned
+            if not verse and "?" in line:
+                out = ""
+                if held is not None:      # an earlier question: keep its line, cut the question
+                    out = re.sub(r"\n{3,}", "\n\n", "".join(
+                        _v20_strip_questions(h.rstrip("\n")) + ("\n" if h.endswith("\n") else "")
+                        for h in held)).lstrip("\n")
+                v20_state["held"] = None if final else [line + end]
+                return out + line if final else out
+            if held is not None:
+                held.append(line + end)
+                if final:
+                    v20_state["held"] = None
+                    return "".join(held)
+                return ""
+            return line + end
+
         served: dict = {}
         try:
             draining = False
@@ -3015,17 +3209,19 @@ class LLMService:
                         # answer line (not just a blank line).
                         if line.strip() and _ANSWER_START_RE.match(line) and not _SUPPRESS_RE.match(line):
                             suppressing = False
-                            safe_to_emit += line + "\n"
+                            safe_to_emit += _v20_take(line)
                         # otherwise keep dropping
                     elif _SUPPRESS_RE.match(line):
                         suppressing = True        # start of a thought block — drop it
                     else:
-                        safe_to_emit += line + "\n"
+                        safe_to_emit += _v20_take(line)
 
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if suppressing:
+                    if v20_guard:
+                        pass              # V20 guards: hold a half line until it is complete
+                    elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
                             suppressing = False
                             safe_to_emit += supp_buf
@@ -3105,12 +3301,33 @@ class LLMService:
                 tail = supp_buf if not suppressing else ""
                 if tail.lstrip().lower().startswith("[system adds"):
                     tail = ""             # copied from the worked examples — never shown
+                if v20_guard and not draining:
+                    tail = _v20_take(tail, final=True) if tail.strip() else ""
                 if draining:
                     tail = drain_buf + tail
                 if tail.strip():
                     token_count += 1
                     emitted_text += tail
                     yield tail
+
+            # V20: a question line still held at the end is the reply's one question.
+            if v20_state["held"] is not None:
+                sep = "" if not emitted_text or emitted_text.endswith("\n\n") else (
+                    "\n" if emitted_text.endswith("\n") else "\n\n")
+                tail = sep + "".join(v20_state["held"]).rstrip("\n")
+                v20_state["held"] = None
+                token_count += 1
+                emitted_text += tail
+                yield tail
+            # V20: a guard cut the closing question (or the model forgot it) — add one.
+            v20_q = _v20_fallback_question(stage_used, chat_lang, emitted_text) if v20_guard else ""
+            if v20_q:
+                tail = ("" if emitted_text.endswith("\n\n") else
+                        "\n" if emitted_text.endswith("\n") else "\n\n") + v20_q
+                token_count += 1
+                emitted_text += tail
+                logger.info("v20_question_appended", stage=stage_used)
+                yield tail
 
             # WISDOM SAFETY NET — runs whether the stream ended naturally or the
             # word cap broke out of the loop above, so a capped reply cannot lose
