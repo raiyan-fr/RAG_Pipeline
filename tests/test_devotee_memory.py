@@ -60,9 +60,8 @@ def _convo(n_user):
 def test_should_update_moments():
     assert not devotee_memory.should_update(_convo(1), "mood")          # a lone "hi" session
     assert devotee_memory.should_update(_convo(2), "mood")              # problem usually named
-    assert not devotee_memory.should_update(_convo(3), "mood")
-    assert devotee_memory.should_update(_convo(4), "mood")
-    assert not devotee_memory.should_update(_convo(5), "mood")
+    assert devotee_memory.should_update(_convo(3), "mood")              # every message after
+    assert devotee_memory.should_update(_convo(5), "mood")
     assert devotee_memory.should_update(_convo(8), "explain")
     assert devotee_memory.should_update(_convo(3), "practice")          # the remedy turn, always
 

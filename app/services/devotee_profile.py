@@ -10,8 +10,9 @@
 #     _lang_from_other_gods) — a new god should know what to call them;
 #   - facts are a structured dataset (kind + value), queryable later, instead of
 #     prose that blurs on every rewrite.
-# Each fact carries the god it was told to; only that god's facts are injected
-# into its chat (see facts_for_god), matching devotee_memory's per-deity privacy.
+# Each fact carries the god it was told to, but EVERY god sees all of them (see
+# facts_for_god): the gods know the person's life. Only the running note
+# (devotee_memory — problems, remedies) stays per deity.
 #
 # NAME: registered_name comes from the server (users/{uid}.name, sent on a
 # session's first message). preferred_name wins when the devotee asks to be
@@ -98,8 +99,16 @@ async def save_registered_name(db: AsyncClient, uid: str, name: str) -> None:
         logger.warning("devotee_profile_save_failed", uid=uid, error=str(exc))
 
 
-def facts_for_god(profile: dict, god: str | None) -> list[dict]:
-    return [f for f in profile.get("facts") or [] if f.get("god") == god]
+def facts_for_god(profile: dict, god: str | None = None) -> list[dict]:
+    """Every fact the devotee told ANY god, so each god knows their life. Same
+    (kind, value) told to two gods shows once; a single-valued kind keeps the newest."""
+    out: list[dict] = []
+    for f in profile.get("facts") or []:  # stored oldest -> newest
+        kind, value = f.get("kind"), (f.get("value") or "").lower()
+        out = [o for o in out if not (o.get("kind") == kind and (
+            kind in _SINGLE_KINDS or (o.get("value") or "").lower() == value))]
+        out.append(f)
+    return out
 
 
 def merge_facts(old: list[dict], new: list[dict], god: str, today: str) -> list[dict]:

@@ -841,10 +841,13 @@ def _memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datet
         "remember a friend's life. NEVER say you have notes or a memory, and never "
         "invent anything not written here.\n"
         f"{when}{memory.strip()}\n"
-        "IF their first message is only a greeting or small talk, open by warmly asking "
-        "how the problem from last time has been, and whether they kept up the remedy "
-        "you gave. IF they have brought something new, meet that first — touch the past "
-        "only if it connects."
+        "Compare every date above with TODAY. IF their first message is only a greeting "
+        "or small talk, open with the one thing from last time that matters most, by its "
+        "name — an interview, exam, illness, a person: if its date has passed, ask how it "
+        "went (\"Infosys ka interview kaisa gaya?\"); if it is still coming, say you "
+        "remember it and bless them for it. Ask about the remedy only if one is listed. "
+        "IF they have brought something new, meet that first; if something from last time "
+        "had a date that has now passed, ask about it in ONE short line at the end."
     )
 
 # Appended in the mood flow when the deity's previous reply ended on a question:
