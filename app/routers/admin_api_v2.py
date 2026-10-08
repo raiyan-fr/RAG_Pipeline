@@ -1669,9 +1669,16 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # never breaks. The sources frame then reports the real chunk count, which
         # is what tells you whether retrieval actually returned anything.
         chunks: list = []
+        v19_plan = None
         try:
             if await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="test"):
                 from app.services.retrieval import build_contextual_query  # noqa: PLC0415
+                # V19 preview: plan the turn (problem card) as the live /ws/chat path does.
+                try:
+                    v19_plan = await llm_svc.plan_v19_turn(
+                        req.query, history, flow_profile_id=req.profile_id or None)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("prompt_test_v19_plan_failed", error=str(exc))
                 retrieval_query = build_contextual_query(req.query, history)
                 chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
                 logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
@@ -1740,6 +1747,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 apply_production_model=False,
                 stage_result=stage_result,
                 flow_profile_id=req.profile_id,
+                v19_plan=v19_plan,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"

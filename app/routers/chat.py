@@ -57,6 +57,7 @@ from app.models.schemas import (
 )
 from app.services import chat_settings_service, devotee_memory, devotee_profile, safety
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
+from app.services.chat_flow import base_stage as chat_flow_base_stage
 from app.services.llm import (
     _sanitize_response_citations,
     _sanitize_response_conduct,
@@ -319,6 +320,14 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # the persona's own scripture guards still hold. When chunks come
                 # back, the downstream sources frame and the citation sanitizer
                 # activate automatically.
+                # V19: plan the turn (problem card, visit record). Verse search is
+                # unchanged — it still uses build_contextual_query below. None for
+                # every other prompt version (one cached profile read).
+                v19_plan = None
+                try:
+                    v19_plan = await llm_svc.plan_v19_turn(query, history, uid=uid, god=god)
+                except Exception as exc:  # noqa: BLE001 — never block a turn on planning
+                    logger.warning("v19_plan_failed", error=str(exc))
                 chunks: list = []
                 try:
                     rag_enabled = await chat_settings_service.resolve_rag_enabled(
@@ -364,7 +373,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     memory_lang=devotee_lang,
                     devotee_name=devotee_name,
                     devotee_facts=devotee_profile.facts_for_god(profile, god),
-                    stage_result=stage_result
+                    stage_result=stage_result,
+                    v19_plan=v19_plan,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
@@ -463,6 +473,22 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # turns took the early `continue` above and never reach here.
                 if uid and god and stage_result.get("memory"):
                     db = get_firestore_client()
+                    # V19 visit record, written by code: the confirmed problem and
+                    # verse reference on the verse turn, the practice on its turn.
+                    if v19_plan is not None:
+                        v_stage = chat_flow_base_stage(stage_result.get("stage"))
+                        card = stage_result.get("v19_card") or {}
+                        ref = devotee_memory.verse_reference(answer)
+                        if v_stage == "c_verse" and ref:
+                            asyncio.create_task(devotee_memory.save_visit(
+                                db, uid, god, last_problem=card.get("summary", ""),
+                                last_verse_ref=ref,
+                            ))
+                        elif v_stage == "practice":
+                            asyncio.create_task(devotee_memory.save_visit(
+                                db, uid, god, last_practice=answer[:600],
+                                last_practice_at=datetime.now(timezone.utc),
+                            ))
                     if not history:  # first message of a session: "last spoke N days ago",
                         # and the previous session gets its one-off summary row
                         asyncio.create_task(devotee_memory.start_session(
