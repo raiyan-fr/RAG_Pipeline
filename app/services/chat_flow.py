@@ -838,11 +838,67 @@ def decide_v20_stage(
             return C_CONFIRM
         return f"{V_ASK}:invite" if "invite" not in asked_slots else C_CONFIRM
     missing = card_missing(card)
-    if asked >= V20_ASK_CAP or not missing:
+    if asked >= V20_ASK_CAP:
         return C_CONFIRM
-    if "invite" not in asked_slots:
+    # People (Aryaman, 2026-10-08, hard rule): a friend/equal → ask the name; a
+    # senior → ask what they CALL them (brings back "Sharma sir", "Raju bhaiya");
+    # family → never ask, use the user's own word. Asked once, right after "who".
+    name_ask = v20_name_question(card)
+    need_name = bool(name_ask) and not ({"name", "callname"} & asked_slots)
+    if not missing and not need_name:
+        return C_CONFIRM
+    if "invite" not in asked_slots and missing:
         return f"{V_ASK}:invite"
+    # What, who and when come first (Aryaman's rule); the name question fits in
+    # only while there is still room inside the 4-question limit.
     for slot in CARD_SLOTS:
         if slot in missing and slot not in asked_slots:
             return f"{V_ASK}:{slot}"
+    if need_name:
+        return f"{V_ASK}:{name_ask}"
     return C_CONFIRM
+
+
+# ── People: who the person is, and whether to ask their name ──────────────────
+# HARD RULES (Aryaman, 2026-10-08). The helper writes "who" in simple English;
+# Hinglish and Hindi words are listed too in case it keeps the user's word.
+_FAMILY = _v20_set(
+    "mother mom mum mummy mummi mamma maa ma mata father dad daddy papa pita pitaji wife "
+    "husband pati patni spouse brother bhai bhaiya sister behen bahen didi son beta daughter beti "
+    "grandmother grandma dadi nani grandfather grandpa dada nana parents family children kids child "
+    "baby cousin saas sasur bhabhi jija devar nanad in-laws inlaws mother-in-law father-in-law "
+    "माँ मां मम्मी पापा पिता पत्नी पति भाई बहन दीदी बेटा बेटी दादी नानी दादा नाना सास ससुर भाभी परिवार"
+)
+_PEER = _v20_set(
+    "friend friends dost yaar girlfriend gf boyfriend bf partner lover colleague coworker co-worker "
+    "classmate roommate neighbour neighbor crush ex fiance fiancee bestie saheli दोस्त सहेली"
+)
+_SENIOR = _v20_set(
+    "boss manager supervisor teacher professor principal senior uncle aunty aunt landlord mentor "
+    "guru sir madam मालिक मैनेजर टीचर गुरु"
+)
+_RESPECT = _v20_set("ji jee sir madam mam sahab saheb bhaiya bhaiyya didi जी सर मैडम भैया दीदी साहब")
+_NAME_STOP = _v20_set(
+    "my his her their the a an and or of with to from at in no one else someone somebody person people "
+    "mera meri mere uska uski unka unki apna apni koi "
+    "मेरा मेरी मेरे उसका उसकी उनका उनकी अपना अपनी कोई"
+)
+
+
+def v20_name_question(card: dict | None) -> str | None:
+    """"name" (a friend or equal), "callname" (someone senior) or None (family,
+    nobody else, unknown role, or a name / respect form already given)."""
+    who = ((card or {}).get("who") or "").lower()
+    if not who or "no one else" in who:
+        return None
+    words = _v20_tokens(who.replace("-", " ")) + [_squeeze(w) for w in re.findall(r"[a-z]+-[a-z-]+", who)]
+    if any(w in _RESPECT for w in words):
+        return None                                   # "Sharma sir" — they already said it
+    roles = _FAMILY | _PEER | _SENIOR
+    if any(w not in roles and w not in _NAME_STOP and not w.isdigit() for w in words):
+        return None                                   # a name is already there ("Rahul")
+    if any(w in _PEER for w in words):
+        return "name"
+    if any(w in _SENIOR for w in words):
+        return "callname"
+    return None                                       # family only: never ask

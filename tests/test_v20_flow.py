@@ -3,6 +3,8 @@
 Each test is one moment in a conversation: the god's earlier replies (with the
 stage code recorded on them), the devotee's new message, and the problem card.
 """
+import pytest
+
 from app.services import chat_flow as cf
 from app.services.llm import _companion_fixed_line, _parse_card, _v20_note
 
@@ -31,17 +33,20 @@ def test_first_question_is_the_gentle_invitation():
 
 
 def test_then_only_the_missing_boxes_once_each_what_who_when():
-    # Aryaman, 2026-10-08: what, who and when before the verse.
+    # Aryaman, 2026-10-08: what, who and when before the verse; a senior → what you call them.
     assert decide([GREET, r("v_ask:invite")], "i lost my job", card("lost his job")) == "v_ask:who"
+    # what, who and when first; the name question only if there is room in the 4
     assert decide([GREET, r("v_ask:invite"), r("v_ask:who")], "my manager",
                   card("lost his job", "manager")) == "v_ask:when"
-    full = card("lost his job", "manager", "last friday")
-    assert decide([GREET, r("v_ask:invite"), r("v_ask:who"), r("v_ask:when")], "last friday", full) == cf.C_CONFIRM
+    assert decide([GREET, r("v_ask:invite"), r("v_ask:who"), r("v_ask:when")], "last friday",
+                  card("lost his job", "manager", "last friday")) == cf.C_CONFIRM
+    assert decide([GREET, r("v_ask:invite")], "my manager, last friday",
+                  card("lost his job", "manager", "last friday")) == "v_ask:callname"
 
 
 def test_full_story_in_one_message_goes_straight_to_check():
-    full = card("lost his job", "manager", "last friday")
-    assert decide([GREET], "my manager let me go last friday", full) == cf.C_CONFIRM
+    full = card("lost his job", "Sharma sir", "last friday")
+    assert decide([GREET], "Sharma sir let me go last friday", full) == cf.C_CONFIRM
 
 
 def test_dont_know_never_restarts_the_questions():
@@ -225,3 +230,35 @@ def test_specific_notes_have_no_example_sentences_to_copy():
     for note in (llm._V20_DETAILS_NOTE, llm._V20_ADVICE_NOTE, llm._V20_VERSE_TIE_NOTE,
                  llm._V20_VERSE_FIT_NOTE):
         assert "e.g." not in note and "for example" not in note.lower()
+
+
+# ── People — HARD RULES (Aryaman, 2026-10-08) ────────────────────────────────
+@pytest.mark.parametrize("who,expected", [
+    ("friend", "name"), ("my friend", "name"), ("girlfriend", "name"), ("colleague", "name"),
+    ("दोस्त", "name"), ("उसका दोस्त", "name"),
+    ("manager", "callname"), ("boss", "callname"), ("teacher", "callname"),
+    ("mother", None), ("wife", None), ("papa", None), ("mother-in-law", None), ("माँ", None),
+    ("friend Rahul", None), ("Sharma sir", None), ("Raju bhaiya", None), ("no one else", None), ("", None),
+])
+def test_who_decides_the_name_question(who, expected):
+    assert cf.v20_name_question({"who": who}) == expected
+
+
+def test_friend_gets_a_name_question_right_after_who():
+    c = card("betrayed by friend", "friend", "last week")
+    assert decide([GREET, r("v_ask:invite")], "my friend betrayed me last week", c) == "v_ask:name"
+
+
+def test_senior_gets_what_do_you_call_them():
+    c = card("fired", "manager", "last friday")
+    assert decide([GREET, r("v_ask:invite")], "my manager fired me last friday", c) == "v_ask:callname"
+
+
+def test_family_is_never_asked_a_name():
+    c = card("mother is sick", "mother", "since monday")
+    assert decide([GREET, r("v_ask:invite")], "my mother is sick since monday", c) == cf.C_CONFIRM
+
+
+def test_name_asked_once_then_moves_on():
+    c = card("fired", "manager", "last friday")
+    assert decide([GREET, r("v_ask:invite"), r("v_ask:callname")], "dont know", c) == cf.C_CONFIRM
