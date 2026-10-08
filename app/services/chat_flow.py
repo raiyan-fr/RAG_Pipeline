@@ -632,8 +632,98 @@ def v20_offer_variant(seed_text: str, nth_offer: int) -> int:
     return (_v20_seed(seed_text) + nth_offer) % 3
 
 
+# ── V20 reads English, Hinglish and Hindi alike, typos included ──────────────
+# Aryaman, 2026-10-08: testers chatting in Hinglish got a different flow. The shared
+# word lists above missed "bata do", "hn", "pata ni", "rehne do", "चलता हूँ", "yess"…
+# (65/92 in a three-language check), and "kya karu / what should I do" jumped
+# straight to the practice. These lists are V20's own, so no other version changes.
+def _squeeze(word: str) -> str:
+    """'yesss' → 'yes', 'noo' → 'no', 'byee' → 'bye' (typos with doubled letters)."""
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def _v20_tokens(text: str) -> list[str]:
+    t = (text or "").lower().replace("'", "").replace("’", "")
+    return [_squeeze(w) for w in re.findall(r"[a-z]+|[ऀ-ॿ]+|\d+", t)]
+
+
+def _v20_norm(text: str) -> str:
+    return " " + " ".join(_v20_tokens(text)) + " "
+
+
+def _v20_set(words: str) -> frozenset:
+    return frozenset(_squeeze(w) for w in words.split())
+
+
+_V20_YES = _v20_set(
+    "yes yea yeah yep yup ya ok okay k sure please tell go ahead "
+    "haan han ha hn hnji hanji haanji ji jee theek thik thk tik sahi bilkul zaroor zarur jarur "
+    "batao btao bata bataiye bataye batado chalo chalega hoga karunga karungi kar lunga lungi "
+    "हाँ हां हा जी ठीक सही बिल्कुल ज़रूर जरूर बताओ बताइए बताइये करूँगा करूंगा करूँगी चलेगा"
+)
+_V20_NO = _v20_set(
+    "no nope nah not nahi nahin nhi ni nai na mat rehne rhne "
+    "नहीं नही ना मत रहने"
+)
+_V20_HARD_NO = _v20_set("no not nahi nahin nhi mat rehne rhne नहीं नही मत रहने")
+_V20_DONT_KNOW = tuple(_v20_norm(p) for p in (
+    "dont know", "do not know", "dunno", "idk", "not sure", "no idea",
+    "pata nahi", "pata nhi", "pata ni", "pata nai", "pta nahi", "pta nhi", "pta ni",
+    "nahi pata", "nhi pata", "ni pata", "kya pata", "malum nahi", "maloom nahi", "malum nhi",
+    "पता नहीं", "पता नही", "मालूम नहीं", "क्या पता", "नहीं पता",
+))
+_V20_GOODBYE = tuple(_v20_norm(p) for p in (
+    "bye", "goodbye", "gn", "good night", "alvida", "shubh ratri", "tata",
+    "chalta", "chalti", "chalte", "phir milenge", "fir milenge",
+    "अलविदा", "शुभ रात्रि", "चलता", "चलती", "चलते", "फिर मिलेंगे",
+))
+# Only an explicit ask for a practice skips ahead to it. "What should I do / kya
+# karu / क्या करूँ" asks for ADVICE — the god advises at the current step.
+_V20_PRACTICE_ASK = re.compile(
+    r"\b(upay|upaay|upaya|upai|mantra|mantr|mantar|puja|pooja|jaap|jap|vrat|remedy|remedies|"
+    r"ritual|chant)\b|उपाय|मंत्र|मन्त्र|पूजा|जाप|व्रत",
+    re.IGNORECASE,
+)
+
+
+def v20_is_no(text: str) -> bool:
+    w = _v20_tokens(text)
+    if not w or w[:2] in (["no", "one"], ["no", "body"]):   # "no one talks to me" is the problem
+        return False
+    # "batao na", "haan ni": a Hinglish "na"/"ni" after a yes is "please", not a no —
+    # only a real negative ("theek nahi", "haan par mat batao") turns a yes into a no.
+    if w[0] in _V20_YES and not any(x in _V20_HARD_NO for x in w):
+        return False
+    return w[0] in _V20_NO or (len(w) <= 4 and any(x in _V20_NO for x in w) and not v20_is_yes_only(w))
+
+
+def v20_is_yes_only(w: list[str]) -> bool:
+    return bool(w) and all(x in _V20_YES for x in w)
+
+
+def v20_is_yes(text: str) -> bool:
+    w = _v20_tokens(text)
+    if not w or w[0] in _V20_NO:
+        return False
+    return w[0] in _V20_YES or (len(w) <= 4 and any(x in _V20_YES for x in w))
+
+
+def v20_is_dont_know(text: str) -> bool:
+    n = _v20_norm(text)
+    return len(_v20_tokens(text)) < DETAIL_WORDS and any(p in n for p in _V20_DONT_KNOW)
+
+
+def v20_is_goodbye(text: str) -> bool:
+    n = _v20_norm(text)
+    return len(_v20_tokens(text)) <= 6 and any(p in n for p in _V20_GOODBYE)
+
+
+def v20_asks_practice(text: str) -> bool:
+    return bool(_V20_PRACTICE_ASK.search(text or ""))
+
+
 def _v20_yes(text: str) -> bool:
-    return is_yes(text) or bool(_BATAO.search(text or ""))
+    return v20_is_yes(text)
 
 
 def card_missing(card: dict | None) -> list[str]:
@@ -673,7 +763,7 @@ def decide_v20_stage(
     """
     if _session_flagged(deity_replies):
         return OPEN
-    if is_goodbye(query):
+    if v20_is_goodbye(query):
         return C_CLOSE
     replies = [r for r in deity_replies if r.get("stage") != ACK]
     stages = [r.get("stage") or "" for r in replies]
@@ -695,7 +785,7 @@ def decide_v20_stage(
     verse_tries = sum(b == C_VERSE for b in bases)
     verse_shown = any(_has_verse(r.get("content") or "") for r in replies)
     if verse_tries or verse_shown:
-        if is_remedy_ask(query):
+        if v20_asks_practice(query):                   # an explicit upay/mantra/puja ask only
             return PRACTICE
         verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
         if (not verse_landed and verse_tries == 1 and last_base == V_TALK
@@ -703,7 +793,7 @@ def decide_v20_stage(
             return C_VERSE                             # the passages didn't fit: retry once
         offers = sum(b == C_TALK_OFFER for b in bases)
         if last_base == C_TALK_OFFER:
-            if _v20_yes(query) and not is_no(query):
+            if v20_is_yes(query) and not v20_is_no(query):
                 return PRACTICE
             return _v20_talk(V_NOTALK, bases, seed_text)
         if offers:                                     # they declined earlier
@@ -727,13 +817,13 @@ def decide_v20_stage(
 
     # ── the check ────────────────────────────────────────────────────────────
     if last_base == C_CONFIRM:
-        if not is_no(query):
+        if not v20_is_no(query):
             return C_VERSE
         if len(_words(query)) >= DETAIL_WORDS:
             return C_CONFIRM                           # "no, it's that …" → check again
         return f"{V_ASK}:missed"
 
-    if is_remedy_ask(query) and len(_words(query)) < 8:
+    if v20_asks_practice(query) and len(_words(query)) < 8:
         return C_FIND_ASK_FIRST                        # problem first, then the practice
 
     # ── understand: WHAT happened, WHO is involved, WHEN — before the verse ─
