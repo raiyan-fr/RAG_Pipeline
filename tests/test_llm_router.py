@@ -646,3 +646,61 @@ async def test_v17_no_verse_note_until_the_verse_moment():
     landed = early + [{"role": "user", "content": "boss ne daanta"},
                       {"role": "assistant", "content": "> श्लोक\n> — Gita\n\"t\"\nKab se?", "stage": "l_verse"}]
     assert "only know how they feel, no verse yet" not in await sent_for("roz hota hai", landed)
+
+
+@pytest.mark.asyncio
+async def test_system_adds_as_last_line_never_reaches_the_devotee():
+    # Live Preview 2026-10-08 (V19): the copied line was the reply's LAST line,
+    # with no newline after it, so the line filter never saw it.
+    text = ("Taking time on Sunday is a good choice.\n"
+            "[system adds: \"Would you like a practice to help with this?\"]")
+    class NoTrailingNewline(ScriptedProvider):
+        async def stream(self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False):
+            self.last_messages = messages
+            for piece in (self._text[:45], self._text[45:70], self._text[70:]):
+                yield piece
+
+    svc = _service([NoTrailingNewline("gemini", text)], glm_languages=())
+    out = "".join([d async for d in svc.generate_stream(
+        "ok I can try that on sunday", [], [], "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+    assert "[system adds" not in out
+    assert "Taking time on Sunday" in out
+
+
+@pytest.mark.asyncio
+async def test_v19_runs_companion_turn_with_flow_note():
+    # V19 = Companion (V17) + the drawn flow: the V17 per-turn notes (language,
+    # length, no invented people) still apply, and the check gets "Is that right?".
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "hi"},
+               {"role": "assistant", "content": "How are you feeling today?"},
+               {"role": "user", "content": "my wife and I fight every day"},
+               {"role": "assistant", "content": "Kya hua?", "stage": "v_ask:want"}]
+    out = "".join([d async for d in svc.generate_stream(
+        "I just want peace at home again", [], history, "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+    turn = gemini.last_messages[-1]["content"]
+    assert "Never invent people or names" in turn          # V17 note still there
+    assert "LENGTH:" in turn
+    assert "SAY THEIR PROBLEM BACK" in turn                 # helper failed → check (V18 rule)
+    assert out.rstrip().endswith("Is that right?")
+
+
+@pytest.mark.asyncio
+async def test_v19_chips_get_the_users_words_and_never_invent():
+    class Chips(FakeProvider):
+        async def complete(self, *, messages, model=None, timeout=None):
+            self.prompt = messages[0]["content"]
+            return '["Parents", "My husband"]'
+
+    chips = Chips("openrouter")
+    svc = _service([chips], glm_languages=())
+    out = await svc.generate_suggestions(
+        "home", "Is it your parents, your husband, or your children?", "en",
+        history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v19=True)
+    assert out == ["Parents", "My husband"]
+    assert "NEVER INVENT" in chips.prompt and "not good | home" in chips.prompt

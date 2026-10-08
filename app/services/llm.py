@@ -764,27 +764,29 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v19"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v19"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v19"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion"})
+_V17_PROFILES = frozenset({"v17", "companion", "v19"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
-_COMPANION_PROFILES = frozenset({"v18", "v19"})
-# V19 = Aryaman's drawn flow (2026-10-08): the companion engine with a problem card
-# (what / who / want) gating the verse, rotating "make it theirs" moves, the
-# returning-devotee paths. Driven by chat_flow.decide_v19_stage; see _v19_directive.
+_COMPANION_PROFILES = frozenset({"v18"})
+# V19 = Companion (V17) exactly — prompt, voice, greeting, personas, memory — with
+# only the chat flow changed to Aryaman's drawing (2026-10-08): understand the
+# problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
+# it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
+# Code picks the step (chat_flow.decide_v19_stage); _v19_note says what it must do.
 _V19_PROFILES = frozenset({"v19"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
@@ -1279,7 +1281,7 @@ _COMPANION_FALLBACK_QUESTIONS: dict[str, dict[str, str]] = {
 def _companion_fallback_question(stage: str | None, language: str, text: str) -> str:
     """The question to append when a companion reply ended without one."""
     base = chat_flow.base_stage(stage) or ""
-    lines = _COMPANION_FALLBACK_QUESTIONS.get(base) or _V19_FALLBACK_QUESTIONS.get(base)
+    lines = _COMPANION_FALLBACK_QUESTIONS.get(base)
     if not lines or not _needs_wisdom_question(text):
         return ""
     return lines.get((language or "en").lower(), lines["en"])
@@ -1381,7 +1383,7 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
 
 # ── V19 flow: the per-step instructions ───────────────────────────────────────
 # chat_flow.decide_v19_stage picks the step (and, after ":", the box to ask
-# about or the move to make); _v19_directive renders that step's instruction
+# about or the move to make); _v19_note renders that step's instruction
 # with the problem card filled in. Same rules as the companion moves above
 # (_C_ASK / _C_ALWAYS); each step adds its own job, word cap and example
 # questions to copy the STYLE from. Spec: "V19 Flow Spec v1 (2026-10-08)".
@@ -1403,81 +1405,34 @@ _V19_OFFER_LINES: dict[str, list[str]] = {
     ],
 }
 
+# Each V19 step note says only WHAT this reply must do. HOW it sounds — the
+# deity's voice, "a loving elder, never a counsellor", the length, the language —
+# comes from the Companion prompt (V17) and its per-turn notes, which V19 runs
+# unchanged. So these notes never give their own voice rules or sample wording.
 _V19_ASK = {
-    "what": (
-        "You do not yet know WHAT HAPPENED — the situation or event behind how they feel. "
-        "Ask ONE plain question about that, not about the feeling. Examples of the style: "
-        "'What happened?' / 'Kya hua tha?' / 'When did this start?' / 'Ghar ki baat hai ya kaam ki?'"
-    ),
-    "who": (
-        "You know what happened. You do not yet know WHO is involved. Ask ONE plain question "
-        "about who this is with. Examples of the style: 'Is this with someone at home?' / "
-        "'Kiske saath hua yeh?' / 'Was it your manager who said this?'"
-    ),
-    "want": (
-        "You know what happened and who is involved. You do not yet know what THEY WANT to "
-        "happen. Ask ONE plain question about that. Examples of the style: 'What do you wish "
-        "would happen?' / 'Tum kya chahte ho, aage kya ho?' / 'What would make this better for you?'"
-    ),
-    "update": (
-        "They have come back about the SAME problem as last time. Ask ONE plain question about "
-        "what has changed since you last spoke. Examples of the style: 'What has changed since "
-        "we spoke?' / 'Tab se kya hua?' / 'Is it the same, or harder now?'"
-    ),
-    "missed": (
-        "You said their problem back and they said it was not right. In a few words, own it "
-        "gently (no long apology), then ask ONE plain question about what you missed. Examples "
-        "of the style: 'Tell me, what did I miss?' / 'Toh asal baat kya hai?'"
-    ),
+    "what": "You do not yet know WHAT HAPPENED — the situation behind how they feel. Ask about that.",
+    "narrow": ("They could not say what happened. Make it easy for them: ask ONE short question "
+               "that offers two or three concrete options built on their own words — e.g. 'home' → "
+               "your parents, your husband/wife, or your children; 'work' → your boss, a colleague, "
+               "or the work itself. Never repeat a question you already asked, in any wording."),
+    "who": "You know what happened. You do not yet know WHO is involved. Ask about that.",
+    "want": "You know what happened and who is involved. You do not yet know what they WANT to happen. Ask about that.",
+    "missed": "You said their problem back and they said it was not right. Ask what you missed.",
 }
 
 _V19_TALK = {
-    "reflect": (
-        "Ask which part of your verse feels true for them right now, or hardest to accept, "
-        "in their situation. Examples of the style: 'Which part of this feels closest to you?' / "
-        "'Isme se kya sabse mushkil lagta hai maanna?'"
-    ),
-    "tried": (
-        "Ask what they have already tried about their problem. Do not give advice in this "
-        "reply. Examples of the style: 'What have you tried so far?' / 'Ab tak tumne kya kiya "
-        "hai iske liye?' / 'Have you spoken to her about it?'"
-    ),
-    "step": (
-        "Give ONE small, real-world step for THEIR situation this week, that follows from your "
-        "verse: what to say, to whom, or what to do. Plain and certain, never a list. Then ask "
-        "if they can do it. Examples of the style: 'Can you do that this week?' / 'Kar paoge?'"
-    ),
-    "control": (
-        "Using your verse in a few words, show them the one part of this that is in their "
-        "hands and the part that is not. Then ask what they can do about the part in their "
-        "hands. Examples of the style: 'What is one thing in your hands here?' / 'Isme tumhare "
-        "haath mein kya hai?'"
-    ),
+    "reflect": "ask which part of your word feels true for them now, or hardest to accept, in their situation.",
+    "tried": "ask what they have already tried about it. No advice in this reply.",
+    "step": "give ONE small real-world step for THEIR situation this week (what to say, to whom, or what to do), then ask if they can do it.",
+    "control": "show them, through your word, the part of this that is in their hands and the part that is not; then ask what they can do about the part in their hands.",
 }
 
 _V19_STAY = {
-    "feel": (
-        "Ask how they feel about the problem now, compared to when they came today. Examples "
-        "of the style: 'How does it feel now?' / 'Ab mann kaisa hai?'"
-    ),
-    "step": (
-        "Give ONE more small, real-world step for their situation (what to say, to whom, or "
-        "what to do) — different from anything you already said. Then ask if they can do it."
-    ),
-    "other": (
-        "Ask about one part of their problem you have not talked about yet (a person they "
-        "mentioned, or what they want to happen). One plain question."
-    ),
-    "anything": (
-        "Ask if anything else is on their heart today. Examples of the style: 'Is anything "
-        "else on your heart today?' / 'Aur kuch hai mann mein?'"
-    ),
+    "feel": "ask how their heart feels about it now.",
+    "step": "give ONE more small real-world step for their situation, different from any you gave.",
+    "other": "ask about a part of their problem you have not talked about yet.",
+    "anything": "ask if anything else is on their heart today.",
 }
-
-_V19_RESPOND_FIRST = (
-    " If they asked you something, answer it plainly first. If they just told you something "
-    "new and heavy, stay with that instead: one line that meets it, then ask about it."
-)
 
 
 def _v19_card_line(card: dict | None) -> str:
@@ -1488,207 +1443,68 @@ def _v19_card_line(card: dict | None) -> str:
     return ("\n\n[WHAT YOU KNOW SO FAR (from their own words): " + "; ".join(parts) + "]") if parts else ""
 
 
-def _v19_directive(stage: str, card: dict | None, visit: dict | None) -> str:
-    """The instruction for ONE V19 step, appended last to the devotee's message."""
+def _v19_note(stage: str, card: dict | None) -> str:
+    """The flow note for ONE V19 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
-    visit = visit or {}
     summary = (card or {}).get("summary") or ""
-    last_problem = visit.get("last_problem") or ""
     if base == chat_flow.V_ASK:
-        return (
-            _v19_card_line(card)
-            + "\n\n[STEP — UNDERSTAND THEIR PROBLEM. AT MOST 30 WORDS. First, one short line that "
-            "shows you heard them, using one detail they gave (never repeat their message). Then: "
-            + _V19_ASK.get(suf, _V19_ASK["what"])
-            + (f" (Last time it was: {last_problem}.)" if suf == "update" and last_problem else "")
-            + " No verse. No practice." + _C_ASK + _C_ALWAYS
-        )
+        return (_v19_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
+                + _V19_ASK.get(suf, _V19_ASK["what"])
+                + " One question, the way you would ask it (see QUESTIONS). Begin by meeting their exact "
+                "words, or go straight to the question — never a general saying about life (no 'Home "
+                "can wear a heart down…', 'Trouble at home takes a toll…').]")
     if base == chat_flow.C_CONFIRM:
-        said = summary or "what they have told you"
-        if suf == chat_flow.DEEPEN and last_problem:
-            said = f"it is still about {last_problem}" + (f" — and now: {summary}" if summary else "")
-        return (
-            "\n\n[STEP — CHECK YOU UNDERSTOOD. AT MOST 25 WORDS. Write ONE sentence that starts "
-            "with 'So' ('Toh' in Hindi/Hinglish) and says their problem back in your own simple "
-            f"words, built from this: {said}. Include what happened, and who or what they want "
-            "if you know it. Never copy their sentence. Nothing else — NO question: the system "
-            "adds 'Is that right?' after your sentence. No verse. No practice." + _C_ALWAYS
-        )
+        return ("\n\n[SAY THEIR PROBLEM BACK — one sentence starting with 'So' ('Toh' in Hindi/"
+                "Hinglish), in your own words, built from: " + (summary or "what they told you")
+                + ". No question — the system adds one after your sentence. No verse, no practice.]")
     if base == chat_flow.C_VERSE:
-        deepen = ""
-        if suf == chat_flow.DEEPEN:
-            ref = visit.get("last_verse_ref") or ""
-            deepen = (
-                " THEY HAVE COME BACK ABOUT THE SAME PROBLEM. "
-                + (f"Last time you gave them {ref}. Do NOT give that verse again. " if ref else "")
-                + "Give a DIFFERENT verse that goes one step deeper on the same problem, and in "
-                "your warm line connect it to what you told them last time ('Last time I told "
-                "you… today, hear this too.')."
-            )
-        return (
-            (f"\n\n[THEIR PROBLEM, which they confirmed: {summary}]" if summary else "")
-            + _COMPANION_DIRECTIVES[chat_flow.C_VERSE].replace(
-                "(4) two plain sentences on what it means for THEIR problem",
-                "(4) two plain sentences on what it means for THEIR problem — name their "
-                "situation, not a general lesson",
-            )
-            + (("\n\n[" + deepen.strip() + "]") if deepen else "")
-        )
-    if base in (chat_flow.V_TALK, chat_flow.V_NOTALK):
-        lead = (
-            "\n\n[STEP — MAKE YOUR VERSE THEIRS. AT MOST 50 WORDS. Your verse is given; now turn "
-            "it into their real life. "
-            if base == chat_flow.V_TALK else
-            "\n\n[STEP — KEEP HELPING. AT MOST 50 WORDS. They do not want a practice now: respect "
-            "that completely, never mention it again unless they ask. Keep helping with their "
-            "problem. "
-        )
-        return (
-            lead + _V19_TALK.get(suf, _V19_TALK["reflect"]) + _V19_RESPOND_FIRST
-            + " No new verse. No practice, mantra or puja." + _C_ASK + _C_ALWAYS
-        )
+        return _STAGE_DIRECTIVES[chat_flow.L_VERSE]
+    if base == chat_flow.V_TALK:
+        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + _V19_TALK.get(suf, _V19_TALK["reflect"])
+                + " If they asked something, answer it first; if they shared something new and heavy, "
+                "stay with that instead. No new verse, no practice.]")
+    if base == chat_flow.V_NOTALK:
+        return ("\n\n[They do not want a practice now — never push it. Keep helping with their "
+                "problem: " + _V19_TALK.get(suf, _V19_TALK["step"])
+                + " If they asked something, answer it first. No new verse.]")
     if base == chat_flow.C_TALK_OFFER:
-        return (
-            "\n\n[STEP — BEFORE THE OFFER. AT MOST 40 WORDS. Reply to what they just said in one "
-            "or two lines, tying it to your verse or to the step you talked about. If they asked "
-            "something, answer it. No new verse. Do NOT give any practice yet. Do NOT ask any "
-            "question — the system adds one line after your reply." + _C_ALWAYS
-        )
-    if base == chat_flow.PRACTICE:
-        extra = ""
-        last_practice = visit.get("last_practice") or ""
-        if last_practice and visit.get("same_problem"):
-            extra = (
-                f"\n\n[LAST TIME you gave them this practice: \"{last_practice[:300]}\". IF they "
-                "told you in this chat that they kept it up, praise that in a few words and give "
-                "the FULLER form your Practice Map has for this problem (THE DEVOTEE WHO WANTS "
-                "MORE). IF they did not keep it up, give the SAME practice again in its easiest "
-                "form, without blame.]"
-            )
-        return (
-            extra + "\n\n[STEP — GIVE THE PRACTICE. AT MOST 60 WORDS. (1) One short line tying it "
-            "to their problem. (2) The ONE practice your Practice Map gives for THEIR problem — "
-            "the easy form first (a chant, water, a diya, a flower; no priest needed). Copy the "
-            "mantra, the count and the days EXACTLY as the Map gives them — never invent or "
-            "change them; if the Map has nothing for this problem, give its general practice. "
-            "The mantra syllables stay in their sacred script; everything else in the user's "
-            "language. (3) ONE short question about when they will start. Examples of the style: "
-            "'When will you begin — tonight, or tomorrow morning?' / 'Kab se shuru karoge?' No "
-            "verse." + _C_ASK + _C_ALWAYS
-        )
+        return _STAGE_DIRECTIVES[chat_flow.OFFER]      # {offer} filled by the caller
     if base == chat_flow.V_PLAN:
-        return (
-            "\n\n[STEP — MAKE THE PRACTICE REAL. AT MOST 35 WORDS. They have the practice. If they "
-            "said when they will do it, be glad in one line and ask what might get in the way. If "
-            "not, ask when and where they will do it. One question. No new practice. No verse."
-            + _C_ALWAYS
-        )
+        return ("\n\n[THE PRACTICE IS GIVEN — help them make it real: if they said when they will do "
+                "it, ask what might get in the way; if not, ask when they will do it. No new "
+                "practice, no verse.]")
     if base == chat_flow.V_STAY:
-        return (
-            "\n\n[STEP — STAY WITH THEM ON THEIR PROBLEM. AT MOST 50 WORDS. The practice is given. "
-            + _V19_STAY.get(suf, _V19_STAY["anything"]) + _V19_RESPOND_FIRST
-            + " Do NOT give a second practice on your own — if THEY ask whether to do more, say "
-            "they may, and that your love does not depend on it. A new verse only if one from the "
-            "CONTEXT truly fits what they say now." + _C_ASK + _C_ALWAYS
-        )
-    if base == chat_flow.V_BETTER:
-        return (
-            "\n\n[STEP — THEY ARE BETTER. AT MOST 30 WORDS. They say things are better since last "
-            "time. Be truly glad in one line, and credit their own effort (and the practice, if "
-            "they kept it up). Then ask if anything else is on their heart today. No verse. No "
-            "practice." + _C_ALWAYS
-        )
+        return ("\n\n[KEEP TALKING ABOUT THEIR PROBLEM: " + _V19_STAY.get(suf, _V19_STAY["anything"])
+                + " If they asked something, answer it first. Never a second practice on your own.]")
+    if base == chat_flow.C_FIND_CHOICES:
+        return ("\n\n[They are not sure what it is about. One short, kind line — no question: the "
+                "system adds one with simple choices.]")
+    if base == chat_flow.C_FIND_ASK_FIRST:
+        return ("\n\n[They asked for a remedy before telling you the problem. One short, warm line: "
+                "you will give them something to do once you know what is happening. No practice "
+                "yet, no question — the system adds it.]")
     if base == chat_flow.C_CLOSE:
-        about = f" (their problem: {summary or last_problem})" if (summary or last_problem) else ""
-        return (
-            "\n\n[STEP — THEY ARE SAYING GOODBYE. AT MOST 25 WORDS. A short, warm blessing in your "
-            "own voice, then ONE short question asking them to come back and tell you how their "
-            f"problem goes{about}, naming it in a few words. Example of the style: 'Will you come "
-            "back and tell me how the talk with your wife goes?' No verse, no practice." + _C_ALWAYS
-        )
-    # C_FIND_CHOICES, C_FIND_ASK_FIRST, OPEN: the companion move as it is.
-    return _COMPANION_DIRECTIVES.get(base, _COMPANION_DIRECTIVES[chat_flow.OPEN])
+        return ("\n\n[They are saying goodbye. A short blessing, then ask them to come back and tell "
+                "you how it goes.]")
+    if base == chat_flow.PRACTICE:
+        return _STAGE_DIRECTIVES[chat_flow.PRACTICE]
+    return _STAGE_DIRECTIVES[chat_flow.OPEN]
 
 
-# Fallback question per V19 step when the model forgot to ask one.
-_V19_FALLBACK_QUESTIONS: dict[str, dict[str, str]] = {
-    chat_flow.V_ASK: _COMPANION_FALLBACK_QUESTIONS[chat_flow.C_FIND],
-    chat_flow.V_TALK: {
-        "en": "Which part of this feels closest to you?",
-        "hi-en": "Isme se kya baat tumhare sabse kareeb lagti hai?",
-        "hi": "इसमें से कौन-सी बात तुम्हारे सबसे करीब लगती है?",
-    },
-    chat_flow.V_NOTALK: _COMPANION_FALLBACK_QUESTIONS[chat_flow.C_TALK],
-    chat_flow.V_PLAN: {
-        "en": "When will you do it?",
-        "hi-en": "Kab karoge?",
-        "hi": "कब करोगे?",
-    },
-    chat_flow.V_STAY: _COMPANION_FALLBACK_QUESTIONS[chat_flow.OPEN],
-    chat_flow.V_BETTER: {
-        "en": "Is anything else on your heart today?",
-        "hi-en": "Aur kuch hai mann mein aaj?",
-        "hi": "आज मन में और कुछ है?",
-    },
-}
-
-# Returning devotee, first reply of the session: the opener code picks from the
-# visit record (days since, practice given or not). Appended after the memory
-# block; the god still writes the words.
-_V19_OPENERS = {
-    "practice_recent": (
-        "OPEN THIS VISIT by asking, warmly and by name of the practice, whether they managed "
-        "the practice you gave last time; then, in the same breath, how {problem} is now. One "
-        "question only. At most 30 words."
-    ),
-    "practice_later": (
-        "OPEN THIS VISIT by asking how {problem} has been since you last spoke, and whether they "
-        "kept up the practice. One question only. At most 30 words."
-    ),
-    "long_gap": (
-        "It has been a long time. OPEN THIS VISIT with a warm welcome back, touch {problem} in a "
-        "few words, and ask how life is now. One question only. At most 30 words."
-    ),
-    "no_practice": (
-        "OPEN THIS VISIT by asking how {problem} has been since you last spoke. One question "
-        "only. At most 30 words."
-    ),
-}
-
-
-def _v19_opener_note(visit: dict | None, now: "_dt.datetime") -> str:
-    visit = visit or {}
-    problem = visit.get("last_problem") or ""
-    if not problem:
-        return ""
-    seen = visit.get("last_seen_at")
-    days = (now - seen).days if seen else 99
-    if days > 20:
-        key = "long_gap"
-    elif visit.get("last_practice"):
-        key = "practice_recent" if days <= 3 else "practice_later"
-    else:
-        key = "no_practice"
-    return (
-        "\n\nLAST TIME'S PROBLEM: " + problem
-        + (f"\nTHE PRACTICE YOU GAVE: {visit['last_practice'][:200]}" if visit.get("last_practice") else "")
-        + "\nIF their first message is only a greeting or small talk: "
-        + _V19_OPENERS[key].format(problem="last time's problem")
-        + " IF they brought something new, meet that first."
-    )
+# Steps whose closing question is code-owned (a fixed line, or the offer).
+_V19_CODE_ASKS = (chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST,
+                  chat_flow.C_TALK_OFFER)
 
 
 PROBLEM_CARD_PROMPT = """\
 You read what a devotee has written to a deity in a chat app (English, Hinglish or Hindi). Fill a small card with ONLY facts the devotee actually wrote. Write the card in simple English.
 
-Return ONLY JSON: {"what": "", "who": "", "want": "", "summary": "", "relation": ""}
+Return ONLY JSON: {"what": "", "who": "", "want": "", "summary": ""}
 
 what: the SITUATION or EVENT that is wrong ("lost his job last week", "fights with wife every day", "failed the maths exam"). A feeling alone is NOT a situation: "I am sad", "tension hai", "pareshan hoon", "not feeling good", "mann nahi lag raha" -> leave what empty. Vague words ("some problem", "bahut kuch ho gaya") -> empty.
 who: the people involved, as the devotee named them ("wife", "boss", "father"). If the problem clearly involves only the devotee (an exam, their own health, looking for a job), write "no one else". If unclear, leave empty.
 want: what the devotee hopes will happen or wants to change, ONLY if they said it ("wants to make up with her", "wants a new job"). Do not guess. Empty if not said.
 summary: if what is filled, ONE plain sentence joining what, who and want, as the deity would say it back to them, using "you" ("You and your wife have not spoken since last week's fight, and you want peace at home"). Else empty.
-relation: compare with LAST TIME'S PROBLEM if one is given. "better" = they say it is better or solved; "same" = they are still dealing with the same problem; "new" = they bring a different problem; "none" = no last-time problem given, or you cannot tell yet.
-If last time's problem is better and they bring nothing new, leave what, who and want empty. If relation is "same", fill the card from last time's problem plus anything new they said.
 Never invent names, places, events or feelings. Leave out anything about self-harm.
 """
 
@@ -1703,7 +1519,7 @@ def _parse_card(raw: str) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    card = {k: str(data.get(k) or "").strip() for k in (*chat_flow.CARD_SLOTS, "summary", "relation")}
+    card = {k: str(data.get(k) or "").strip() for k in (*chat_flow.CARD_SLOTS, "summary")}
     if not card["what"]:
         card["summary"] = ""
     return card
@@ -2101,6 +1917,7 @@ class LLMService:
         history: list[dict] | None = None,
         stage: str | None = None,
         companion: bool = False,
+        v19: bool = False,
     ) -> list[str]:
         """Return 2 short follow-up question suggestions in the same language.
 
@@ -2113,6 +1930,10 @@ class LLMService:
         # — chips are a nice-to-have, never a hard dependency for the reply itself.
         resolved = _resolve_chat_language(query, history)
         has_devanagari = bool(re.search(r"[ऀ-ॿ]", query))
+        # V19 chips are the user's answers too — but only ever built from what the
+        # user has said or what the deity's question offers (Live Preview 2026-10-08:
+        # chips invented "My sister's job." / "The dog's health.").
+        companion = companion or v19
         # Companion fixed answer chips need no model — return before the lookup.
         if companion:
             lang_key = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
@@ -2164,6 +1985,15 @@ class LLMService:
                 f"must differ from each other. "
                 f"Return ONLY a JSON array of 2 strings, nothing else. Example: [\"Yes, at work\", \"Not really\"].\n\n"
             )
+            if v19:
+                said = [m.get("content") or "" for m in (history or []) if m.get("role") == "user"] + [query]
+                task += (
+                    "WHAT THE USER HAS SAID SO FAR: " + " | ".join(x[:200] for x in said[-6:]) + "\n"
+                    "NEVER INVENT: use only things the user has already said, or the options the "
+                    "deity's question itself names. Never introduce a new person, relative, pet, "
+                    "place, job or event the user did not mention. If the question offers no options, "
+                    "keep the replies short and general (\"I'm not sure\", \"It's hard to say\").\n\n"
+                )
             script_rule = script_rule.replace("questions", "replies")
         else:
             task = (
@@ -2236,7 +2066,7 @@ class LLMService:
             logger.warning("memory_summary_failed", error=str(exc))
             return ""
 
-    async def extract_problem_card(self, user_msgs: list[str], last_problem: str = "") -> dict | None:
+    async def extract_problem_card(self, user_msgs: list[str]) -> dict | None:
         """V19: fill the problem card (what happened / who / what they want) from the
         devotee's OWN words. Cheap helper model (the "memory" slot), short timeout.
         None on any failure — chat_flow.decide_v19_stage then falls back to V18's
@@ -2248,8 +2078,7 @@ class LLMService:
         if provider is None:
             return None
         user_text = (
-            (f"LAST TIME'S PROBLEM: {last_problem}\n\n" if last_problem else "")
-            + "DEVOTEE'S MESSAGES IN THIS CHAT (oldest first):\n"
+            "DEVOTEE'S MESSAGES IN THIS CHAT (oldest first):\n"
             + "\n".join(f"{i}. {m[:500]}" for i, m in enumerate(msgs, 1))
         )
         t0 = time.monotonic()
@@ -2267,7 +2096,7 @@ class LLMService:
         card = _parse_card(raw)
         logger.info(
             "v19_card", ms=round((time.monotonic() - t0) * 1000), parsed=card is not None,
-            missing=chat_flow.card_missing(card), relation=(card or {}).get("relation"),
+            missing=chat_flow.card_missing(card),
         )
         return card
 
@@ -2279,35 +2108,20 @@ class LLMService:
         god: str | None = None,
         flow_profile_id: str | None = None,
     ) -> dict | None:
-        """V19 pre-turn work: which profile is live, the devotee's visit record
-        (returning or not), and — until the verse has been given — the problem card.
-        Does NOT touch the verse search (retrieval stays build_contextual_query).
-        None when the live (or previewed) profile is not V19."""
+        """V19 pre-turn work: which profile is live and — until the verse has been
+        given — the problem card. Does NOT touch the verse search (retrieval stays
+        build_contextual_query). None when the live (or previewed) profile is not V19."""
         base = (flow_profile_id or (await _load_active_profile())["id"]).split("+")[0]
         if base not in _V19_PROFILES:
             return None
-        raw_stages = [r.get("stage") or "" for r in _flow_deity_replies(history)]
-        stages = [chat_flow.base_stage(s) for s in raw_stages]
-        plan: dict = {"profile": base, "card": None, "visit": {}, "returning": False}
-        if uid and god:
-            try:
-                from app.dependencies import get_firestore_client  # noqa: PLC0415
-                from app.services import devotee_memory  # noqa: PLC0415
-                plan["visit"] = await devotee_memory.get_visit_record(get_firestore_client(), uid, god)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("v19_visit_load_failed", error=str(exc))
-        plan["returning"] = bool(plan["visit"].get("last_problem"))
-        if any(s.endswith(":" + chat_flow.DEEPEN) or s == f"{chat_flow.V_ASK}:update" for s in raw_stages):
-            plan["visit"]["same_problem"] = True
+        stages = [chat_flow.base_stage(r.get("stage")) for r in _flow_deity_replies(history)]
+        plan: dict = {"profile": base, "card": None}
         if chat_flow.C_VERSE in stages or chat_flow.PRACTICE in stages:
             return plan                       # understanding is done; no helper call
         if self._is_simple_greeting(query) and not history:
             return plan                       # a bare "hi": the greeting needs no card
         user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"] + [query]
-        card = await self.extract_problem_card(user_msgs, plan["visit"].get("last_problem", ""))
-        plan["card"] = card
-        if card and card.get("relation") == "same":
-            plan["visit"]["same_problem"] = True
+        plan["card"] = await self.extract_problem_card(user_msgs)
         return plan
 
     def _is_simple_greeting(self, query: str) -> bool:
@@ -2600,9 +2414,9 @@ class LLMService:
         # (fixed lines + chips); "memory" = run the background note write.
         if stage_result is not None:
             stage_result["companion"] = companion_flow
+            stage_result["v19"] = v19_flow
             stage_result["memory"] = memory_flow
             stage_result["profile"] = base_profile_id  # which prompt version answered
-            stage_result["v19_card"] = v19_plan.get("card")  # chat.py saves the visit record
             # The conversation's language so far (hindi / hinglish / en / None) —
             # memory stores it so a returning devotee is answered in it.
             stage_result["lang"] = _resolve_chat_language(query, history)
@@ -2701,8 +2515,6 @@ class LLMService:
                         (_now - memory_last_seen).days if memory_last_seen else None
                     ),
                 )
-            if v19_flow and not history:
-                system_prompt += _v19_opener_note(v19_plan.get("visit"), _now)
             system_prompt += _facts_block(devotee_facts or [])
             system_prompt += _name_note(devotee_name, _flow_deity_replies(history), query)
         system_prompt += lang_override_block
@@ -2801,7 +2613,6 @@ class LLMService:
                 stage_used = chat_flow.decide_v19_stage(
                     deity_replies, query, v19_plan.get("card"),
                     seed_text=(user_msgs[0] if user_msgs else query),
-                    returning=bool(v19_plan.get("returning")),
                 )
             elif companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
@@ -2814,7 +2625,7 @@ class LLMService:
             else:
                 stage_used = chat_flow.decide_stage(deity_replies)
             # V16: a "haan" to the practice offer is the yes, not a bare nod.
-            if not companion_flow and not (light_flow and stage_used == chat_flow.PRACTICE):
+            if not companion_flow and not v19_flow and not (light_flow and stage_used == chat_flow.PRACTICE):
                 stage_used = chat_flow.apply_ack_exception(query, deity_replies, stage_used)
             if stage_result is not None:
                 stage_result["stage"] = stage_used
@@ -2879,11 +2690,8 @@ class LLMService:
 
         # Last word goes to the stage directive (see ORDERING above).
         if stage_used is not None and companion_flow:
-            augmented_query += (
-                _v19_directive(stage_used, v19_plan.get("card"), v19_plan.get("visit"))
-                if v19_flow else _COMPANION_DIRECTIVES[stage_used]
-            )
-            if not v19_flow and stage_used == chat_flow.C_CONFIRM and any(
+            augmented_query += _COMPANION_DIRECTIVES[stage_used]
+            if stage_used == chat_flow.C_CONFIRM and any(
                 r.get("stage") == chat_flow.C_CLARIFY for r in deity_replies
             ):
                 augmented_query += _C_CONFIRM_NOW
@@ -2896,6 +2704,13 @@ class LLMService:
             # Language last of all: the Practice Map is English and Flash copied it
             # verbatim into Hinglish chats ("Offer flowers and a diya…").
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
+        elif stage_used is not None and v19_flow:
+            # V19: Companion's turn, with the flow note for this step in place of
+            # "read the moment". Voice, length and language notes follow as for V17.
+            augmented_query += _v19_note(stage_used, v19_plan.get("card")).replace(
+                "{offer}", _companion_fixed_line(stage_used, chat_lang))
+            if ask_turn and chat_flow.base_stage(stage_used) not in (*_V19_CODE_ASKS, chat_flow.OPEN):
+                augmented_query += _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
                 "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
@@ -3046,7 +2861,11 @@ class LLMService:
                             supp_buf = ""
                         else:
                             lower = supp_buf.lstrip().lower()
-                            looks_partial = any(marker.startswith(lower) for marker in _PARTIAL_MARKERS)
+                            looks_partial = any(marker.startswith(lower) for marker in _PARTIAL_MARKERS) or (
+                                # a copied "[system adds: …]" line with no newline yet (often the
+                                # reply's LAST line): hold it, the tail flush below drops it
+                                "[system adds".startswith(lower[:12]) and lower.startswith("[")
+                            )
                             if not looks_partial:
                                 safe_to_emit += supp_buf
                                 supp_buf = ""
@@ -3107,6 +2926,8 @@ class LLMService:
                 # still buffered so the final sentence is never dropped — this is
                 # what previously left replies cut off mid-sentence at the end.
                 tail = supp_buf if not suppressing else ""
+                if tail.lstrip().lower().startswith("[system adds"):
+                    tail = ""             # copied from the worked examples — never shown
                 if draining:
                     tail = drain_buf + tail
                 if tail.strip():
@@ -3120,7 +2941,10 @@ class LLMService:
             # COMPANION FIXED LINE — "Is that right?", the simple choices, the
             # practice offer. Code-owned: the model is told not to write it, so
             # it can never be dropped or reworded. Runs after a word-cap break too.
-            fixed = _companion_fixed_line(stage_used, chat_lang) if companion_flow else ""
+            fixed = _companion_fixed_line(stage_used, chat_lang) if (
+                companion_flow or (v19_flow and chat_flow.base_stage(stage_used) in (
+                    chat_flow.C_CONFIRM, chat_flow.C_FIND_CHOICES, chat_flow.C_FIND_ASK_FIRST))
+            ) else ""
             if chat_flow.base_stage(stage_used) == chat_flow.C_CONFIRM and _ends_on_question(emitted_text):
                 # The model judged it still vague and asked what it is about instead
                 # of checking — no "Is that right?", and record it as a clarify turn
@@ -3153,14 +2977,21 @@ class LLMService:
             offer_line = _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"])
             # The model writes the offer itself (so it can't ask a 2nd question first);
             # code appends it only when the model left it out.
-            if light_flow and stage_used == chat_flow.OFFER and offer_line.rstrip("?") not in emitted_text:
+            if v19_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER:
+                offer_line = _companion_fixed_line(stage_used, chat_lang)   # one of three wordings
+            if light_flow and (stage_used == chat_flow.OFFER or (
+                v19_flow and chat_flow.base_stage(stage_used) == chat_flow.C_TALK_OFFER
+            )) and offer_line.rstrip("?") not in emitted_text:
                 offer = "\n\n" + offer_line
                 token_count += 1
                 emitted_text += offer
                 yield offer
             ask_q = (
-                _ask_fallback_question(stage_used, chat_lang, emitted_text)
-                if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER) else ""
+                _ask_fallback_question(
+                    chat_flow.MOOD if v19_flow and chat_flow.base_stage(stage_used) == chat_flow.V_ASK
+                    else stage_used, chat_lang, emitted_text)
+                if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER)
+                and not (v19_flow and chat_flow.base_stage(stage_used) in _V19_CODE_ASKS) else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q

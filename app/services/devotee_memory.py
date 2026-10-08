@@ -24,7 +24,6 @@
 """Per-(devotee, deity) cross-session memory: store, retrieve, summarise."""
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, timedelta, timezone
 
 from google.cloud.firestore_v1 import AsyncClient
@@ -222,48 +221,6 @@ async def get_memory_record(
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_load_failed", uid=uid, god=god, error=str(exc))
         return "", None, None
-
-
-# ── V19 visit record ─────────────────────────────────────────────────────────
-# Written by CODE, not a model, at two moments: the verse (the problem sentence
-# the devotee confirmed + the verse reference shown) and the practice (what was
-# given). Lives on the same per-(uid, deity) document as the note, so
-# delete_memory clears it too. Read by llm.plan_v19_turn to pick the returning
-# devotee's opener and the "same problem → go deeper" path.
-_VISIT_FIELDS = ("last_problem", "last_verse_ref", "last_practice", "last_practice_at", "last_seen_at")
-
-
-async def get_visit_record(db: AsyncClient, uid: str, god: str) -> dict:
-    if not uid or not god:
-        return {}
-    try:
-        doc = await _ref(db, uid, god).get()
-        d = (doc.to_dict() or {}) if doc.exists else {}
-        return {k: d[k] for k in _VISIT_FIELDS if d.get(k)}
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("devotee_visit_load_failed", uid=uid, god=god, error=str(exc))
-        return {}
-
-
-_VERSE_REF = re.compile(r"^\s*>\s*[—–-]+\s*(.+?)\s*$", re.MULTILINE)
-
-
-def verse_reference(reply: str) -> str:
-    """'> — Bhagavad Gita 2.47' → 'Bhagavad Gita 2.47' ("" when none)."""
-    m = _VERSE_REF.search(reply or "")
-    return m.group(1)[:120] if m else ""
-
-
-async def save_visit(db: AsyncClient, uid: str, god: str, **fields) -> None:
-    """Merge V19 visit fields (only the non-empty ones) into the memory document."""
-    data = {k: v for k, v in fields.items() if k in _VISIT_FIELDS and v}
-    if not uid or not god or not data:
-        return
-    try:
-        await _ref(db, uid, god).set({**data, "uid": uid, "god": god}, merge=True)
-        logger.info("devotee_visit_saved", uid=uid, god=god, fields=sorted(data))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("devotee_visit_save_failed", uid=uid, god=god, error=str(exc))
 
 
 async def _lang_from_other_gods(db: AsyncClient, uid: str) -> str | None:

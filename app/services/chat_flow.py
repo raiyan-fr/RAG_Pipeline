@@ -576,7 +576,7 @@ def questions_in_a_row(deity_replies: list[dict]) -> int:
 # greet → UNDERSTAND (fill the problem card: what happened / who / what they want)
 # → CHECK ("So …" + "Is that right?") → VERSE → MAKE IT THEIRS ×2 (rotating
 # moves) → OFFER → practice (yes) → PLAN → STAY, or keep talking (no) with one
-# re-offer. Returning devotees: better / same problem (go deeper) / new problem.
+# re-offer. Everything else — prompt, voice, greeting, memory — is Companion's (V17).
 #
 # The PROBLEM CARD is filled by a cheap helper model that only extracts what the
 # devotee SAID (llm.extract_problem_card) — never a mood tag. Code decides the
@@ -590,12 +590,9 @@ V_TALK = "v_talk"        # "make it theirs" after the verse (suffix = the move)
 V_PLAN = "v_plan"        # after the practice: when / where / what might stop them
 V_STAY = "v_stay"        # after the plan: keep talking about the problem
 V_NOTALK = "v_notalk"    # they declined the practice: keep helping
-V_BETTER = "v_better"    # returning devotee says it is better now
-DEEPEN = "deepen"        # suffix: returning devotee, same problem as last time
 
 CARD_SLOTS = ("what", "who", "want")
-V19_ASK_CAP = 4           # questions before we check what we have
-V19_ASK_CAP_RETURNING = 2 # a returning devotee with a new problem: the god knows them
+V19_ASK_CAP = 3           # questions before we check what we have
 V19_TALK_MOVES = ("reflect", "tried", "step", "control")
 V19_STAY_MOVES = ("feel", "step", "other", "anything")
 V19_TALK_TURNS = 2        # "make it theirs" replies before the offer
@@ -666,13 +663,11 @@ def decide_v19_stage(
     query: str,
     card: dict | None,
     seed_text: str,
-    returning: bool = False,
 ) -> str:
     """The ONE step for the next reply under V19. First match wins.
 
-    card: the problem card so far ({what, who, want, summary, relation}), or None
-    when the helper failed or was not run (it is not run once the verse is given).
-    returning: this deity remembers the devotee from an earlier visit.
+    card: the problem card so far ({what, who, want, summary}), or None when the
+    helper failed or was not run (it is not run once the verse is given).
     seed_text: stable per chat (its first message) — picks the move order.
     """
     if _session_flagged(deity_replies):
@@ -683,10 +678,8 @@ def decide_v19_stage(
     stages = [r.get("stage") or "" for r in replies]
     bases = [base_stage(s) for s in stages]
     last_base = base_stage(next((s for s in reversed(stages) if s), ""))
-    deepen = any(s.endswith(":" + DEEPEN) or s == f"{V_ASK}:update" for s in stages)
-    dsuf = ":" + DEEPEN if deepen else ""
 
-    # ── after the practice: plan it, then stay with them ─────────────────────
+    # ── after the practice: plan it, then keep asking about the problem ─────
     if PRACTICE in bases:
         if last_base == PRACTICE:
             return V_PLAN
@@ -702,7 +695,7 @@ def decide_v19_stage(
         verse_landed = any(_has_verse(r.get("content") or "") for r in replies)
         if (not verse_landed and verse_tries == 1 and last_base == V_TALK
                 and sum(b == V_TALK for b in bases) == 1 and not is_acknowledgment(query)):
-            return C_VERSE + dsuf                      # the passages didn't fit: retry once
+            return C_VERSE                             # the passages didn't fit: retry once
         offers = sum(b == C_TALK_OFFER for b in bases)
         if last_base == C_TALK_OFFER:
             if _v19_yes(query) and not is_no(query):
@@ -716,37 +709,21 @@ def decide_v19_stage(
             return f"{C_TALK_OFFER}:{v19_offer_variant(seed_text, 0)}"
         return _v19_talk(V_TALK, bases, seed_text)
 
-    # ── returning devotee: their first real answer ───────────────────────────
-    if (returning and card and not deepen and V_BETTER not in bases
-            and not any(b in _V19_FIND_FAMILY or b == C_CONFIRM for b in bases)):
-        rel = (card.get("relation") or "").lower()
-        if rel == "better":
-            return V_BETTER
-        if rel == "same":
-            if len(_words(query)) < DETAIL_WORDS:
-                return f"{V_ASK}:update"               # what has changed since last time?
-            return f"{C_CONFIRM}:{DEEPEN}"
-    if last_base == V_BETTER and card_missing(card) == list(CARD_SLOTS):
-        return f"{V_STAY}:anything"                    # nothing new on their heart
-
     # ── the check ────────────────────────────────────────────────────────────
     if last_base == C_CONFIRM:
         checks = sum(b == C_CONFIRM for b in bases)
         if not is_no(query) or checks >= CONFIRM_CAP:
-            return C_VERSE + dsuf
+            return C_VERSE
         if len(_words(query)) >= DETAIL_WORDS:
-            return C_CONFIRM + dsuf                    # "no, it's that …" → check again
+            return C_CONFIRM                           # "no, it's that …" → check again
         return f"{V_ASK}:missed"
-    if deepen:
-        return f"{C_CONFIRM}:{DEEPEN}"                 # they said what changed: check it
 
     if is_remedy_ask(query) and len(_words(query)) < 8:
         return C_FIND_ASK_FIRST                        # problem first, then the practice
 
-    # ── understand: fill the card ────────────────────────────────────────────
+    # ── understand: what happened, who is involved, what they want ──────────
     asked = sum(b in _V19_FIND_FAMILY for b in bases)
-    cap = V19_ASK_CAP_RETURNING if returning else V19_ASK_CAP
-    if is_dont_know(query) and C_FIND_CHOICES not in bases and asked < cap:
+    if is_dont_know(query) and C_FIND_CHOICES not in bases and asked < V19_ASK_CAP:
         return C_FIND_CHOICES
     if card is None:
         # Helper failed: V18's plain rule, so the chat never stalls.
@@ -754,12 +731,21 @@ def decide_v19_stage(
             return C_CONFIRM
         return f"{V_ASK}:what"
     missing = card_missing(card)
-    if asked >= cap or not missing:
+    if asked >= V19_ASK_CAP or not missing:
         return C_CONFIRM
-    # "what" may be asked again (within the cap); "who" and "want" once each —
-    # if the answer did not fill the box, move on rather than interrogate.
     asked_slots = {stage_suffix(s) for s in stages if base_stage(s) == V_ASK}
-    for slot in missing:
-        if slot == "what" or slot not in asked_slots:
+    # WHAT HAPPENED is asked once as an open question. If the answer is still
+    # vague, never ask it again in new words: ask ONE smaller question with a
+    # few concrete options built on their own word ("home" → parents, partner,
+    # children), then check what we have. (Live Preview 2026-10-08: "what has
+    # been happening at home?" → "what exactly has been happening there?")
+    if "what" in missing:
+        if "what" not in asked_slots and C_FIND_CHOICES not in bases:
+            return f"{V_ASK}:what"
+        if "narrow" not in asked_slots:
+            return f"{V_ASK}:narrow"
+        return C_CONFIRM
+    for slot in ("who", "want"):                       # once each, then move on
+        if slot in missing and slot not in asked_slots:
             return f"{V_ASK}:{slot}"
     return C_CONFIRM
