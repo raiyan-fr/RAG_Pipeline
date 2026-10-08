@@ -1827,6 +1827,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     req.query, answer, effective_language, history=history,
                     stage=stage_result.get("stage"),
                     companion=bool(stage_result.get("companion")),
+                    v19=bool(stage_result.get("v19")),
                 )
                 if suggestions:
                     yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"

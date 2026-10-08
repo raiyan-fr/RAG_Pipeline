@@ -652,3 +652,40 @@ async def test_system_adds_as_last_line_never_reaches_the_devotee():
         greeting_template_override="GREET: {query}", flow_profile_id="v19")])
     assert "[system adds" not in out
     assert "Taking time on Sunday" in out
+
+
+@pytest.mark.asyncio
+async def test_v19_runs_companion_turn_with_flow_note():
+    # V19 = Companion (V17) + the drawn flow: the V17 per-turn notes (language,
+    # length, no invented people) still apply, and the check gets "Is that right?".
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "hi"},
+               {"role": "assistant", "content": "How are you feeling today?"},
+               {"role": "user", "content": "my wife and I fight every day"},
+               {"role": "assistant", "content": "Kya hua?", "stage": "v_ask:want"}]
+    out = "".join([d async for d in svc.generate_stream(
+        "I just want peace at home again", [], history, "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v19")])
+    turn = gemini.last_messages[-1]["content"]
+    assert "Never invent people or names" in turn          # V17 note still there
+    assert "LENGTH:" in turn
+    assert "SAY THEIR PROBLEM BACK" in turn                 # helper failed → check (V18 rule)
+    assert out.rstrip().endswith("Is that right?")
+
+
+@pytest.mark.asyncio
+async def test_v19_chips_get_the_users_words_and_never_invent():
+    class Chips(FakeProvider):
+        async def complete(self, *, messages, model=None, timeout=None):
+            self.prompt = messages[0]["content"]
+            return '["Parents", "My husband"]'
+
+    chips = Chips("openrouter")
+    svc = _service([chips], glm_languages=())
+    out = await svc.generate_suggestions(
+        "home", "Is it your parents, your husband, or your children?", "en",
+        history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v19=True)
+    assert out == ["Parents", "My husband"]
+    assert "NEVER INVENT" in chips.prompt and "not good | home" in chips.prompt
