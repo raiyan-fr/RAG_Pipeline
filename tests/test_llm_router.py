@@ -691,19 +691,12 @@ async def test_v20_runs_companion_turn_with_flow_note():
 
 
 @pytest.mark.asyncio
-async def test_v20_chips_get_the_users_words_and_never_invent():
-    class Chips(FakeProvider):
-        async def complete(self, *, messages, model=None, timeout=None):
-            self.prompt = messages[0]["content"]
-            return '["Parents", "My husband"]'
-
-    chips = Chips("openrouter")
-    svc = _service([chips], glm_languages=())
-    out = await svc.generate_suggestions(
-        "home", "Is it your parents, your husband, or your children?", "en",
-        history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v20=True)
-    assert out == ["Parents", "My husband"]
-    assert "NEVER INVENT" in chips.prompt and "not good | home" in chips.prompt
+async def test_v20_shows_no_reply_cards():
+    svc = _service([FakeProvider("openrouter")], glm_languages=())
+    hist = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Come, sit with me."}]
+    for stage in (None, "v_ask:what", "c_find_choices", "c_confirm", "c_talk_offer:0", "v_talk:step"):
+        assert await svc.generate_suggestions("x", "reply", "en", history=hist,
+                                              stage=stage, v20=True) == []
 
 
 @pytest.mark.asyncio

@@ -2039,6 +2039,11 @@ class LLMService:
         # user has said or what the deity's question offers (Live Preview 2026-10-08:
         # chips invented "My sister's job." / "The dog's health.").
         companion = companion or v20
+        if v20:
+            # No suggested-reply cards in V20 (Aryaman, 2026-10-08): tapped cards
+            # ("Work", "Home", "Building up over time") replaced the devotee's own
+            # words and made the chat generic. They type their own answer.
+            return []
         # Companion fixed answer chips need no model — return before the lookup.
         if companion:
             lang_key = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}.get(
