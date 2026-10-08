@@ -923,6 +923,16 @@ _NO_INVENTED_PEOPLE_NOTE = (
     "\n\n[Never invent people or names. Mention a person only if they named them in this chat "
     "or your memory of them names them; otherwise say \"a friend\", \"your manager\", \"someone close\".]"
 )
+_V20_OWN_WORDS_NOTE = (
+    "\n\n[Use only what they told you, in their own words. If they said 'someone', say "
+    "'someone'. Never add a person, place or detail they did not mention.]"
+)
+_V20_VOICE_NOTE = (
+    "\n\n[YOU ARE {name}. Speak with your own warmth and your own personality, exactly as your "
+    "DEITY IDENTITY describes you — your words for them, your tone, your way of speaking — so "
+    "they feel it is truly YOU talking to them. Warm and close, like a loving parent who knows "
+    "them; never like a counsellor.]"
+)
 
 _LIGHT_LANG_NOTE: dict[str, str] = {
     "en": "\n\n[Reply in English.]",
@@ -2787,7 +2797,13 @@ class LLMService:
                 else greeting_note if first_hello
                 else _FIRST_SHARE_NOTE if first_msg else _LIGHT_LENGTH_NOTE
             )
-            if v17_flow:
+            if v20_flow:
+                # V20 (Aryaman, 2026-10-08): "a friend" was the old note's own example
+                # — "someone" became "your friend", and "silence at home" was added. And
+                # more warmth: lean into the god's own personality on every reply.
+                augmented_query += _V20_OWN_WORDS_NOTE + _V20_VOICE_NOTE.format(
+                    name=persona.display_name or "your deity")
+            elif v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,
             # and Flash follows whatever comes last (a Hinglish chat got an English practice).

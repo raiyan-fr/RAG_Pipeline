@@ -684,7 +684,7 @@ async def test_v20_runs_companion_turn_with_flow_note():
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="v20")])
     turn = gemini.last_messages[-1]["content"]
-    assert "Never invent people or names" in turn          # V17 note still there
+    assert "Never add a person, place or detail" in turn   # V20's own-words note
     assert "LENGTH:" in turn
     assert "SAY THEIR PROBLEM BACK" in turn                 # helper failed → check (V18 rule)
     assert out.rstrip().endswith("Is that right?")
@@ -704,3 +704,19 @@ async def test_v20_chips_get_the_users_words_and_never_invent():
         history=[{"role": "user", "content": "not good"}], stage="v_ask:narrow", v20=True)
     assert out == ["Parents", "My husband"]
     assert "NEVER INVENT" in chips.prompt and "not good | home" in chips.prompt
+
+
+@pytest.mark.asyncio
+async def test_v20_keeps_their_words_and_leans_into_the_god():
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    history = [{"role": "user", "content": "hi"},
+               {"role": "assistant", "content": "Come, sit with me."}]
+    _ = [d async for d in svc.generate_stream(
+        "broke up with my girlfriend and now I feel alone", [], history, "en",
+        system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id="v20", god="krishna")]
+    turn = gemini.last_messages[-1]["content"]
+    assert "If they said 'someone', say 'someone'" in turn
+    assert "YOU ARE Krishna" in turn
+    assert '"a friend"' not in turn
