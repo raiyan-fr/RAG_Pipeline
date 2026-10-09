@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,7 +818,11 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20"})
+_V20_PROFILES = frozenset({"v20", "v21"})
+# V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
+# prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
+# console profile. Everything else is V20 exactly.
+_V21_PROFILES = frozenset({"v21"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -2712,6 +2716,7 @@ class LLMService:
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
         v17_flow = base_profile_id in _V17_PROFILES
         v20_flow = base_profile_id in _V20_PROFILES
+        v21_flow = base_profile_id in _V21_PROFILES
         if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
             v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)
@@ -2763,6 +2768,17 @@ class LLMService:
             query, language, lang_name, history=history, god_id=persona.id,
             remembered_lang="en" if v20_english else (memory_lang if memory_flow else None),
         )
+        if v21_flow:
+            # C11 (prompt health check, Aryaman 2026-10-09): the Hinglish rule said "no
+            # Devanagari anywhere" while the verse's first line MUST be the Sanskrit in
+            # Devanagari. The verse's Sanskrit lines and a mantra's syllables stay Devanagari.
+            lang_instruction = lang_instruction.replace(
+                "in Roman — no Devanagari anywhere. ",
+                "in Roman — no Devanagari, except the Sanskrit lines of a verse and a mantra's "
+                "syllables. ")
+            lang_prepend = lang_prepend.replace(
+                "EVERY word; no Devanagari;",
+                "EVERY word; no Devanagari except a verse's Sanskrit lines and a mantra;")
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.
         # Nothing clear yet on a Hindi-UI app: the reply went out in Roman Hinglish
@@ -3046,6 +3062,13 @@ class LLMService:
             # "read the moment". Voice, length and language notes follow as for V17.
             augmented_query += _v20_note(stage_used, v20_plan.get("card")).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
+            if v21_flow and chat_flow.base_stage(stage_used) == chat_flow.V_STAY:
+                # C4 (Aryaman 2026-10-09: "Gemini should not do anything on its own"):
+                # after the practice Gemini added a second verse on its own. The code
+                # decides the verse; this step gets none.
+                augmented_query = augmented_query.replace(
+                    "Never a second practice on your own.]",
+                    "Never a second practice on your own. No new verse.]")
             if ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN):
                 augmented_query += _ASK_NOTE
         elif stage_used is not None:
@@ -3061,7 +3084,11 @@ class LLMService:
         if v17_flow and light_turn and stage_used != chat_flow.OPEN:
             # Repetition guards (eval: "repeats 'main yahin hoon' too often", "keeps re-asking").
             recent = _flow_deity_replies(history)
-            if _presence_line_recent(recent):
+            # C9 (Aryaman 2026-10-09: "I want god to say they're with them"): on V21's
+            # verse and practice replies the god's promise is wanted, so no ban there.
+            promise_step = v21_flow and chat_flow.base_stage(stage_used) in (
+                chat_flow.C_VERSE, chat_flow.PRACTICE)
+            if _presence_line_recent(recent) and not promise_step:
                 augmented_query += _NO_PRESENCE_NOTE
             # Concrete help (eval: problem_solving lowest — "never gives real career/money help").
             # Once the verse has landed, every normal reply carries one real-world step.
