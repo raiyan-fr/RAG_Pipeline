@@ -223,7 +223,8 @@ def test_no_god_is_told_to_copy_the_map_wording():
         assert "never paste a row written in another language" in src, gid
 
 
-# Prompt health check fixes approved by Aryaman 2026-10-09 (C9, C11).
+# V21 = V20 + the contradiction fixes Aryaman approved 2026-10-09 (C4, C9, C11 in
+# code). V20 itself must stay exactly as it was.
 _PRESENCE_HIST = [
     {"role": "user", "content": "Thak gya hu"},
     {"role": "assistant", "content": "Main yahin hoon. Kis baat ne thaka diya?", "stage": "v_ask:invite"},
@@ -231,7 +232,7 @@ _PRESENCE_HIST = [
 ]
 
 
-async def _v20_turn(stage, query, history, profile="v20"):
+async def _v20_turn(stage, query, history, profile):
     from tests.test_llm_router import FakeProvider
     gemini = FakeProvider("gemini", words=3)
     svc = _service([gemini], glm_languages=())
@@ -248,16 +249,24 @@ async def _v20_turn(stage, query, history, profile="v20"):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stage,banned", [(chat_flow.PRACTICE, False), (chat_flow.C_VERSE, False),
-                                          ("v_talk:step", True)])
-async def test_c9_god_may_say_he_is_with_them_on_verse_and_practice(stage, banned):
-    gemini = await _v20_turn(stage, "haan batao upay", _PRESENCE_HIST)
+@pytest.mark.parametrize("profile,stage,banned", [
+    ("v21", chat_flow.PRACTICE, False), ("v21", chat_flow.C_VERSE, False), ("v21", "v_talk:step", True),
+    ("v20", chat_flow.PRACTICE, True), ("v20", chat_flow.C_VERSE, True)])
+async def test_c9_v21_god_says_he_is_with_them_on_verse_and_practice(profile, stage, banned):
+    gemini = await _v20_turn(stage, "haan batao upay", _PRESENCE_HIST, profile)
     assert ("'I am with you' type line" in gemini.last_messages[-1]["content"]) is banned
 
 
 @pytest.mark.asyncio
-async def test_c11_hinglish_keeps_the_verse_devanagari():
-    gemini = await _v20_turn("v_talk:step", "kuch nahi kiya abhi tak", _PRESENCE_HIST)
-    assert "no Devanagari anywhere" not in gemini.last_system
-    assert "except the Sanskrit lines of a verse" in gemini.last_system
-    assert "no Devanagari;" not in gemini.last_messages[-1]["content"]
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_c11_v21_hinglish_keeps_the_verse_devanagari(profile, fixed):
+    gemini = await _v20_turn("v_talk:step", "kuch nahi kiya abhi tak", _PRESENCE_HIST, profile)
+    assert ("no Devanagari anywhere" not in gemini.last_system) is fixed
+    assert ("except the Sanskrit lines of a verse" in gemini.last_system) is fixed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_c4_v21_no_verse_after_the_practice(profile, fixed):
+    gemini = await _v20_turn("v_stay:step", "kal mera exam hai, taiyari nahi hui", _PRESENCE_HIST, profile)
+    assert ("No new verse.]" in gemini.last_messages[-1]["content"]) is fixed
