@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v20c"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v20c"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v20c"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v20c"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,9 +818,7 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v20c"})
-# V20 clean (test copy, 2026-10-09): V20 with the five merged notes (_v20c_notes).
-_V20_CLEAN_PROFILES = frozenset({"v20c"})
+_V20_PROFILES = frozenset({"v20"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -1064,111 +1062,6 @@ def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict
     verse = _given_verse(history)
     if verse and base in _V20_AFTER_VERSE_STAGES:
         notes += _V20_VERSE_TIE_NOTE.format(verse=verse)
-    return notes
-
-
-# ── V20 CLEAN (profile "v20c", test copy; Aryaman 2026-10-09) ───────────────
-# The prompt health check (Prompts/V20 Personality/Prompt Health Check v1) found
-# 12–14 notes per reply with 17 contradictions. v20c sends FIVE notes, in a fixed
-# order, each rule said once: the step, this person, voice and length, the
-# question, the language (last: Flash follows the end of the message most).
-# Same flow, same verse search, same personas as V20; only the notes differ.
-_V20C_ADVICE = (
-    " Any advice is said like a god who knows: specific to THIS person, with certainty "
-    "('Do this'), never 'maybe' or 'you could try', and never a promised result. If they told you what they want to happen, move them toward "
-    "that. Never body-care advice (eat, water, sleep, rest, a walk, breathing, a journal, "
-    "'call a friend' or 'someone you trust') unless it is their own topic; a vrat's food "
-    "rules are devotion and fine."
-)
-_V20C_VERSE_TIE = " Tie it to the verse you gave them (\"{verse}\") in fresh words; do not quote it again."
-_V20C_VERSE_FIT = (
-    " Choose the passage whose meaning speaks most directly to their details; what you say "
-    "about it must be about their exact situation, never something that could follow this "
-    "verse for anyone else."
-)
-_V20C_VERSE_NONE = (
-    "\n\n[YOUR WORD — no scripture passage was found for this. Give NO verse and do not "
-    "mention it. Speak as the god who stands with them, with certainty, in THIS problem "
-    "(name it in their own words). No advice and no task. End with ONE question asking what "
-    "they want to happen now with this problem.]"
-)
-_V20C_PRACTICE = (
-    "\n\n[THE PRACTICE — three parts: (1) one short plain line for them; (2) the ONE practice "
-    "your Practice Map gives for their problem (the easy form first; if no row fits, its "
-    "FALLBACK), in its own paragraph: keep the offering or mantra, the count and the days "
-    "exactly as the Map gives them, and say everything else in your own words in the user's "
-    "language; (3) your promise and presence in one line, then ONE short question about when "
-    "they will start. No second practice, no verse.]"
-)
-_V20C_OFFER = (
-    "\n\n[Answer what they just said, in your own voice. No practice, mantra or puja yet, no "
-    "verse. Your only question is your last line, written exactly: \"{offer}\"]"
-)
-_V20C_PERSON = (
-    "\n\n[THIS PERSON — build the reply on them: {details}. Use their exact words; never add a "
-    "person, place or detail they did not mention (if they said 'someone', say 'someone'). "
-    "People: refer to each person exactly as they do, keep ji / sir / bhaiya / didi, never use "
-    "a name they did not give, never ask a family member's name. Nothing that could be said "
-    "to anyone else.]"
-)
-_V20C_LENGTH = {
-    "verse": "Up to 60 words, not counting the '> ' lines and their translation.",
-    "practice": "40 words at most, not counting the mantra.",
-    "other": "20 to 45 words, one idea; never under about 12.",
-}
-
-
-def _v20c_step(stage: str, card: dict | None, history: list[dict], has_context: bool,
-               offer_line: str) -> str:
-    base = chat_flow.base_stage(stage)
-    if base == chat_flow.C_VERSE:
-        return (_V20_VERSE_NOTE[:-1] + _V20C_VERSE_FIT + "]") if has_context else _V20C_VERSE_NONE
-    if base == chat_flow.PRACTICE:
-        return _V20C_PRACTICE
-    if base == chat_flow.C_TALK_OFFER:
-        return _V20C_OFFER.replace("{offer}", offer_line)
-    step = _v20_note(stage, card).replace("{offer}", offer_line)
-    if base in _V20_ADVICE_STAGES and step.endswith("]"):
-        step = step[:-1] + _V20C_ADVICE
-        verse = _given_verse(history)
-        if verse:
-            step += _V20C_VERSE_TIE.format(verse=verse)
-        step += "]"
-    if "verse" not in step.lower() and step.endswith("]"):
-        step = step[:-1] + " No verse in this reply.]"
-    return step
-
-
-def _v20c_notes(*, stage: str, card: dict | None, history: list[dict], query: str,
-                chat_lang: str, god_name: str, has_context: bool, offer_line: str,
-                deity_replies: list[dict], first_msg: bool, how_are_you: bool) -> str:
-    """The five V20-clean notes for one reply (see the block comment above)."""
-    base = chat_flow.base_stage(stage)
-    notes = _v20c_step(stage, card, history, has_context, offer_line)
-    notes += _V20C_PERSON.format(details=_v20_details(card, history, query) or "what they told you")
-    length = _V20C_LENGTH["verse" if base == chat_flow.C_VERSE else
-                          "practice" if base == chat_flow.PRACTICE else "other"]
-    voice = (f"\n\n[YOU ARE {god_name}: speak with your own personality and warmth, as your DEITY "
-             "IDENTITY describes you: sure and close, like a loving parent who knows them, never a "
-             f"counsellor. Plain everyday words. {length}")
-    if first_msg:
-        voice += " This is their first message: one short welcome in your own voice first, never 'Hi' or 'Hello'."
-    if how_are_you:
-        voice += " They asked how YOU are: answer that first, warmly and plainly, then turn to them."
-    if base not in (chat_flow.C_VERSE, chat_flow.PRACTICE) and _presence_line_recent(deity_replies):
-        voice += " No 'I am here' / 'I am with you' line this time: you used one recently."
-    notes += voice + "]"
-    if base in _V20_CODE_ASKS:
-        if base != chat_flow.C_TALK_OFFER:
-            notes += "\n\n[Do not ask a question: the system adds it after your reply.]"
-    else:
-        asked = _recent_questions(deity_replies)
-        notes += ("\n\n[End with exactly ONE short question, easy to answer in a few words, about "
-                  "their situation." + (" Do not ask again, in any wording: " + " | ".join(asked)
-                                        if asked else "")
-                  + "]")
-    lang_notes = _V20_PRACTICE_LANG_NOTE if base == chat_flow.PRACTICE else _LIGHT_LANG_NOTE
-    notes += lang_notes.get(chat_lang, lang_notes["en"])
     return notes
 
 
@@ -2819,7 +2712,6 @@ class LLMService:
         light_flow = base_profile_id in _LIGHT_FLOW_PROFILES
         v17_flow = base_profile_id in _V17_PROFILES
         v20_flow = base_profile_id in _V20_PROFILES
-        v20_clean = base_profile_id in _V20_CLEAN_PROFILES
         if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
             v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)
@@ -2963,13 +2855,6 @@ class LLMService:
             system_prompt += _facts_block(devotee_facts or [])
             system_prompt += _name_note(devotee_name, _flow_deity_replies(history), query)
         system_prompt += lang_override_block
-        if v20_clean:
-            # V20 clean: the Hinglish rule said "no Devanagari anywhere" while the verse
-            # rule REQUIRES a Devanagari first line (health check C11).
-            system_prompt = system_prompt.replace(
-                "in Roman — no Devanagari anywhere. ",
-                "in Roman — no Devanagari, except the Sanskrit lines of a quoted verse and a "
-                "mantra's syllables. ")
 
         # KB VARIANT ROTATION: substitute the Khatu Shyam KB's {variant} slot with
         # a concrete number (1/2/3) the model can match against the retrieved
@@ -3026,7 +2911,7 @@ class LLMService:
         augmented_query = _resolve_source_of_truth(augmented_query, has_context)
 
         # Also prepend detected language tag in user turn as belt-and-suspenders
-        if lang_prepend and not v20_clean:   # V20 clean: language is said once, last
+        if lang_prepend:
             augmented_query = lang_prepend + augmented_query
 
         # Deterministic post-guidance brevity guard. The "return to listening" rule
@@ -3089,7 +2974,6 @@ class LLMService:
         # per-turn (not baked into the base prompt) so it appears only when there
         # are chunks to ground on; LLM-only turns (retrieval empty/failed) are
         # unaffected and keep working from the model's own canon knowledge.
-        aq_before_notes = augmented_query   # V20 clean replaces everything added below
         if context_chunks and not is_greeting_only:
             augmented_query += (
                 "\n\n[GROUNDING — IMPORTANT: The CONTEXT passages above are the "
@@ -3237,14 +3121,6 @@ class LLMService:
                 augmented_query += _V20_PRACTICE_LANG_NOTE.get(chat_lang, _V20_PRACTICE_LANG_NOTE["en"])
         if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
             augmented_query += greeting_note
-        if v20_clean and stage_used is not None and not is_greeting_only:
-            augmented_query = aq_before_notes + _v20c_notes(
-                stage=stage_used, card=v20_plan.get("card"), history=history, query=query,
-                chat_lang=chat_lang, god_name=persona.display_name or "your deity",
-                has_context=bool(context_chunks),
-                offer_line=_companion_fixed_line(stage_used, chat_lang),
-                deity_replies=_flow_deity_replies(history), first_msg=first_msg,
-                how_are_you=bool(_HOW_ARE_YOU.search(query or "")))
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
