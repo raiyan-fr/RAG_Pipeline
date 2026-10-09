@@ -270,3 +270,21 @@ async def test_c11_v21_hinglish_keeps_the_verse_devanagari(profile, fixed):
 async def test_c4_v21_no_verse_after_the_practice(profile, fixed):
     gemini = await _v20_turn("v_stay:step", "kal mera exam hai, taiyari nahi hui", _PRESENCE_HIST, profile)
     assert ("No new verse.]" in gemini.last_messages[-1]["content"]) is fixed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_c1_c10_v21_practice_ends_on_a_question(profile, fixed):
+    gemini = await _v20_turn(chat_flow.PRACTICE, "haan batao upay", _PRESENCE_HIST, profile)
+    note = gemini.last_messages[-1]["content"]
+    assert ("no question. Three parts" not in note) is fixed           # C1
+    assert ("is a STATEMENT ('I will be with you" not in note) is fixed
+    assert ("then ONE short question about starting it" in note) is fixed
+    assert ("Under ~70 words" not in note) is fixed                     # C10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_c13_v21_no_practice_outside_the_practice_step(profile, fixed):
+    gemini = await _v20_turn("v_talk:step", "kuch nahi kiya abhi tak", _PRESENCE_HIST, profile)
+    assert ("may still give a practice" not in gemini.last_messages[-1]["content"]) is fixed

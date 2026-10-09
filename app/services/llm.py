@@ -3149,6 +3149,25 @@ class LLMService:
         if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
             augmented_query += greeting_note
 
+        if v21_flow and stage_used is not None:
+            # V21 contradiction fixes approved by Aryaman 2026-10-09 (prompt health check).
+            if chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
+                # C1: every reply ends with one question, the practice too.
+                augmented_query = augmented_query.replace(
+                    "stated as fact, ending on a full stop. No second practice, no new verse, no "
+                    "extra reflection, no question. Three parts, then stop.",
+                    "stated as fact, then ONE short question about starting it. No second practice, "
+                    "no new verse, no extra reflection. Three parts, then stop.",
+                ).replace(
+                    "Your closing line is a STATEMENT ('I will be with you in every count.') — never "
+                    "a question, and never asking them to come back and tell you what they felt.",
+                    "Never ask them to come back and tell you what they felt.",
+                ).replace(" Under ~70 words for all three parts.", "")   # C10: 40 words stays
+            else:
+                # C13: no practice outside the practice step (the offer comes first).
+                augmented_query = augmented_query.replace(
+                    " You may still give a practice from your Practice Map if the moment calls for it.", "")
+
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
 
