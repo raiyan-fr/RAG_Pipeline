@@ -43,7 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import devotee_profile, greeting_bank
+from app.services import devotee_profile, greeting_bank, khatu_teachings
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -1015,6 +1015,28 @@ _V20_VERSE_FIT_NOTE = (
     "their own words. Self-check: if those lines could follow this verse for anyone else's "
     "problem, they are too general — rewrite them for this person.]"
 )
+# V21 Khatu Shyam (Aryaman 2026-10-09): his word is one of his 40 teachings, not a
+# Sanskrit verse. Only the "how to quote" sentence of the verse note is swapped;
+# the rest (no pain opener, his promise, the goal question) stays the same.
+_V21_KHATU_QUOTE = (
+    "Give ONE of your teachings from the CONTEXT passages (your Knowledge Base) whose "
+    "meaning speaks to their problem, word for word, in a '> ' block: the English QUOTE line "
+    "if they write English, the ROMAN line if they write Hinglish, the Devanagari line if they "
+    "write in Devanagari. One or more lines, never a line that is not in a teaching, and no "
+    "Sanskrit. Put one credit line under it starting with '> —' (the system sets the exact "
+    "credit). Then tell that teaching's story in your own voice, keeping its facts. "
+)
+
+
+def _v21_khatu_verse_note(note: str) -> str:
+    start = note.find("Give ONE verse from the CONTEXT passages")
+    end_marker = "never copied in another language). "
+    end = note.find(end_marker, start)
+    if start < 0 or end < 0:
+        return note
+    return note[:start] + _V21_KHATU_QUOTE + note[end + len(end_marker):]
+
+
 _V20_ADVICE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY, chat_flow.C_TALK_OFFER,
                       chat_flow.V_WAIT)   # V_WAIT: V21 only
 _V20_AFTER_VERSE_STAGES = (chat_flow.V_WAIT, chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY,
@@ -3079,8 +3101,12 @@ class LLMService:
         elif stage_used is not None and v20_flow:
             # V20: Companion's turn, with the flow note for this step in place of
             # "read the moment". Voice, length and language notes follow as for V17.
-            augmented_query += _v20_note(stage_used, v20_plan.get("card")).replace(
+            step_note = _v20_note(stage_used, v20_plan.get("card")).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
+            if (v21_flow and persona.id == "khatoo_shyam"
+                    and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
+                step_note = _v21_khatu_verse_note(step_note)
+            augmented_query += step_note
             if v21_flow and chat_flow.base_stage(stage_used) == chat_flow.V_STAY:
                 # C4 (Aryaman 2026-10-09: "Gemini should not do anything on its own"):
                 # after the practice Gemini added a second verse on its own. The code
@@ -3239,9 +3265,20 @@ class LLMService:
              or chat_flow.base_stage(m.get("stage")) == chat_flow.PRACTICE] + [query]
         )) if v20_guard else []
         v20_state: dict = {"held": None}     # list of held lines (with their newlines)
+        # V21 Khatu Shyam (Aryaman 2026-10-09): his quote must be one of his 40
+        # teachings. Hold the whole verse reply; khatu_teachings.fix_reply checks it.
+        khatu_hold = bool(
+            v21_flow and persona.id == "khatoo_shyam"
+            and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
+        )
+        if khatu_hold:
+            v20_state["held"] = []
 
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
+            if khatu_hold:
+                v20_state["held"].append(line if final else line + "\n")
+                return ""
             if not v20_guard:
                 return line if final else line + "\n"
             end = "" if final else "\n"
@@ -3310,7 +3347,7 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard:
+                    if v20_guard or khatu_hold:
                         pass              # V20 guards: hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
@@ -3392,7 +3429,7 @@ class LLMService:
                 tail = supp_buf if not suppressing else ""
                 if tail.lstrip().lower().startswith("[system adds"):
                     tail = ""             # copied from the worked examples — never shown
-                if v20_guard and not draining:
+                if (v20_guard or khatu_hold) and not draining:
                     tail = _v20_take(tail, final=True) if tail.strip() else ""
                 if draining:
                     tail = drain_buf + tail
@@ -3401,6 +3438,10 @@ class LLMService:
                     emitted_text += tail
                     yield tail
 
+            if khatu_hold and v20_state["held"]:
+                checked, report = khatu_teachings.fix_reply("".join(v20_state["held"]), chat_lang)
+                logger.info("v21_khatu_quote", result=report)
+                v20_state["held"] = [checked]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
                 sep = "" if not emitted_text or emitted_text.endswith("\n\n") else (
