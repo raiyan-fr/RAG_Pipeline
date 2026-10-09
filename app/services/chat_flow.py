@@ -742,9 +742,46 @@ def _count_trailing(bases: list, stage: str) -> int:
     return n
 
 
+# ── V21: every possible reply to the practice offer (Aryaman 2026-10-09) ──────
+# V20 had two paths: a yes → the practice, anything else → "they declined". A
+# curious "what?" was read as a no (Live Preview: "Shall I tell you?" → "what ?"
+# → "first let us focus on your friend"). V21 sorts the reply, in code:
+#   yes / a practice ask / curious / asks about effort → the practice
+#   unsure / thanks → one code line saying what it is, then the same offer once more
+#   clear no → keep helping, one more offer later (as V20)
+#   anything else (keeps talking) → answer it, NOT a decline; offer again in 2 replies
+V_WAIT = "v_wait"            # V21: answered the offer with something else
+V21_REOFFER_AFTER_WAIT = 2
+_V21_CURIOUS = _v20_set(
+    "what whats wat which how kya kia kaunsa konsa kaunsi konsi kaun kon kaisa kesa kaise kese kaisi "
+    "matlab mtlb kitna kitne kitni mushkil hard difficult long "
+    "क्या कौन कौनसा कौनसी कैसा कैसे कैसी मतलब कितना कितने कितनी मुश्किल"
+)
+_V21_UNSURE = tuple(_v20_norm(p) for p in (
+    "maybe", "may be", "mayb", "hmm", "hm", "not sure", "shayad", "sayad", "dekhte", "dekhenge",
+    "dekhta", "dekhti", "soch", "sochunga", "sochungi", "sochenge", "शायद", "देखते", "सोचूँगा", "सोचूंगा",
+    "thank", "thanks", "thx", "thnx", "ty", "dhanyavad", "dhanyawad", "shukriya", "sukriya",
+    "धन्यवाद", "शुक्रिया",
+)) + _V20_DONT_KNOW
+
+
+def v21_offer_reply(text: str) -> str:
+    """The user's reply to the practice offer: "yes", "unsure", "no" or "other"."""
+    w = _v20_tokens(text)
+    if v20_asks_practice(text):
+        return "yes"
+    if len(w) <= 6 and any(p in _v20_norm(text) for p in _V21_UNSURE):
+        return "unsure"
+    if v20_is_no(text):
+        return "no"
+    if v20_is_yes(text) or (len(w) <= 7 and any(x in _V21_CURIOUS for x in w)):
+        return "yes"
+    return "other"
+
+
 def _v20_talk(kind: str, bases: list, seed_text: str) -> str:
     """Next "make it theirs" move. V_NOTALK continues the same rotation after V_TALK."""
-    n = sum(b in (V_TALK, V_NOTALK) for b in bases)
+    n = sum(b in (V_TALK, V_NOTALK, V_WAIT) for b in bases)
     moves = v20_rotation(V20_TALK_MOVES, seed_text)
     return f"{kind}:{moves[n % len(moves)]}"
 
@@ -754,8 +791,10 @@ def decide_v20_stage(
     query: str,
     card: dict | None,
     seed_text: str,
+    v21: bool = False,
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
+    v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
 
     card: the problem card so far ({what, who, when, summary}), or None when the
     helper failed or was not run (it is not run once the verse is given).
@@ -792,6 +831,24 @@ def decide_v20_stage(
                 and sum(b == V_TALK for b in bases) == 1 and not is_acknowledgment(query)):
             return C_VERSE                             # the passages didn't fit: retry once
         offers = sum(b == C_TALK_OFFER for b in bases)
+        if v21:
+            # an "unsure" re-offer ("…x") repeats the same offer; it is not a new one
+            offers = sum(base_stage(s) == C_TALK_OFFER and not stage_suffix(s).endswith("x")
+                         for s in stages)
+            if last_base == C_TALK_OFFER:
+                kind = v21_offer_reply(query)
+                last_stage = next((s for s in reversed(stages) if s), "")
+                if kind == "yes":
+                    return PRACTICE
+                if kind == "unsure" and not stage_suffix(last_stage).endswith("x"):
+                    return f"{C_TALK_OFFER}:{stage_suffix(last_stage).rstrip('x') or '0'}x"
+                if kind in ("no", "unsure"):
+                    return _v20_talk(V_NOTALK, bases, seed_text)
+                return _v20_talk(V_WAIT, bases, seed_text)
+            if offers and V_NOTALK not in bases:           # never declined, only kept talking
+                if offers < V20_OFFER_CAP and _count_trailing(bases, V_WAIT) >= V21_REOFFER_AFTER_WAIT:
+                    return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
+                return _v20_talk(V_WAIT, bases, seed_text)
         if last_base == C_TALK_OFFER:
             if v20_is_yes(query) and not v20_is_no(query):
                 return PRACTICE
@@ -843,7 +900,7 @@ def decide_v20_stage(
     # People (Aryaman, 2026-10-08, hard rule): a friend/equal → ask the name; a
     # senior → ask what they CALL them (brings back "Sharma sir", "Raju bhaiya");
     # family → never ask, use the user's own word. Asked once, right after "who".
-    name_ask = v20_name_question(card)
+    name_ask = v20_name_question(card, v21=v21)
     need_name = bool(name_ask) and not ({"name", "callname"} & asked_slots)
     if not missing and not need_name:
         return C_CONFIRM
@@ -885,13 +942,62 @@ _NAME_STOP = _v20_set(
 )
 
 
-def v20_name_question(card: dict | None) -> str | None:
+# V21 (Aryaman 2026-10-09): "fight with frien" — the typo made "frien" look like a
+# name the user had already given, so the god never asked the friend's name.
+_V21_ROLE_TYPOS = {
+    "frien": "friend", "fren": "friend", "frnd": "friend", "frnds": "friends", "frend": "friend",
+    "frends": "friends", "freind": "friend", "freinds": "friends", "firend": "friend",
+    "bestfriend": "friend", "bestfrnd": "friend", "bf": "bf", "bff": "bestie", "dosth": "dost",
+    "dst": "dost", "colleage": "colleague", "collegue": "colleague", "colegue": "colleague",
+    "coleague": "colleague", "colleag": "colleague", "girlfrnd": "girlfriend", "boyfrnd": "boyfriend",
+}
+# Same squeezing as the tokens ("collegue" → "colegue"), so lookups always match.
+_V21_ROLE_TYPOS = {_squeeze(k): _squeeze(v) for k, v in _V21_ROLE_TYPOS.items()}
+# Describing words around a role ("best frnd", "close friend", "school friend") are
+# not names.
+_V21_ROLE_DESCRIBERS = _v20_set(
+    "best close old good childhood school college office work new former purana purani "
+    "pakka pakki"
+)
+
+
+def _within_one_edit(a: str, b: str) -> bool:
+    """True if a and b differ by one insert, delete, substitution or swap."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1
+                                   and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _v21_role_word(w: str) -> str:
+    """A misspelt role word ("frien", "collegue") read as the role, never as a name."""
+    roles = _FAMILY | _PEER | _SENIOR
+    if w in roles or w in _NAME_STOP:
+        return w
+    if w in _V21_ROLE_TYPOS:
+        return _V21_ROLE_TYPOS[w]
+    if len(w) >= 5 and w.isascii():
+        for r in roles:
+            if len(r) >= 5 and r.isascii() and _within_one_edit(w, r):
+                return r
+    return w
+
+
+def v20_name_question(card: dict | None, v21: bool = False) -> str | None:
     """"name" (a friend or equal), "callname" (someone senior) or None (family,
     nobody else, unknown role, or a name / respect form already given)."""
     who = ((card or {}).get("who") or "").lower()
     if not who or "no one else" in who:
         return None
     words = _v20_tokens(who.replace("-", " ")) + [_squeeze(w) for w in re.findall(r"[a-z]+-[a-z-]+", who)]
+    if v21:
+        words = [_v21_role_word(w) for w in words if w not in _V21_ROLE_DESCRIBERS]
     if any(w in _RESPECT for w in words):
         return None                                   # "Sharma sir" — they already said it
     roles = _FAMILY | _PEER | _SENIOR

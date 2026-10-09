@@ -1015,8 +1015,9 @@ _V20_VERSE_FIT_NOTE = (
     "their own words. Self-check: if those lines could follow this verse for anyone else's "
     "problem, they are too general — rewrite them for this person.]"
 )
-_V20_ADVICE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY, chat_flow.C_TALK_OFFER)
-_V20_AFTER_VERSE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY,
+_V20_ADVICE_STAGES = (chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY, chat_flow.C_TALK_OFFER,
+                      chat_flow.V_WAIT)   # V_WAIT: V21 only
+_V20_AFTER_VERSE_STAGES = (chat_flow.V_WAIT, chat_flow.V_TALK, chat_flow.V_NOTALK, chat_flow.V_STAY,
                            chat_flow.C_TALK_OFFER)
 
 
@@ -1074,7 +1075,7 @@ def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict
 # eaten anything today?" through, so these run on the streamed text itself.
 # Each group: (what the god must not advise, what in the USER's words makes it
 # their real topic — then the god may talk about it).
-_V20_BODYCARE_STAGES = (chat_flow.C_VERSE, chat_flow.V_TALK, chat_flow.V_NOTALK,
+_V20_BODYCARE_STAGES = (chat_flow.C_VERSE, chat_flow.V_WAIT, chat_flow.V_TALK, chat_flow.V_NOTALK,
                         chat_flow.V_STAY, chat_flow.C_TALK_OFFER)
 _V20_BODYCARE_GROUPS: tuple[tuple[re.Pattern, re.Pattern], ...] = tuple(
     (re.compile(advice, re.I), re.compile(topic, re.I)) for advice, topic in (
@@ -1169,6 +1170,7 @@ _V20_FALLBACK_QUESTIONS: dict[str, dict[str, str]] = {
 }
 _V20_FALLBACK_QUESTIONS[chat_flow.V_NOTALK] = _V20_FALLBACK_QUESTIONS[chat_flow.V_TALK]
 _V20_FALLBACK_QUESTIONS[chat_flow.V_STAY] = _V20_FALLBACK_QUESTIONS[chat_flow.V_TALK]
+_V20_FALLBACK_QUESTIONS[chat_flow.V_WAIT] = _V20_FALLBACK_QUESTIONS[chat_flow.V_TALK]
 
 
 def _v20_fallback_question(stage: str | None, language: str, text: str) -> str:
@@ -1667,6 +1669,11 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
         # V20: one of three offer wordings, chosen per chat by code.
         lines = _V20_OFFER_LINES.get(lang, _V20_OFFER_LINES["en"])
         return lines[int(chat_flow.stage_suffix(stage)) % len(lines)]
+    if base == chat_flow.C_TALK_OFFER and re.fullmatch(r"\d+x", chat_flow.stage_suffix(stage)):
+        # V21: they were unsure ("maybe", "thanks") — say what it is, then the same offer.
+        lines = _V20_OFFER_LINES.get(lang, _V20_OFFER_LINES["en"])
+        return (_V21_OFFER_EXPLAIN.get(lang, _V21_OFFER_EXPLAIN["en"]) + " "
+                + lines[int(chat_flow.stage_suffix(stage)[:-1]) % len(lines)])
     lines = _COMPANION_FIXED_LINES.get(base or "")
     if not lines:
         return ""
@@ -1695,6 +1702,14 @@ _V20_OFFER_LINES: dict[str, list[str]] = {
         "इसके लिए रोज़ करने की एक चीज़ है। बताऊँ?",
         "इसके लिए एक छोटा-सा उपाय बताऊँ?",
     ],
+}
+
+# V21: said by code before the offer is repeated to someone unsure. Neutral on
+# purpose — the practice itself (a chant, water, a vrat…) is chosen later by the Map.
+_V21_OFFER_EXPLAIN: dict[str, str] = {
+    "en": "It is a simple practice for this, something small you can do yourself at home.",
+    "hi-en": "Yeh iske liye ek simple sa upay hai, jo tum ghar par khud kar sakte ho.",
+    "hi": "यह इसके लिए एक सरल-सा उपाय है, जो तुम घर पर ख़ुद कर सकते हो।",
 }
 
 # Each V20 step note says only WHAT this reply must do. HOW it sounds — the
@@ -1769,6 +1784,10 @@ def _v20_note(stage: str, card: dict | None) -> str:
         return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + _V20_TALK.get(suf, _V20_TALK["reflect"])
                 + " If they asked something, answer it first; if they shared something new and heavy, "
                 "stay with that instead. No new verse, no practice.]")
+    if base == chat_flow.V_WAIT:
+        return ("\n\n[They answered your practice offer with something else. Answer what they just "
+                "said first, then keep helping with their problem: " + _V20_TALK.get(suf, _V20_TALK["step"])
+                + " No practice yet (it will be offered again later), no new verse.]")
     if base == chat_flow.V_NOTALK:
         return ("\n\n[They do not want a practice now — never push it. Keep helping with their "
                 "problem: " + _V20_TALK.get(suf, _V20_TALK["step"])
@@ -2965,7 +2984,7 @@ class LLMService:
                 user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
                 stage_used = chat_flow.decide_v20_stage(
                     deity_replies, query, v20_plan.get("card"),
-                    seed_text=(user_msgs[0] if user_msgs else query),
+                    seed_text=(user_msgs[0] if user_msgs else query), v21=v21_flow,
                 )
             elif companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
