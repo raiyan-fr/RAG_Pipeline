@@ -1734,6 +1734,16 @@ def _v20_card_line(card: dict | None) -> str:
     return ("\n\n[WHAT YOU KNOW SO FAR (from their own words): " + "; ".join(parts) + "]") if parts else ""
 
 
+def _v20_choice_rule(card: dict | None) -> str:
+    """Aryaman 2026-10-09: choices feel natural once the problem is named; before that
+    a guess puts words in their mouth. The code knows which: the card's "what"."""
+    if ((card or {}).get("what") or "").strip():
+        return (" ONE question, the way you would ask it (see QUESTIONS). They have named the "
+                "problem, so you may offer a choice of two to narrow it down.")
+    return (" ONE open question, the way you would ask it (see QUESTIONS). They have not said "
+            "what is wrong yet: no choices and no guesses.")
+
+
 def _v20_note(stage: str, card: dict | None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
@@ -1742,8 +1752,7 @@ def _v20_note(stage: str, card: dict | None) -> str:
         return (_v20_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
                 + _V20_ASK.get(suf, _V20_ASK["what"]).replace(
                     "{who}", ((card or {}).get("who") or "person").strip())
-                + " One open question, the way you would ask it (see QUESTIONS); never offer options "
-                "or guesses. Begin by meeting their exact "
+                + _v20_choice_rule(card) + " Begin by meeting their exact "
                 "words, or go straight to the question — never a general saying about life (no 'Home "
                 "can wear a heart down…', 'Trouble at home takes a toll…').]")
     if base == chat_flow.C_CONFIRM:

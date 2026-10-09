@@ -263,3 +263,19 @@ def test_family_is_never_asked_a_name():
 def test_name_asked_once_then_moves_on():
     c = card("fired", "manager", "last friday")
     assert decide([GREET, r("v_ask:invite"), r("v_ask:callname")], "dont know", c) == cf.C_CONFIRM
+
+
+# Aryaman 2026-10-09: choices feel natural once the problem is named; before that,
+# one open question (a guess puts words in their mouth).
+def test_choices_only_once_the_problem_is_named():
+    open_note = _v20_note("v_ask:invite", None)
+    assert "no choices and no guesses" in open_note
+    assert "choice of two" not in open_note
+    vague = _v20_note("v_ask:what", {"what": "", "who": "", "when": "", "summary": ""})
+    assert "no choices and no guesses" in vague
+    named = _v20_note("v_ask:when", card("career worry, govt job", "", ""))
+    assert "may offer a choice of two" in named
+    assert "no choices and no guesses" not in named
+    assert "never offer options" not in named and "never offer options" not in open_note
+    none_what = _v20_note("v_ask:who", {"what": None})
+    assert "no choices and no guesses" in none_what
