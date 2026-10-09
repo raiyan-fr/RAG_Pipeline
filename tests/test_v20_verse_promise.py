@@ -221,3 +221,43 @@ def test_no_god_is_told_to_copy_the_map_wording():
             else llm._resolve_persona(gid)[0].practice_source
         assert "Copy the wording" not in src, gid
         assert "never paste a row written in another language" in src, gid
+
+
+# Prompt health check fixes approved by Aryaman 2026-10-09 (C9, C11).
+_PRESENCE_HIST = [
+    {"role": "user", "content": "Thak gya hu"},
+    {"role": "assistant", "content": "Main yahin hoon. Kis baat ne thaka diya?", "stage": "v_ask:invite"},
+    {"role": "user", "content": "Roj ki bhag dod ne, main job karta hu"},
+]
+
+
+async def _v20_turn(stage, query, history, profile="v20"):
+    from tests.test_llm_router import FakeProvider
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: stage
+    try:
+        _ = [d async for d in svc.generate_stream(
+            query, [], history, "hi", system_prompt_override="SYS",
+            augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id=profile)]
+    finally:
+        chat_flow.decide_v20_stage = orig
+    return gemini
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage,banned", [(chat_flow.PRACTICE, False), (chat_flow.C_VERSE, False),
+                                          ("v_talk:step", True)])
+async def test_c9_god_may_say_he_is_with_them_on_verse_and_practice(stage, banned):
+    gemini = await _v20_turn(stage, "haan batao upay", _PRESENCE_HIST)
+    assert ("'I am with you' type line" in gemini.last_messages[-1]["content"]) is banned
+
+
+@pytest.mark.asyncio
+async def test_c11_hinglish_keeps_the_verse_devanagari():
+    gemini = await _v20_turn("v_talk:step", "kuch nahi kiya abhi tak", _PRESENCE_HIST)
+    assert "no Devanagari anywhere" not in gemini.last_system
+    assert "except the Sanskrit lines of a verse" in gemini.last_system
+    assert "no Devanagari;" not in gemini.last_messages[-1]["content"]

@@ -2763,6 +2763,17 @@ class LLMService:
             query, language, lang_name, history=history, god_id=persona.id,
             remembered_lang="en" if v20_english else (memory_lang if memory_flow else None),
         )
+        if v20_flow:
+            # C11 (prompt health check, Aryaman 2026-10-09): the Hinglish rule said "no
+            # Devanagari anywhere" while the verse's first line MUST be the Sanskrit in
+            # Devanagari. The verse's Sanskrit lines and a mantra's syllables stay Devanagari.
+            lang_instruction = lang_instruction.replace(
+                "in Roman — no Devanagari anywhere. ",
+                "in Roman — no Devanagari, except the Sanskrit lines of a verse and a mantra's "
+                "syllables. ")
+            lang_prepend = lang_prepend.replace(
+                "EVERY word; no Devanagari;",
+                "EVERY word; no Devanagari except a verse's Sanskrit lines and a mantra;")
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.
         # Nothing clear yet on a Hindi-UI app: the reply went out in Roman Hinglish
@@ -3061,7 +3072,11 @@ class LLMService:
         if v17_flow and light_turn and stage_used != chat_flow.OPEN:
             # Repetition guards (eval: "repeats 'main yahin hoon' too often", "keeps re-asking").
             recent = _flow_deity_replies(history)
-            if _presence_line_recent(recent):
+            # C9 (Aryaman 2026-10-09: "I want god to say they're with them"): on V20's
+            # verse and practice replies the god's promise is wanted, so no ban there.
+            promise_step = v20_flow and chat_flow.base_stage(stage_used) in (
+                chat_flow.C_VERSE, chat_flow.PRACTICE)
+            if _presence_line_recent(recent) and not promise_step:
                 augmented_query += _NO_PRESENCE_NOTE
             # Concrete help (eval: problem_solving lowest — "never gives real career/money help").
             # Once the verse has landed, every normal reply carries one real-world step.
