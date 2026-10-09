@@ -1187,6 +1187,21 @@ _LIGHT_LANG_NOTE: dict[str, str] = {
              "mantra/shloka syllables stay in Devanagari; no English sentences.]",
     "hi": "\n\n[Reply in Hindi (Devanagari script) — the practice too. No English sentences.]",
 }
+# V20 practice reply (Aryaman 2026-10-09): Shiv's Practice Map row is an English
+# paragraph in his voice, and a Hinglish chat got it pasted word for word in the
+# middle of a Hinglish reply. Appended after _LIGHT_LANG_NOTE on the practice turn.
+_V20_PRACTICE_LANG_NOTE: dict[str, str] = {
+    "en": "\n\n[LANGUAGE OF THE PRACTICE: your Practice Map line may be written in Hindi or "
+          "Hinglish. Do NOT paste it — say the same practice (the same offering, mantra, count "
+          "and days) in your own plain English words. Only the mantra syllables stay as written.]",
+    "hi-en": "\n\n[LANGUAGE OF THE PRACTICE: your Practice Map line is written in ENGLISH. Do NOT "
+             "paste it — say the same practice (the same offering, mantra, count and days) in your "
+             "own Hinglish words, Hindi in Roman letters. Not one English sentence anywhere in this "
+             "reply. Only the mantra syllables stay in Devanagari.]",
+    "hi": "\n\n[LANGUAGE OF THE PRACTICE: your Practice Map line is written in ENGLISH. Do NOT paste "
+          "it — say the same practice (the same offering, mantra, count and days) in your own Hindi "
+          "words, in Devanagari. Not one English sentence anywhere in this reply.]",
+}
 # V16 practice offer, appended by code after an OFFER reply (same line as Companion).
 _LIGHT_OFFER_LINES: dict[str, str] = {
     "en": "Would you like a practice to help with this?",
@@ -3093,6 +3108,8 @@ class LLMService:
             # Language last of all — the Practice Map and these notes are English,
             # and Flash follows whatever comes last (a Hinglish chat got an English practice).
             augmented_query += _LIGHT_LANG_NOTE.get(chat_lang, _LIGHT_LANG_NOTE["en"])
+            if v20_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
+                augmented_query += _V20_PRACTICE_LANG_NOTE.get(chat_lang, _V20_PRACTICE_LANG_NOTE["en"])
         if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
             augmented_query += greeting_note
 

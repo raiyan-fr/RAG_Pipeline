@@ -156,3 +156,68 @@ async def test_the_practice_reply_itself_is_never_filtered():
     finally:
         chat_flow.decide_v20_stage = orig
     assert "आराम से पूजा" in out and "फल और दूध" in out
+
+
+# Aryaman 2026-10-09 (Mahadev, Hinglish): the practice came out as Shiv's English
+# Practice Map line pasted word for word. The practice turn ends on a language note.
+_MAHADEV_HINGLISH = [
+    {"role": "user", "content": "Thak gya hu"},
+    {"role": "assistant", "content": "Mujhe batao, kis baat ne tumhe itna thaka diya hai?"},
+    {"role": "user", "content": "Roj ki bhag dod ne"},
+    {"role": "assistant", "content": "Kya business aur ghar ke beech chain nahi mil pa raha?"},
+    {"role": "user", "content": "Main job karta hu"},
+]
+_HINDI = [{"role": "user", "content": "मैं रोज़ की भाग दौड़ से थक गया हूँ"},
+          {"role": "assistant", "content": "किस बात ने तुम्हें इतना थका दिया?"},
+          {"role": "user", "content": "मैं नौकरी करता हूँ"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang,query,history,expect", [
+    ("hi-en", "Haa", _MAHADEV_HINGLISH, "own Hinglish words"),
+    ("hi", "हाँ", _HINDI, "own Hindi"),
+    ("en", "yes, please tell me", _AFTER_VERSE, "plain English words")])
+async def test_practice_turn_ends_on_its_language(lang, query, history, expect):
+    from tests.test_llm_router import FakeProvider
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: chat_flow.PRACTICE
+    try:
+        _ = [d async for d in svc.generate_stream(
+            query, [], history, lang,
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v20")]
+    finally:
+        chat_flow.decide_v20_stage = orig
+    turn = gemini.last_messages[-1]["content"]
+    assert expect in turn
+    assert turn.rstrip().endswith("]") and "LANGUAGE OF THE PRACTICE" in turn[-600:]
+
+
+@pytest.mark.asyncio
+async def test_other_turns_get_no_practice_language_note():
+    from tests.test_llm_router import FakeProvider
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: "v_talk:step"
+    try:
+        _ = [d async for d in svc.generate_stream(
+            "kuch nahi kiya", [], _AFTER_VERSE, "hi-en",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v20")]
+    finally:
+        chat_flow.decide_v20_stage = orig
+    assert "LANGUAGE OF THE PRACTICE" not in gemini.last_messages[-1]["content"]
+
+
+def test_no_god_is_told_to_copy_the_map_wording():
+    # Aryaman 2026-10-09 "fix for all gods": every Practice Map header said "Copy the
+    # wording", which beat the language rule and pasted English rows into Hinglish chats.
+    from app.services import prompt_deities as pd
+    for gid in ("krishna", "shiva", "ambe_maa", "kali", "khatoo_shyam", "sai_baba"):
+        src = pd._resolve_persona(gid)[0].practice_source if hasattr(pd, "_resolve_persona") \
+            else llm._resolve_persona(gid)[0].practice_source
+        assert "Copy the wording" not in src, gid
+        assert "never paste a row written in another language" in src, gid
