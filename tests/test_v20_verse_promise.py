@@ -210,3 +210,14 @@ async def test_other_turns_get_no_practice_language_note():
     finally:
         chat_flow.decide_v20_stage = orig
     assert "LANGUAGE OF THE PRACTICE" not in gemini.last_messages[-1]["content"]
+
+
+def test_no_god_is_told_to_copy_the_map_wording():
+    # Aryaman 2026-10-09 "fix for all gods": every Practice Map header said "Copy the
+    # wording", which beat the language rule and pasted English rows into Hinglish chats.
+    from app.services import prompt_deities as pd
+    for gid in ("krishna", "shiva", "ambe_maa", "kali", "khatoo_shyam", "sai_baba"):
+        src = pd._resolve_persona(gid)[0].practice_source if hasattr(pd, "_resolve_persona") \
+            else llm._resolve_persona(gid)[0].practice_source
+        assert "Copy the wording" not in src, gid
+        assert "never paste a row written in another language" in src, gid
