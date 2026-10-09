@@ -100,3 +100,25 @@ def test_frien_chat_asks_the_name_before_the_check():
     card = {"what": "fight with frien", "who": "frien", "when": "today", "summary": "x"}
     assert cf.decide_v20_stage(replies, "today", card, "i am sad", v21=True) == "v_ask:name"
     assert cf.decide_v20_stage(replies, "today", card, "i am sad") == cf.C_CONFIRM   # V20
+
+
+# Aryaman 2026-10-09: two testers felt the "So <problem>. Is that right?" check was
+# parroting. V21 has no check: once the problem is understood, the verse comes.
+@pytest.mark.parametrize("replies,query,card", [
+    ([{"stage": "v_ask:invite", "content": "Tell me everything."},
+      {"stage": "v_ask:when", "content": "When did it happen?"}],
+     "today", {"what": "fight with my wife", "who": "wife", "when": "today", "summary": "x"}),
+    ([{"stage": "v_ask:invite", "content": "Tell me everything."}],
+     "my boss shouted at me in front of everyone yesterday at work",
+     {"what": "boss shouted", "who": "boss Verma sir", "when": "yesterday", "summary": "x"}),
+    ([{"stage": "v_ask:invite", "content": "Tell me everything."}], "naukri chali gayi kal", None),
+])
+def test_v21_goes_to_the_verse_instead_of_the_check(replies, query, card):
+    assert cf.decide_v20_stage(replies, query, card, "seed", v21=True) == cf.C_VERSE
+
+
+def test_v20_still_checks():
+    replies = [{"stage": "v_ask:invite", "content": "Tell me everything."},
+               {"stage": "v_ask:when", "content": "When did it happen?"}]
+    card = {"what": "fight with my wife", "who": "wife", "when": "today", "summary": "x"}
+    assert cf.decide_v20_stage(replies, "today", card, "seed") == cf.C_CONFIRM

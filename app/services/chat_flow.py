@@ -793,6 +793,22 @@ def decide_v20_stage(
     seed_text: str,
     v21: bool = False,
 ) -> str:
+    """The ONE step for the next reply. V21 (Aryaman 2026-10-09: two testers felt the
+    "So <problem>. Is that right?" check was parroting): no check step — once the
+    problem is understood, the verse comes. Everything else is V20's decision."""
+    stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21)
+    if v21 and base_stage(stage) == C_CONFIRM:
+        return C_VERSE
+    return stage
+
+
+def _decide_v20_core(
+    deity_replies: list[dict],
+    query: str,
+    card: dict | None,
+    seed_text: str,
+    v21: bool = False,
+) -> str:
     """The ONE step for the next reply under V20. First match wins.
     v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
 
