@@ -3254,6 +3254,12 @@ class LLMService:
                     "Never ask them to come back and tell you what they felt.",
                 ).replace(" Under ~70 words for all three parts.", "")   # C10: 40 words stays
             else:
+                if stage_used == f"{chat_flow.V_ASK}:name":
+                    # Aryaman 2026-10-10 ("my sister is dying"): the name step also got "you
+                    # may offer a choice of two", and Gemini asked "Is she in the hospital?"
+                    # instead of her name. The choice of two stays on the other questions.
+                    augmented_query = augmented_query.replace(
+                        _v20_choice_rule(v20_plan.get("card")), "")
                 # Advice points inward (Aryaman 2026-10-09): no "what to say, to whom".
                 for old, new in _V21_STEP_SWAPS:
                     augmented_query = augmented_query.replace(old, new)
