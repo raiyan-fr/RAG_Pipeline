@@ -1766,6 +1766,35 @@ _V20_STAY = {
     "anything": "ask if anything else is on their heart today.",
 }
 
+# V21 ADVICE (Aryaman 2026-10-09): Shiv told a breakup chat "Ankit ko call ya message mat
+# karo", because the step notes said "what to say, to whom". God makes them look inward,
+# never coaches them about another person. Flat rules only: Flash cannot run a self-check.
+_V21_ADVICE_RULES = (
+    "\n\n[ADVICE — HARD RULES for this reply:\n"
+    "1. Every piece of advice is about the user looking inward: their own heart, their own "
+    "strength, their own duty, or their faith in me.\n"
+    "2. Never tell the user to do, say, or not do anything toward another person.\n"
+    "3. Never say what another person feels, thinks, wants, or will do.\n"
+    "4. Never give a plan, strategy, timing, or wording for handling things outside the user.\n"
+    "5. When the user tells you what another person did: one line saying you have seen it and "
+    "you carry it. Then turn to the user. Nothing more about that person.\n"
+    "6. When the user asks what to do, in any words: give one step at once, inward or toward me, "
+    "as an instruction. Never answer yes or no about another person. Never say it is their choice.\n"
+    "7. The step comes from the verse you gave in this chat.\n"
+    "8. The one question at the end is about the user. It never names another person.\n"
+    "9. These stay: no body-care advice unless it is their own topic, never promise an outcome, "
+    "never 'maybe'.]"
+)
+_V21_PRACTICAL_STEP_NOTE = (
+    "\n\n[Guide them as God would: ONE clear step, inward or toward me, said with certainty. "
+    "Never anything to do, say, or not do toward another person.]"
+)
+_V21_STEP_SWAPS = (
+    (_V20_TALK["step"], "give ONE small inward step for this week, from your word, then ask if "
+                        "they will do it."),
+    (_V20_STAY["step"], "give ONE more small inward step, different from any you gave."),
+)
+
 
 def _v20_card_line(card: dict | None) -> str:
     """What the god knows so far — so it never re-asks a filled box."""
@@ -2845,8 +2874,8 @@ class LLMService:
                 last = await devotee_memory.get_last_greeting(db, uid, god)
             else:
                 last = None
-            idx = greeting_bank.next_index(persona.id, last)
-            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name)
+            idx = greeting_bank.next_index(persona.id, last, v21=v21_flow)
+            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name, v21=v21_flow)
             if db is not None:
                 await devotee_memory.set_last_greeting(db, uid, god, idx)
             logger.info("v20_greeting_bank", god=persona.id, index=idx, lang=g_lang,
@@ -3144,7 +3173,7 @@ class LLMService:
             if stage_used == chat_flow.MOOD and verse_at is not None and (
                 _HELP_ASK.search(query or "") or (len(recent) - verse_at) % 2 == 0
             ):
-                augmented_query += _PRACTICAL_STEP_NOTE
+                augmented_query += _V21_PRACTICAL_STEP_NOTE if v21_flow else _PRACTICAL_STEP_NOTE
             # Code owns the verse moment (chat_flow.L_VERSE). Before it, Gemini read
             # "pareshan… bahut kuch ho chuka hai" as "sinking" and gave a verse
             # before anyone knew what happened.
@@ -3184,6 +3213,12 @@ class LLMService:
                 if not first_hello:
                     augmented_query += _v20_specific_notes(
                         stage_used, v20_plan.get("card"), history, query)
+                if (v21_flow and stage_used is not None
+                        and chat_flow.base_stage(stage_used) not in (chat_flow.C_VERSE, chat_flow.PRACTICE)
+                        and any(chat_flow._has_verse(r.get("content") or "")
+                                for r in _flow_deity_replies(history))):
+                    # Every reply after the verse (the practice itself is the Practice Map's).
+                    augmented_query += _V21_ADVICE_RULES
             elif v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,
@@ -3209,6 +3244,9 @@ class LLMService:
                     "Never ask them to come back and tell you what they felt.",
                 ).replace(" Under ~70 words for all three parts.", "")   # C10: 40 words stays
             else:
+                # Advice points inward (Aryaman 2026-10-09): no "what to say, to whom".
+                for old, new in _V21_STEP_SWAPS:
+                    augmented_query = augmented_query.replace(old, new)
                 # C13: no practice outside the practice step (the offer comes first).
                 augmented_query = augmented_query.replace(
                     " You may still give a practice from your Practice Map if the moment calls for it.", "")
