@@ -127,7 +127,25 @@ V21_GREETINGS: dict[str, list[dict[str, str]]] = {
 }
 
 
-def _bank(god_id: str, v21: bool = False) -> list[dict[str, str]]:
+def _v22_bank() -> dict[str, list[dict[str, str]]]:
+    """V22 (Aryaman 2026-10-10): the approved table exactly. Shiv keeps the 10-10 lines;
+    Krishna line 2 gets back "Tell me everything." (dropped in code); Sai Baba says
+    "beta" in Hinglish and Hindi, the word his own file uses (decision D-3)."""
+    bank = {g: [dict(line) for line in lines] for g, lines in GREETINGS.items()}
+    bank["shiva"] = [dict(line) for line in V21_GREETINGS["shiva"]]
+    bank["krishna"][1]["en"] = "{name}, my friend! Come, sit. Tell me everything. What brings you to me today?"
+    for line in bank["sai_baba"]:
+        line["hi-en"] = line["hi-en"].replace("bachcha", "beta")
+        line["hi"] = line["hi"].replace("बच्चा", "बेटा")
+    return bank
+
+
+V22_GREETINGS: dict[str, list[dict[str, str]]] = _v22_bank()
+
+
+def _bank(god_id: str, v21: bool = False, v22: bool = False) -> list[dict[str, str]]:
+    if v22 and god_id in V22_GREETINGS:
+        return V22_GREETINGS[god_id]
     return V21_GREETINGS[god_id] if v21 and god_id in V21_GREETINGS else GREETINGS[god_id]
 
 
@@ -135,19 +153,20 @@ def has_bank(god_id: str | None) -> bool:
     return bool(god_id) and god_id in GREETINGS
 
 
-def next_index(god_id: str, last: int | None, v21: bool = False) -> int:
+def next_index(god_id: str, last: int | None, v21: bool = False, v22: bool = False) -> int:
     """The greeting this devotee has gone longest without seeing: next in order
     after the last one; a new devotee (no last) gets a random one."""
-    n = len(_bank(god_id, v21))
+    n = len(_bank(god_id, v21, v22))
     if last is None or not isinstance(last, int):
         return random.randrange(n)
     return (last + 1) % n
 
 
-def render(god_id: str, index: int, lang: str, name: str = "", v21: bool = False) -> str:
+def render(god_id: str, index: int, lang: str, name: str = "", v21: bool = False,
+           v22: bool = False) -> str:
     """The line in the devotee's language ("en" / "hi-en" / "hi") with their name;
     without a name the line is cleaned so it still reads naturally."""
-    bank = _bank(god_id, v21)
+    bank = _bank(god_id, v21, v22)
     line = bank[index % len(bank)]
     text = line.get(lang) or line["en"]
     name = (name or "").strip()

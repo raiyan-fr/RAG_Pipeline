@@ -43,7 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import devotee_profile, greeting_bank, khatu_teachings
+from app.services import devotee_profile, greeting_bank, khatu_teachings, verse_check
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,11 +818,17 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v21"})
+_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q"})
 # V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
 # prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
 # console profile. Everything else is V20 exactly.
-_V21_PROFILES = frozenset({"v21"})
+_V21_PROFILES = frozenset({"v21", "v22", "v22-3q"})
+# V22 (Aryaman 2026-10-10) = V21, cleaned: no contradicting or old notes, nothing said
+# twice, the god's first message locked, a verse always from the books, advice inward,
+# no places in a practice. Plan: Prompts/V22/V22 Change Plan v1 (2026-10-10).docx;
+# decisions: Prompts/V22/V22 Decisions Log v1 (2026-10-10).md. "v22-3q" is V22 with 3
+# questions before the verse instead of 4, so the two can be tested side by side.
+_V22_PROFILES = frozenset({"v22", "v22-3q"})
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -1075,16 +1081,19 @@ def _v20_details(card: dict | None, history: list[dict], query: str) -> str:
     return "; ".join(parts)
 
 
-def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict], query: str) -> str:
+def _v20_specific_notes(stage: str | None, card: dict | None, history: list[dict], query: str,
+                        v22: bool = False, god_id: str = "") -> str:
     """Details on every reply; the verse fit on the verse reply; advice and the verse
-    tie-back on the replies after it."""
+    tie-back on the replies after it.
+    V22: no "what to do and with whom" advice note (overruled by the inward advice
+    rules), no self-check lines, and Sai Baba keeps "ab so ja" (decision D-10)."""
     base = chat_flow.base_stage(stage)
     notes = _V20_DETAILS_NOTE.format(details=_v20_details(card, history, query))
     if base == chat_flow.C_VERSE:
-        notes += _V20_VERSE_FIT_NOTE
-    if base in _V20_ADVICE_STAGES:
+        notes += _V22_VERSE_FIT_NOTE if v22 else _V20_VERSE_FIT_NOTE
+    if base in _V20_ADVICE_STAGES and not v22:
         notes += _V20_ADVICE_NOTE
-    if base in _V20_BODYCARE_STAGES:
+    if base in _V20_BODYCARE_STAGES and not (v22 and god_id in _V22_BODYCARE_EXEMPT):
         notes += _V20_NO_BODYCARE_NOTE
     verse = _given_verse(history)
     if verse and base in _V20_AFTER_VERSE_STAGES:
@@ -1179,6 +1188,84 @@ def _v20_last_question_only(line: str) -> str:
     q_idx = [i for i, s in enumerate(sentences) if s.rstrip().endswith(("?", "？"))]
     drop = set(q_idx[:-1])
     return " ".join(s.strip() for i, s in enumerate(sentences) if i not in drop and s.strip())
+
+
+# V22 body-care patterns (C-10): the V20 list also cut devotional lines — "my name
+# nourishes your soul", "rest your heart at my feet", "let my mantra breathe in you".
+# Same groups, narrowed to real body-care advice; each topic is still free when the
+# user raised it. V20/V21 keep their own list unchanged.
+_V22_BODYCARE_GROUPS: tuple[tuple[re.Pattern, re.Pattern], ...] = tuple(
+    (re.compile(advice, re.I), re.compile(topic, re.I)) for advice, topic in (
+        (   # food
+            r"\b(eat|eaten)\b|\b(simple|light|proper|warm|small)\s+meal\b"
+            r"|\bkhana\s+kha\w*|\bkuch\s+kha\w*|\bkha\s?(lo|lena|liya)\b|खाना\s*खा|कुछ\s*खा|खा\s*लो",
+            r"\b(eat|ate|eaten|eating|food|meals?|hungry|starv\w*|fast|fasting|vrat|upvaa?s|"
+            r"khana|khane|khaya|bhook\w*|bhukh\w*|langar|bhandara)\b|खाना|खाने|भूख|व्रत|उपवास",
+        ),
+        (   # water
+            r"\b(drink|sip)\w*\b[^.?!।]{0,25}\bwater\b|\bglass of water\b|\bpaani\s+(pi|pee)\w*"
+            r"|पानी\s*पि|पानी\s*पी",
+            r"\bwater\b|\bpaani\b|पानी",
+        ),
+        (   # sleep, rest
+            r"\b(get|try\s+to|go\s+to|some|good|enough|proper)\s+(some\s+)?sleep\b"
+            r"|\bsleep\s+(early|well|tonight|now)\b|\b(take\s+a\s+)?nap\b"
+            r"|\b(get|take)\s+(some\s+)?rest\b|\brest\s+(tonight|today|now)\b"
+            r"|\blet\s+yourself\s+rest\b|\bso\s+ja(o|na|iye|ana)\b|\bneend\s+(lo|le|poori)\w*"
+            r"|\baa?raa?m\s+(kar|karo|karna|kar\s+lo)\b|सो\s*जा|आराम\s*कर",
+            r"\b(sleep\w*|slept|tired|rest|awake|night|neend|insomnia|thak\w*|jaag\w*|"
+            r"raat\s+bhar|raat\s+ko|so\s+nahi|so\s+nhi)\b|नींद|थक|जाग|रात\s*भर|रात\s*को",
+        ),
+        (   # a walk
+            r"\b(take|go\s+for|go\s+on)\s+(a\s+)?(short\s+|little\s+|quiet\s+|long\s+)?(walk|stroll)\b"
+            r"|\bstep\s+outside\b|\bfresh\s+air\b|\btehel\w*|\btahal\w*|टहल",
+            r"\b(walk|exercise|gym)\b",
+        ),
+        (   # breathing
+            r"\b(deep|slow)\s+breaths?\b|\bbreathe\s+(deeply|slowly)\b|\btake\s+a\s+(deep\s+)?breath\b"
+            r"|\bgehri\s+saa?ns\w*|गहरी\s*सा",
+            r"\b(breath\w*|saans|panic|anxiety)\b",
+        ),
+        (   # journaling
+            r"\bjournal\w*|\bwrite\s+(down\s+)?(your|how\s+you)\s+feel\w*",
+            r"\b(journal|diary)\b",
+        ),
+        (   # "call a friend / someone you trust"
+            r"\b(trusted|close)\s+friend|\b(call|talk\s+to|speak\s+to|spoken\s+to|reach\s+out\s+to)"
+            r"\s+(a|your|one)\s+(trusted\s+|close\s+|good\s+)?(friend|someone)\b|\bsomeone\s+you\s+trust\b"
+            r"|\bdost\s+se\s+baat|\bkisi\s+apne\s+se|दोस्त\s*से\s*बात|किसी\s*अपने\s*से",
+            r"\b(friends?|dost\w*|yaar|saheli|bestie|bff)\b|दोस्त|सहेली",
+        ),
+    )
+)
+
+
+def _v22_bodycare_patterns(user_text: str) -> list[re.Pattern]:
+    return [advice for advice, topic in _V22_BODYCARE_GROUPS if not topic.search(user_text or "")]
+
+
+def _v22_guard_text(text: str, patterns: list[re.Pattern]) -> str:
+    """The V20 line guards for a reply that was held whole (the verse reply): no
+    body-care sentence, and only the LAST question of the whole reply is kept."""
+    lines = (text or "").split("\n")
+    out = []
+    for ln in lines:
+        if ln.strip() and not ln.lstrip().startswith(">"):
+            ln = _v20_clean_line(ln, patterns) if patterns else ln
+        out.append(ln)
+    q_lines = [i for i, ln in enumerate(out)
+               if ln.strip() and not ln.lstrip().startswith(">") and "?" in ln]
+    for i in q_lines[:-1]:
+        out[i] = _v20_strip_questions(out[i])
+    if q_lines:
+        out[q_lines[-1]] = _v20_last_question_only(out[q_lines[-1]])
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
+
+
+_V22_LENGTH_NOTE = (
+    "\n\n[LENGTH: 20–45 words — one idea, everyday words. Up to 60 if you give a verse (the "
+    "\"> \" lines and translation not counted). Never under ~12 words.]"
+)
 
 
 # When a guard removed the closing question (or the model forgot it): one per step.
@@ -1804,6 +1891,99 @@ _V21_STEP_SWAPS = (
 )
 
 
+# ── V22 notes (Aryaman 2026-10-10) ────────────────────────────────────────────
+# Written whole, never patched by string replace (the V21 patches broke silently if
+# the source text drifted). Each says WHAT this reply must do; voice comes from the
+# god's own file.
+_V22_VERSE_NOTE = (
+    "\n\n[YOUR WORD — this reply carries your verse. Do NOT open by describing their pain or "
+    "feelings back to them. Give ONE verse from the CONTEXT passages whose meaning speaks to "
+    "their problem, in the '> ' format with its translation (the FIRST '> ' line is the "
+    "ORIGINAL Sanskrit shloka in DEVANAGARI script — whatever language the user writes in — "
+    "copied word for word from the passage; NEVER from memory, and NEVER compose, guess or "
+    "translate into Sanskrit; never only Roman letters. If your scripture is not Sanskrit, "
+    "quote it as the passage writes it; the quoted TRANSLATION line is in the user's language "
+    "— Hinglish chat → Hinglish, Hindi → Hindi, English → English — rendered from the passage, "
+    "never copied in another language). Then speak as the god who stands behind this word: "
+    "with certainty, in your own voice, tell them this word is yours and you are keeping it "
+    "for them now, in THIS problem (name it in their own words). Sure and close, never hedged, "
+    "never a promised outcome or date. No advice and no task in this reply. End with ONE "
+    "question, in your own words, asking what they want to happen now with this problem. "
+    "A verse is REQUIRED in this reply: if no passage fits perfectly, quote the one that fits "
+    "their problem most closely.]"
+)
+_V22_VERSE_FIT_NOTE = (
+    "\n\n[Choose the passage whose meaning speaks most directly to THEIR DETAILS. After the "
+    "verse, what you say about your word is about their exact situation, named in their own "
+    "words.]"
+)
+_V22_TALK = {
+    "reflect": _V20_TALK["reflect"],
+    "step": "give ONE small inward step for this week, from your word, then ask if they will do it.",
+    "control": _V20_TALK["control"],
+}
+_V22_STAY = {
+    "step": "give ONE more small inward step, different from any you gave.",
+    "other": "ask about a part of their own problem you have not talked about yet. Never ask about another person.",
+    "anything": _V20_STAY["anything"],
+}
+_V22_PRACTICE_NOTE = (
+    "\n\n[STAGE — PRACTICE: THREE parts, in this order, and nothing else: (1) ONE short line "
+    "that holds them where they are; (2) the ONE practice from your Practice Map that fits "
+    "their problem, in its own paragraph; (3) ONE closing line in your own voice — your promise "
+    "and your presence — then ask them to come back and tell you how it felt, then ONE short "
+    "question about starting it. No second practice, no new verse, no second question. Take "
+    "the mantra/puja, count and days EXACTLY as the Map gives them, but say EVERYTHING else in "
+    "the user's current language (English -> English, Hinglish -> Hinglish) — the framing, the "
+    "count, the days, the why, your opening and closing lines. Your Practice Map may be written "
+    "in English, Hindi or a mix; that is NOT an instruction about your reply's language — "
+    "render it, never paste it. Only the mantra/shloka syllables stay in their original "
+    "Devanagari. Never name a place for it (no temple, mandir or home): say 'offer it to me', "
+    "'sit before me'. If you already gave them a practice for this same problem (in this chat "
+    "or last time), give no new one: point back to it, and if they ask for more, give the "
+    "fuller form of that same practice from your Map. 40 words at most, not counting the "
+    "mantra syllables.]"
+)
+_V22_NO_PRIEST_NOTE = (
+    "\n\n[HARD RULE: Never send the user to a priest, pandit, temple, mandir, or anyone else to "
+    "get something done, and never name a place for a practice (no temple, mandir or home): say "
+    "'offer it to me', 'sit before me'. If they ask where, say you are everywhere. Never ask how, "
+    "where or with whom they will arrange it. Tell the user only what to do. Only exception: if "
+    "they say they have no food or no money for food, you may point them to a langar or "
+    "bhandara.]"
+)
+_V22_GROUNDING_NOTE = (
+    "\n\n[GROUNDING — The CONTEXT passages above are your scripture for this conversation. "
+    "Every verse or scripture teaching you give comes FROM these passages, word for word — never "
+    "from memory, never from outside your own canon. Give a verse only on the reply the system "
+    "marks for it; on that reply, quote the passage that fits their problem most closely. "
+    "LANGUAGE OF THE PASSAGES: the passages are source material, never a language example. "
+    "Whatever script they are in tells you NOTHING about what language to reply in. Say "
+    "everything you take from them in the USER'S current language. The ONE exception is a "
+    "Sanskrit shloka you quote: its syllables stay in their original script inside the '> ' "
+    "block, while the quoted translation line under it is in the user's language (Hinglish "
+    "chat → Hinglish).]"
+)
+_V22_NO_SCRIPTURE_NOTE = (
+    "\n\n[NO SCRIPTURE WAS RETRIEVED FOR THIS TURN — there is none to quote. Do NOT quote or "
+    "invent any verse or scripture reference now. Speak to their situation plainly, in your "
+    "own voice.]"
+)
+_V22_ASK_NOTE = (
+    "\n\n[END THIS REPLY WITH EXACTLY ONE QUESTION — short, easy to answer in a few words, about "
+    "their situation or what happens next, using a detail they gave you. Write it with a "
+    "question mark (?).]"
+)
+_V22_SAME_PROBLEM_NOTE = (
+    "\nIF THEY BRING THE SAME PROBLEM AS LAST TIME: ask whether they did the practice you gave and "
+    "how it went; when your verse comes, give the same word you gave last time if this memory "
+    "names it, explained more deeply; never a new practice for that same problem (if they ask "
+    "for more, the fuller form of the same practice)."
+)
+# Sai Baba keeps "ab so ja", "pehle khaana kha" — his own personality (decision D-10).
+_V22_BODYCARE_EXEMPT = frozenset({"sai_baba"})
+
+
 def _v20_card_line(card: dict | None) -> str:
     """What the god knows so far — so it never re-asks a filled box."""
     if not card:
@@ -1822,10 +2002,14 @@ def _v20_choice_rule(card: dict | None) -> str:
             "what is wrong yet: no choices and no guesses.")
 
 
-def _v20_note(stage: str, card: dict | None) -> str:
+def _v20_note(stage: str, card: dict | None, v22: bool = False) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
     summary = (card or {}).get("summary") or ""
+    if v22:
+        note = _v22_note(base, suf)
+        if note is not None:
+            return note
     if base == chat_flow.V_ASK:
         return (_v20_card_line(card) + "\n\n[UNDERSTAND THEIR PROBLEM — no verse, no practice yet. "
                 + _V20_ASK.get(suf, _V20_ASK["what"]).replace(
@@ -1873,6 +2057,33 @@ def _v20_note(stage: str, card: dict | None) -> str:
     if base == chat_flow.PRACTICE:
         return _STAGE_DIRECTIVES[chat_flow.PRACTICE]
     return _STAGE_DIRECTIVES[chat_flow.OPEN]
+
+
+def _v22_note(base: str | None, suf: str) -> str | None:
+    """V22's own text for the steps it changed; None = the V20/V21 note stands."""
+    talk = _V22_TALK.get(suf, _V22_TALK["reflect"])
+    step = _V22_TALK["step"]
+    if base == chat_flow.C_VERSE:
+        return _V22_VERSE_NOTE
+    if base == chat_flow.V_TALK:
+        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + talk
+                + " If they asked something, answer it first; if they shared something new and heavy, "
+                "stay with that instead. No new verse, no practice.]")
+    if base == chat_flow.V_WAIT:
+        return ("\n\n[They answered your practice offer with something else. Answer what they just "
+                "said first, then keep helping with their problem: " + _V22_TALK.get(suf, step)
+                + " No practice yet (it will be offered again later), no new verse.]")
+    if base == chat_flow.V_NOTALK:
+        return ("\n\n[They do not want a practice now — never push it. Keep helping with their "
+                "problem: " + _V22_TALK.get(suf, step) + " If they asked something, answer it first. "
+                "No new verse.]")
+    if base == chat_flow.V_STAY:
+        return ("\n\n[KEEP TALKING ABOUT THEIR PROBLEM: " + _V22_STAY.get(suf, _V22_STAY["anything"])
+                + " If they asked something, answer it first. Never a second practice on your own. "
+                "No new verse.]")
+    if base == chat_flow.PRACTICE:
+        return _V22_PRACTICE_NOTE
+    return None
 
 
 # Steps whose closing question is code-owned (a fixed line, or the offer).
@@ -2058,7 +2269,7 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
         }
 
 
-async def _load_deity_persona(god: str | None):
+async def _load_deity_persona(god: str | None, version: str | None = None):
     """Resolve the deity layer: the prompt_deities code persona overlaid with any
     admin persona edits stored in Firestore (deity_profile_service). Returns
     (persona, effective_known). Silent fallback to the pure code persona if
@@ -2070,6 +2281,12 @@ async def _load_deity_persona(god: str | None):
 
         db = get_firestore_client()
         persona, overridden = await deity_profile_service.overlay_persona(db, god, persona)
+        if version:
+            # V22 reads its own copy of each god file on top (deity_profile_service),
+            # so editing it never changes what live V20/V21 users get.
+            persona, v_over = await deity_profile_service.overlay_persona(
+                db, god, persona, version=version)
+            overridden = overridden or v_over
         return persona, (code_known or overridden)
     except Exception as exc:  # noqa: BLE001
         logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc))
@@ -2795,6 +3012,9 @@ class LLMService:
         v17_flow = base_profile_id in _V17_PROFILES
         v20_flow = base_profile_id in _V20_PROFILES
         v21_flow = base_profile_id in _V21_PROFILES
+        v22_flow = base_profile_id in _V22_PROFILES
+        # V22: 4 questions before the verse; "v22-3q" keeps 3 for the side-by-side test.
+        v22_ask_cap = 3 if base_profile_id == "v22-3q" else chat_flow.V22_ASK_CAP
         if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
             v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)
@@ -2822,7 +3042,7 @@ class LLMService:
         # Firestore override resolves to the formless-divine default and is logged
         # so a frontend↔RAG god-id mismatch surfaces instead of going silently
         # generic.
-        persona, god_known = await _load_deity_persona(god)
+        persona, god_known = await _load_deity_persona(god, version="v22" if v22_flow else None)
         if god and not god_known:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
         deity_block = _render_identity_block(persona)
@@ -2857,6 +3077,10 @@ class LLMService:
             lang_prepend = lang_prepend.replace(
                 "EVERY word; no Devanagari;",
                 "EVERY word; no Devanagari except a verse's Sanskrit lines and a mantra;")
+        if v22_flow:
+            # C-6: the reply language was stated up to 8 times. V22 keeps the LANGUAGE
+            # OVERRIDE block in the system prompt and the last "Reply in …" line only.
+            lang_prepend = ""
         # Language the conversation is actually in (hi / hinglish / en), for the
         # code-appended fallback question — the app UI language is often not it.
         # Nothing clear yet on a Hindi-UI app: the reply went out in Roman Hinglish
@@ -2869,8 +3093,13 @@ class LLMService:
         # V20 GREETING BANK (Aryaman, 2026-10-08): a bare first greeting gets one of
         # this god's own 3–4 approved lines, picked by code — no model call. See
         # greeting_bank.py. Anything else in the first message goes to the model.
-        if (v20_flow and not history and greeting_bank.has_bank(persona.id)
-                and _is_v20_bare_greeting(query, self._is_simple_greeting(query))):
+        v22_returning = v22_flow and bool((memory or "").strip())
+        v22_first_hello = (v22_flow and not history
+                           and len((query or "").split()) <= 5
+                           and not chat_flow.PROBLEM_WORDS.search(query or "")
+                           and not chat_flow.is_safety_signal(query))
+        if (v20_flow and not history and greeting_bank.has_bank(persona.id) and not v22_returning
+                and (_is_v20_bare_greeting(query, self._is_simple_greeting(query)) or v22_first_hello)):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
                 g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
@@ -2882,8 +3111,8 @@ class LLMService:
                 last = await devotee_memory.get_last_greeting(db, uid, god)
             else:
                 last = None
-            idx = greeting_bank.next_index(persona.id, last, v21=v21_flow)
-            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name, v21=v21_flow)
+            idx = greeting_bank.next_index(persona.id, last, v21=v21_flow, v22=v22_flow)
+            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name, v21=v21_flow, v22=v22_flow)
             if db is not None:
                 await devotee_memory.set_last_greeting(db, uid, god, idx)
             logger.info("v20_greeting_bank", god=persona.id, index=idx, lang=g_lang,
@@ -2937,6 +3166,8 @@ class LLMService:
             system_prompt += "\n\n" + _date_line(_now)
             if memory and memory.strip():
                 system_prompt += _memory_block(memory, memory_last_seen, _now)
+                if v22_flow:
+                    system_prompt += _V22_SAME_PROBLEM_NOTE
                 # Proof memory is USED, not just written (devotee_memory_updated).
                 # Never log the note itself — only that it was used, and how old.
                 logger.info(
@@ -2995,7 +3226,7 @@ class LLMService:
         else:
             augmented_query = (augmented_template
                 .replace("{context_text}", context_text)
-                .replace("{lang_instruction}", lang_instruction)
+                .replace("{lang_instruction}", "" if v22_flow else lang_instruction)
                 .replace("{greeting_rule}", greeting_rule)
                 .replace("{query}", query))
 
@@ -3033,9 +3264,10 @@ class LLMService:
         # the part that got dropped. The stage directive is the instruction that
         # must win, so it goes last. Do not move this back above GROUNDING.
         stage_used: str | None = None
+        wants_scripture = _wants_scripture_content(query, history)
         if (
             not is_greeting_only
-            and not _wants_scripture_content(query, history)
+            and (v22_flow or not wants_scripture)
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
@@ -3044,6 +3276,7 @@ class LLMService:
                 stage_used = chat_flow.decide_v20_stage(
                     deity_replies, query, v20_plan.get("card"),
                     seed_text=(user_msgs[0] if user_msgs else query), v21=v21_flow,
+                    v22=v22_flow, ask_cap=v22_ask_cap, wants_verse=v22_flow and wants_scripture,
                 )
             elif companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
@@ -3068,7 +3301,9 @@ class LLMService:
         # per-turn (not baked into the base prompt) so it appears only when there
         # are chunks to ground on; LLM-only turns (retrieval empty/failed) are
         # unaffected and keep working from the model's own canon knowledge.
-        if context_chunks and not is_greeting_only:
+        if v22_flow and not is_greeting_only:
+            augmented_query += _V22_GROUNDING_NOTE if context_chunks else _V22_NO_SCRIPTURE_NOTE
+        elif context_chunks and not is_greeting_only:
             augmented_query += (
                 "\n\n[GROUNDING — IMPORTANT: The CONTEXT passages above are the "
                 "scriptures actually available to you, provided for GROUNDING — their "
@@ -3138,7 +3373,7 @@ class LLMService:
         elif stage_used is not None and v20_flow:
             # V20: Companion's turn, with the flow note for this step in place of
             # "read the moment". Voice, length and language notes follow as for V17.
-            step_note = _v20_note(stage_used, v20_plan.get("card")).replace(
+            step_note = _v20_note(stage_used, v20_plan.get("card"), v22=v22_flow).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
             if (v21_flow and persona.id == "khatoo_shyam"
                     and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
@@ -3152,7 +3387,7 @@ class LLMService:
                     "Never a second practice on your own.]",
                     "Never a second practice on your own. No new verse.]")
             if ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN):
-                augmented_query += _ASK_NOTE
+                augmented_query += _V22_ASK_NOTE if v22_flow else _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
                 "{offer}", _LIGHT_OFFER_LINES.get(chat_lang, _LIGHT_OFFER_LINES["en"]))
@@ -3208,9 +3443,10 @@ class LLMService:
             augmented_query += _HOW_ARE_YOU_NOTE
         if light_turn and stage_used != chat_flow.OPEN:
             augmented_query += (
-                _LIGHT_PRACTICE_LENGTH_NOTE if stage_used == chat_flow.PRACTICE
+                ("" if v22_flow else _LIGHT_PRACTICE_LENGTH_NOTE) if stage_used == chat_flow.PRACTICE
                 else greeting_note if first_hello
-                else _FIRST_SHARE_NOTE if first_msg else _LIGHT_LENGTH_NOTE
+                else _FIRST_SHARE_NOTE if first_msg
+                else _V22_LENGTH_NOTE if v22_flow else _LIGHT_LENGTH_NOTE
             )
             if v20_flow:
                 # V20 (Aryaman, 2026-10-08): "a friend" was the old note's own example
@@ -3220,7 +3456,8 @@ class LLMService:
                     name=persona.display_name or "your deity")
                 if not first_hello:
                     augmented_query += _v20_specific_notes(
-                        stage_used, v20_plan.get("card"), history, query)
+                        stage_used, v20_plan.get("card"), history, query,
+                        v22=v22_flow, god_id=persona.id)
                 if (v21_flow and stage_used is not None
                         and chat_flow.base_stage(stage_used) not in (chat_flow.C_VERSE, chat_flow.PRACTICE)
                         and any(chat_flow._has_verse(r.get("content") or "")
@@ -3228,7 +3465,7 @@ class LLMService:
                     # Every reply after the verse (the practice itself is the Practice Map's).
                     augmented_query += _V21_ADVICE_RULES
                 if v21_flow and stage_used is not None:
-                    augmented_query += _V21_NO_PRIEST_NOTE
+                    augmented_query += _V22_NO_PRIEST_NOTE if v22_flow else _V21_NO_PRIEST_NOTE
             elif v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,
@@ -3239,7 +3476,7 @@ class LLMService:
         if v17_flow and is_greeting_only:   # a plain "hi" uses the greeting template — cap it too
             augmented_query += greeting_note
 
-        if v21_flow and stage_used is not None:
+        if v21_flow and not v22_flow and stage_used is not None:
             # V21 contradiction fixes approved by Aryaman 2026-10-09 (prompt health check).
             if chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
                 # C1: every reply ends with one question, the practice too.
@@ -3309,15 +3546,20 @@ class LLMService:
         # lines are held until the end: if a later line asks again, the earlier
         # question is cut (one question per reply).
         v20_guard = bool(
-            v20_flow and chat_flow.base_stage(stage_used) in _V20_BODYCARE_STAGES
+            v20_flow and (chat_flow.base_stage(stage_used) in _V20_BODYCARE_STAGES
+                          or (v22_flow and stage_used is not None
+                              and chat_flow.base_stage(stage_used) != chat_flow.OPEN))
             and not chat_flow.is_safety_signal(query)
         )
+        v22_bodycare_off = v22_flow and (
+            persona.id in _V22_BODYCARE_EXEMPT
+            or chat_flow.base_stage(stage_used) == chat_flow.PRACTICE)
         # A topic is free when the user raised it, or when the practice given in this
         # chat brought it in (a vrat's food rules are never "body-care advice").
-        v20_patterns = _v20_bodycare_patterns(" ".join(
+        v20_patterns = (_v22_bodycare_patterns if v22_flow else _v20_bodycare_patterns)(" ".join(
             [m.get("content") or "" for m in history if m.get("role") == "user"
              or chat_flow.base_stage(m.get("stage")) == chat_flow.PRACTICE] + [query]
-        )) if v20_guard else []
+        )) if v20_guard and not v22_bodycare_off else []
         v20_state: dict = {"held": None}     # list of held lines (with their newlines)
         # V21 Khatu Shyam (Aryaman 2026-10-09): his quote must be one of his 40
         # teachings. Hold the whole verse reply; khatu_teachings.fix_reply checks it.
@@ -3325,12 +3567,18 @@ class LLMService:
             v21_flow and persona.id == "khatoo_shyam"
             and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
         )
-        if khatu_hold:
+        # V22: every god's verse reply is held whole and checked against the passages
+        # the search returned (verse_check) before the user sees it.
+        verse_hold = bool(
+            v22_flow and not khatu_hold
+            and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
+        )
+        if khatu_hold or verse_hold:
             v20_state["held"] = []
 
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
-            if khatu_hold:
+            if khatu_hold or verse_hold:
                 v20_state["held"].append(line if final else line + "\n")
                 return ""
             if not v20_guard:
@@ -3401,7 +3649,7 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard or khatu_hold:
+                    if v20_guard or khatu_hold or verse_hold:
                         pass              # V20 guards: hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
@@ -3483,7 +3731,7 @@ class LLMService:
                 tail = supp_buf if not suppressing else ""
                 if tail.lstrip().lower().startswith("[system adds"):
                     tail = ""             # copied from the worked examples — never shown
-                if (v20_guard or khatu_hold) and not draining:
+                if (v20_guard or khatu_hold or verse_hold) and not draining:
                     tail = _v20_take(tail, final=True) if tail.strip() else ""
                 if draining:
                     tail = drain_buf + tail
@@ -3495,7 +3743,12 @@ class LLMService:
             if khatu_hold and v20_state["held"]:
                 checked, report = khatu_teachings.fix_reply("".join(v20_state["held"]), chat_lang)
                 logger.info("v21_khatu_quote", result=report)
-                v20_state["held"] = [checked]
+                v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
+            if verse_hold and v20_state["held"]:
+                checked, report = verse_check.check_reply(
+                    "".join(v20_state["held"]), [c.text for c in (context_chunks or [])])
+                logger.info("v22_verse_check", god=persona.id, result=report)
+                v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
                 sep = "" if not emitted_text or emitted_text.endswith("\n\n") else (

@@ -69,6 +69,9 @@ from app.utils.logging import get_logger, request_id_var
 router = APIRouter(tags=["chat"])
 logger = get_logger(__name__)
 
+# V22: the app sends this when a chat opens, so the god speaks first.
+OPEN_SIGNAL = "__open__"
+
 
 async def _record_safety_event(
     *, uid: str, session_id: str, language: str, god: str, category: str, pattern: str
@@ -175,6 +178,13 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 turn_t0 = time.monotonic()
                 data = json.loads(raw)
                 query = data.get("query", "").strip()
+                # V22 "god speaks first" (Aryaman 2026-10-10): when a chat opens, the app
+                # sends OPEN_SIGNAL instead of a user message. The god answers with its
+                # locked greeting (greeting bank); the signal itself is never stored as a
+                # user message. Profiles before V22 just see a plain "namaste".
+                opening = query == OPEN_SIGNAL
+                if opening:
+                    query = "namaste"
                 session_id = data.get("session_id", "").strip()
                 language = data.get("language", "en").strip()
                 uid = data.get("uid", "").strip()
@@ -458,7 +468,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # datetime.utcnow() at call time and get_history orders by it,
                 # so concurrent writes risk an inverted/duplicate timestamp and
                 # a role-order flip on reconstruction.
-                await history_svc.add_message(session_id, "user", query)
+                if not opening:
+                    await history_svc.add_message(session_id, "user", query)
                 await history_svc.add_message(
                     session_id, "assistant", answer, stage=stage_result.get("stage")
                 )
