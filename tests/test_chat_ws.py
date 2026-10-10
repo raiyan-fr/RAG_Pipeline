@@ -361,3 +361,30 @@ class TestWSPoojaIntentDetection:
 
                 assert done_received
                 assert len(tokens) > 0
+
+
+class TestWSGodSpeaksFirst:
+    """V22 (Aryaman 2026-10-10): when a chat opens the app sends "__open__"; the god
+    answers with its locked greeting, and the signal is never saved as a user message."""
+
+    def test_open_signal_is_not_saved_as_a_user_message(self):
+        history_svc = FakeChatHistoryService()
+        seen = {}
+
+        class _LLM(FakeLLMService):
+            async def generate_stream(self, query, chunks, history, language, **kwargs):
+                seen["query"] = query
+                yield "Aa gaye Ravi? Main raah dekh raha tha."
+
+        with _build_rag_app(history_svc=history_svc, llm_svc=_LLM()) as (app, hist):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({"query": "__open__", "session_id": "s-open", "uid": "u-1"}))
+                while True:
+                    msg = json.loads(ws.receive_text())
+                    if msg["type"] == "done":
+                        break
+
+        assert seen["query"] == "namaste"
+        assert [m["role"] for m in hist.messages] == ["assistant"]

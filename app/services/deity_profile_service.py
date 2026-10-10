@@ -44,6 +44,16 @@ from app.utils.logging import get_logger
 logger = get_logger(__name__)
 
 COLLECTION = "deity_mappings"
+# V22 (Aryaman 2026-10-10): a prompt version can have its OWN copy of each god file,
+# stored as per-field deltas in deity_personas_<version>/{god} and laid ON TOP of the
+# normal persona. Every version reads deity_mappings; only that version reads its own
+# copy, so editing V22's god files never changes what live V20/V21 users get.
+VERSIONED_PERSONA_VERSIONS = frozenset({"v22"})
+
+
+def version_collection(version: str | None) -> str | None:
+    """The Firestore collection for a version's own god files (None = no copy)."""
+    return f"deity_personas_{version}" if version in VERSIONED_PERSONA_VERSIONS else None
 
 # Persona string fields overlaid verbatim when present + non-empty.
 _STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
@@ -57,8 +67,10 @@ def invalidate_cache(god: str | None = None) -> None:
     """Drop cached overlay records — call after any admin persona write."""
     if god is None:
         _cache.clear()
-    else:
-        _cache.pop(normalize_god_key(god), None)
+        return
+    key = normalize_god_key(god)
+    for ckey in [k for k in _cache if k == key or k.endswith("/" + key)]:
+        _cache.pop(ckey, None)
 
 
 # ── pure parsing / overlay (unit-testable, no Firestore) ─────────────────────
@@ -141,24 +153,26 @@ def extract_overrides(record: dict) -> dict:
 
 # ── Firestore-backed resolution ──────────────────────────────────────────────
 
-async def _get_record(db, key: str) -> Optional[dict]:
-    doc = await db.collection(COLLECTION).document(key).get()
+async def _get_record(db, key: str, collection: str = COLLECTION) -> Optional[dict]:
+    doc = await db.collection(collection).document(key).get()
     if not doc.exists:
         return None
     return doc.to_dict() or {}
 
 
-async def _get_record_cached(db, key: str) -> Optional[dict]:
+async def _get_record_cached(db, key: str, collection: str = COLLECTION) -> Optional[dict]:
     now = time.monotonic()
-    hit = _cache.get(key)
+    ckey = key if collection == COLLECTION else f"{collection}/{key}"
+    hit = _cache.get(ckey)
     if hit and now < hit[0]:
         return hit[1]
-    record = await _get_record(db, key)
-    _cache[key] = (now + _CACHE_TTL_SECONDS, record)
+    record = await _get_record(db, key, collection)
+    _cache[ckey] = (now + _CACHE_TTL_SECONDS, record)
     return record
 
 
-async def overlay_persona(db, god: str | None, persona: DeityPersona) -> tuple[DeityPersona, bool]:
+async def overlay_persona(db, god: str | None, persona: DeityPersona,
+                          version: str | None = None) -> tuple[DeityPersona, bool]:
     """Overlay the Firestore record for `god` onto a code persona.
 
     Returns (persona, overridden). Cached briefly. Any read failure returns the
@@ -167,8 +181,13 @@ async def overlay_persona(db, god: str | None, persona: DeityPersona) -> tuple[D
     key = normalize_god_key(god)
     if not key:
         return persona, False
+    collection = COLLECTION
+    if version is not None:
+        collection = version_collection(version)
+        if collection is None:
+            return persona, False
     try:
-        record = await _get_record_cached(db, key)
+        record = await _get_record_cached(db, key, collection)
     except Exception as exc:  # noqa: BLE001
         logger.warning("deity_overlay_read_failed", god=god, error=str(exc))
         return persona, False

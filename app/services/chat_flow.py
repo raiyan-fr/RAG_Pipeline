@@ -599,6 +599,13 @@ V20_STAY_MOVES = ("feel", "step", "other", "anything")
 V20_TALK_TURNS = 2        # "make it theirs" replies before the offer
 V20_REOFFER_AFTER = 3     # declined: offer once more after this many replies
 V20_OFFER_CAP = 2         # never a third offer
+# V22 (Aryaman 2026-10-10): 4 understand questions before the verse (V21 had 3 once the
+# check went). Profile "v22-3q" keeps 3 so the two can be tested side by side.
+V22_ASK_CAP = 4
+# V22: "what have you tried" pulled the chat toward tactics (no plans or tactics, PR #120)
+# and "how does your heart feel" is a counsellor question (not a therapist, 2026-10-08).
+V22_TALK_MOVES = ("reflect", "step", "control")
+V22_STAY_MOVES = ("step", "other", "anything")
 _V20_FIND_FAMILY = (V_ASK, C_FIND_CHOICES, C_FIND_ASK_FIRST, C_CLARIFY)
 _BATAO = re.compile(r"\b(batao|bataiye|bataye|bataao|btao|tell me|go ahead)\b|बताओ|बताइए", re.I)
 
@@ -779,10 +786,10 @@ def v21_offer_reply(text: str) -> str:
     return "other"
 
 
-def _v20_talk(kind: str, bases: list, seed_text: str) -> str:
+def _v20_talk(kind: str, bases: list, seed_text: str, v22: bool = False) -> str:
     """Next "make it theirs" move. V_NOTALK continues the same rotation after V_TALK."""
     n = sum(b in (V_TALK, V_NOTALK, V_WAIT) for b in bases)
-    moves = v20_rotation(V20_TALK_MOVES, seed_text)
+    moves = v20_rotation(V22_TALK_MOVES if v22 else V20_TALK_MOVES, seed_text)
     return f"{kind}:{moves[n % len(moves)]}"
 
 
@@ -792,11 +799,16 @@ def decide_v20_stage(
     card: dict | None,
     seed_text: str,
     v21: bool = False,
+    v22: bool = False,
+    ask_cap: int | None = None,
+    wants_verse: bool = False,
 ) -> str:
     """The ONE step for the next reply. V21 (Aryaman 2026-10-09: two testers felt the
     "So <problem>. Is that right?" check was parroting): no check step — once the
     problem is understood, the verse comes. Everything else is V20's decision."""
-    stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21)
+    v21 = v21 or v22                    # V22 = V21 + the V22 changes
+    stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21, v22=v22,
+                             ask_cap=ask_cap, wants_verse=wants_verse)
     if v21 and base_stage(stage) == C_CONFIRM:
         return C_VERSE
     return stage
@@ -808,6 +820,9 @@ def _decide_v20_core(
     card: dict | None,
     seed_text: str,
     v21: bool = False,
+    v22: bool = False,
+    ask_cap: int | None = None,
+    wants_verse: bool = False,
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
     v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
@@ -830,7 +845,7 @@ def _decide_v20_core(
         if last_base == PRACTICE:
             return V_PLAN
         n = sum(b == V_STAY for b in bases)
-        moves = v20_rotation(V20_STAY_MOVES, seed_text)
+        moves = v20_rotation(V22_STAY_MOVES if v22 else V20_STAY_MOVES, seed_text)
         return f"{V_STAY}:{moves[n % len(moves)]}"
 
     # ── after the verse: make it theirs → offer → practice / keep talking ────
@@ -859,23 +874,23 @@ def _decide_v20_core(
                 if kind == "unsure" and not stage_suffix(last_stage).endswith("x"):
                     return f"{C_TALK_OFFER}:{stage_suffix(last_stage).rstrip('x') or '0'}x"
                 if kind in ("no", "unsure"):
-                    return _v20_talk(V_NOTALK, bases, seed_text)
-                return _v20_talk(V_WAIT, bases, seed_text)
+                    return _v20_talk(V_NOTALK, bases, seed_text, v22)
+                return _v20_talk(V_WAIT, bases, seed_text, v22)
             if offers and V_NOTALK not in bases:           # never declined, only kept talking
                 if offers < V20_OFFER_CAP and _count_trailing(bases, V_WAIT) >= V21_REOFFER_AFTER_WAIT:
                     return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
-                return _v20_talk(V_WAIT, bases, seed_text)
+                return _v20_talk(V_WAIT, bases, seed_text, v22)
         if last_base == C_TALK_OFFER:
             if v20_is_yes(query) and not v20_is_no(query):
                 return PRACTICE
-            return _v20_talk(V_NOTALK, bases, seed_text)
+            return _v20_talk(V_NOTALK, bases, seed_text, v22)
         if offers:                                     # they declined earlier
             if offers < V20_OFFER_CAP and _count_trailing(bases, V_NOTALK) >= V20_REOFFER_AFTER:
                 return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
-            return _v20_talk(V_NOTALK, bases, seed_text)
+            return _v20_talk(V_NOTALK, bases, seed_text, v22)
         if sum(b == V_TALK for b in bases) >= V20_TALK_TURNS:
             return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, 0)}"
-        return _v20_talk(V_TALK, bases, seed_text)
+        return _v20_talk(V_TALK, bases, seed_text, v22)
 
     # ── at most 4 questions, then the verse (Aryaman: "no fishing for 10 messages") ─
     # Every understand question and the check count; the greeting does not.
@@ -898,6 +913,10 @@ def _decide_v20_core(
 
     if v20_asks_practice(query) and len(_words(query)) < 8:
         return C_FIND_ASK_FIRST                        # problem first, then the practice
+    if v22 and wants_verse and bases:
+        # V22 (back door closed): "give me a verse" before the verse moves the chat
+        # to the verse step once — through the flow, never around it.
+        return C_VERSE
 
     # ── understand: WHAT happened, WHO is involved, WHEN — before the verse ─
     # First a gentle invitation to tell everything; then one question for each box
@@ -911,12 +930,12 @@ def _decide_v20_core(
             return C_CONFIRM
         return f"{V_ASK}:invite" if "invite" not in asked_slots else C_CONFIRM
     missing = card_missing(card)
-    if asked >= V20_ASK_CAP:
+    if asked >= (ask_cap if v22 and ask_cap else V20_ASK_CAP):
         return C_CONFIRM
     # People (Aryaman, 2026-10-08, hard rule): a friend/equal → ask the name; a
     # senior → ask what they CALL them (brings back "Sharma sir", "Raju bhaiya");
     # family → never ask, use the user's own word. Asked once, right after "who".
-    name_ask = v20_name_question(card, v21=v21)
+    name_ask = v20_name_question(card, v21=v21, v22=v22)
     need_name = bool(name_ask) and not ({"name", "callname"} & asked_slots)
     if not missing and not need_name:
         return C_CONFIRM
@@ -1009,13 +1028,32 @@ def _v21_role_word(w: str) -> str:
     return w
 
 
-def v20_name_question(card: dict | None, v21: bool = False) -> str | None:
+# V22 (Aryaman 2026-10-10): ask the name of family the user's age or younger — wife,
+# husband, younger siblings, children, cousins. Never elders (parents, grandparents,
+# in-laws, uncles and aunts, didi / bhaiya): a bare name for an elder can offend, so
+# the god uses the relation word the user uses. A brother or sister with no elder /
+# younger word is taken as the user's age or younger, so the name is asked.
+_V22_FAMILY_ASK = _v20_set(
+    "wife husband pati patni spouse son daughter beta beti children kids child baby cousin "
+    "brother bhai sister behen bahen sibling siblings पत्नी पति बेटा बेटी भाई बहन"
+)
+_V22_ELDER = _v20_set("elder older big badi bada bade badey बड़ी बड़ा बड़े")
+_V22_UNCLE_AUNT = _v20_set("uncle aunty aunt chacha chachi mama mami bua phupha mausi mausa tauji taiji")
+
+
+def v20_name_question(card: dict | None, v21: bool = False, v22: bool = False) -> str | None:
     """"name" (a friend or equal), "callname" (someone senior) or None (family,
     nobody else, unknown role, or a name / respect form already given)."""
     who = ((card or {}).get("who") or "").lower()
     if not who or "no one else" in who:
         return None
     words = _v20_tokens(who.replace("-", " ")) + [_squeeze(w) for w in re.findall(r"[a-z]+-[a-z-]+", who)]
+    if v22:
+        if any(w in _RESPECT for w in words):
+            return None                               # "didi", "Sharma ji" — already said
+        if any(w in _V22_ELDER for w in words) or any(w in _V22_UNCLE_AUNT for w in words):
+            return None                               # an elder: the relation word only
+        v21 = True
     if v21:
         words = [_v21_role_word(w) for w in words if w not in _V21_ROLE_DESCRIBERS]
     if any(w in _RESPECT for w in words):
@@ -1024,6 +1062,8 @@ def v20_name_question(card: dict | None, v21: bool = False) -> str | None:
     if any(w not in roles and w not in _NAME_STOP and not w.isdigit() for w in words):
         return None                                   # a name is already there ("Rahul")
     if any(w in _PEER for w in words) or (v21 and any(w in _V21_SIBLINGS for w in words)):
+        return "name"
+    if v22 and any(w in _V22_FAMILY_ASK for w in words):
         return "name"
     if any(w in _SENIOR for w in words):
         return "callname"
