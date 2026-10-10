@@ -398,3 +398,60 @@ async def test_advice_rules_after_a_cut_verse_step():
                              {"role": "user", "content": "i want her back"}]
     g = await _v20_turn("v_talk:step", "Riya", hist, "v22")
     assert "ADVICE — HARD RULES" in g.last_messages[-1]["content"]
+
+
+# ── V22 people cut: advice never points at another person ─────────────────────
+def _people(names=()):
+    return [llm._v22_people_pattern(list(names))]
+
+
+@pytest.mark.parametrize("line,names", [
+    ("Pehle papa ke paas jaakar baitho aur sach bata do.", ()),
+    ("Ek baar unka haath pakadkar bol do ki tumse nahi sambhala.", ()),
+    ("Abhi Ankit ko call ya message mat karo.", ("ankit",)),
+    ("Kya tum aaj Ankit ko message nahi karogi?", ("ankit",)),
+    ("Have you spoken to her since yesterday? Call her tonight.", ()),
+    ("Talk to your father once, calmly.", ()),
+    ("उनसे बात करो और माफ़ी माँग लो।", ()),
+])
+def test_advice_toward_another_person_is_cut(line, names):
+    assert llm._v20_clean_line(line, _people(names)) == ""
+
+
+@pytest.mark.parametrize("line", [
+    "I am with your sister in that room.",
+    "Tell me what your father said to you.",
+    "Sit with me each evening this week and give it to me, once.",
+    "Tell your Maa everything.",
+    "Is haar ko mere charnon mein rakh. Roz subah mera naam le kar din shuru kar.",
+    "His going was never in your hands. Your love for him still is.",
+    "I hold you both.",
+])
+def test_the_gods_own_lines_stay(line):
+    assert llm._v20_clean_line(line, _people()) == line
+
+
+def test_names_come_from_the_name_answer():
+    hist = [{"role": "user", "content": "my girlfriend left me"},
+            {"role": "assistant", "stage": "v_ask:name", "content": "What is her name?"},
+            {"role": "user", "content": "Ankit"}]
+    assert "ankit" in llm._v22_people_names(None, hist)
+
+
+@pytest.mark.asyncio
+async def test_people_cut_runs_on_advice_not_on_the_practice():
+    reply = ("Pehle papa ke paas jaakar baitho aur sach bata do.\n\n"
+             "Is haar ko mere charnon mein rakh.\n\nKarega?")
+    for stage, cut in (("v_talk:step", True), (chat_flow.PRACTICE, False)):
+        svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
+        orig = chat_flow.decide_v20_stage
+        chat_flow.decide_v20_stage = lambda *a, s=stage, **k: s
+        try:
+            out = "".join([d async for d in svc.generate_stream(
+                "ab main kya karu", [], _AFTER_VERSE, "hi", system_prompt_override="SYS",
+                augmented_query_template_override="ANSWER: {query}", greeting_template_override="GREET: {query}",
+                flow_profile_id="v22", god="khatoo_shyam")])
+        finally:
+            chat_flow.decide_v20_stage = orig
+        assert ("papa" not in out) is cut
+        assert "charnon" in out

@@ -1285,6 +1285,71 @@ def _v22_drop_word_lines(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
 
 
+# V22 people cut (Aryaman 2026-10-10, "build the check"): advice points inward, never at
+# another person. The rule is on every advice reply, yet Khatu Shyam still said "Pehle papa
+# ke paas jaakar baitho aur sach bata do... unka haath pakadkar bol do" (test run 1), the same
+# mistake as "Ankit ko message mat karo". So, like the body-care cut, code drops any sentence
+# that both names another person and tells the user to act toward them. Only on the advice
+# replies after the verse and the plan — never the verse, never the practice (Kumari Puja,
+# feeding someone, giving something away are the god's own practices).
+_V22_PERSON_WORDS = (
+    r"him|her|them|he|she|they|"
+    r"your\s+(?:mother|mom|mum|father|dad|papa|parents|wife|husband|brother|sister|son|daughter|"
+    r"friend|friends|boss|manager|girlfriend|boyfriend|partner|ex|family|colleague|teacher|in-laws|"
+    r"mother-in-law|father-in-law|cousin|uncle|aunt)|"
+    r"papa|pappa|pitaji|mummy|mumma|mammi|bhai|bhaiya|behen|bahen|didi|dost|boss|biwi|pati|patni|"
+    r"saas|sasur|gf|bf|girlfriend|boyfriend|"
+    r"unse|unke|unka|unko|unhe|unhein|usse|uske|uska|usko|unki|uski"
+)
+_V22_PERSON_WORDS_HI = r"उनसे|उनके|उनको|उन्हें|उससे|उसे|उसके|उसको|पापा|पिता\s*जी|मम्मी|भाई|बहन|दीदी|दोस्त|पति|पत्नी|बॉस"
+_V22_TOWARD_VERBS = (
+    r"call|called|phone|ring|text|texted|message|messaged|msg|dm|whatsapp|contact|talk\s+to|talked\s+to|talk\s+with|speak\s+to|spoke\s+to|spoken\s+to|"
+    r"speak\s+with|tell|say\s+sorry|apologi[sz]e|forgive|confront|meet|visit|go\s+to|go\s+and|"
+    r"reach\s+out|write\s+to|hold\s+(?:his|her|their)\s+hand|hug|block|unblock|ignore|avoid|stay\s+away|convince|explain\s+to|"
+    r"send|ask|"
+    r"baat\s+kar\w*|bata\s+(?:do|de|dena|dijiye)|bol\s+(?:do|de|dena)|keh\s+(?:do|de|dena)|"
+    r"mil\s+(?:lo|lena|aao|ke)|milo|milna|maafi\s+maang\w*|maaf\s+kar\w*|samjha\w*|mana\s+lo|"
+    r"haath\s+pakad\w*|paas\s+ja\w*|saamne\s+ja\w*|chhod\s+(?:do|de)|door\s+rah\w*|door\s+reh\w*|"
+    r"sach\s+bata\w*"
+)
+_V22_TOWARD_VERBS_HI = (r"बात\s*कर|फ़ोन\s*कर|फोन\s*कर|मैसेज\s*कर|बता\s*दो|बता\s*दे|बोल\s*दो|कह\s*दो|"
+                        r"मिल\s*लो|मिलो|माफ़ी\s*माँग|माफी\s*मांग|माफ़\s*कर|माफ\s*कर|समझाओ|मनाओ|"
+                        r"हाथ\s*पकड़|पास\s*जा|सामने\s*जा|ब्लॉक\s*कर|दूर\s*रह")
+# The god speaking about itself is never cut: "tell me", "talk to me", "tell your Maa".
+_V22_SELF_TALK = r"tell\s+me|talk\s+to\s+me|speak\s+to\s+me|mujhe\s+bata|bata\s+mujhe|मुझे\s*बता"
+
+
+def _v22_people_pattern(names: list[str]) -> re.Pattern:
+    person = _V22_PERSON_WORDS
+    for n in names:
+        if n and len(n) >= 3:
+            person += "|" + re.escape(n.lower())
+    return re.compile(
+        rf"^(?!.*\b(?:{_V22_SELF_TALK})\b)(?!.*मुझे\s*बता)"
+        rf"(?=.*(?:\b(?:{person})\b|{_V22_PERSON_WORDS_HI}))"
+        rf"(?=.*(?:\b(?:{_V22_TOWARD_VERBS})\b|{_V22_TOWARD_VERBS_HI}))",
+        re.IGNORECASE | re.DOTALL,
+    )
+
+
+def _v22_people_names(card: dict | None, history: list[dict]) -> list[str]:
+    """Names of other people in this chat: the card's "who" (minus role words) and the
+    user's answer to a name question."""
+    names: list[str] = []
+    roles = chat_flow._FAMILY | chat_flow._PEER | chat_flow._SENIOR | chat_flow._NAME_STOP | chat_flow._RESPECT
+    for w in re.findall(r"[^\W\d_]+", ((card or {}).get("who") or "").lower()):
+        if w not in roles and len(w) >= 3:
+            names.append(w)
+    for i, m in enumerate(history):
+        if (m.get("role") == "assistant"
+                and chat_flow.stage_suffix(m.get("stage")) in ("name", "callname")
+                and i + 1 < len(history) and history[i + 1].get("role") == "user"):
+            for w in re.findall(r"[^\W\d_]+", (history[i + 1].get("content") or "").lower()):
+                if w not in roles and len(w) >= 3:
+                    names.append(w)
+    return names
+
+
 _V22_LENGTH_NOTE = (
     "\n\n[LENGTH: 20–45 words — one idea, everyday words. Up to 60 if you give a verse (the "
     "\"> \" lines and translation not counted). Never under ~12 words.]"
@@ -3589,6 +3654,10 @@ class LLMService:
             [m.get("content") or "" for m in history if m.get("role") == "user"
              or chat_flow.base_stage(m.get("stage")) == chat_flow.PRACTICE] + [query]
         )) if v20_guard and not v22_bodycare_off else []
+        if (v22_flow and v20_guard
+                and chat_flow.base_stage(stage_used) in (*_V20_ADVICE_STAGES, chat_flow.V_PLAN)):
+            v20_patterns = list(v20_patterns) + [
+                _v22_people_pattern(_v22_people_names(v20_plan.get("card"), history))]
         v20_state: dict = {"held": None}     # list of held lines (with their newlines)
         # V21 Khatu Shyam (Aryaman 2026-10-09): his quote must be one of his 40
         # teachings. Hold the whole verse reply; khatu_teachings.fix_reply checks it.
