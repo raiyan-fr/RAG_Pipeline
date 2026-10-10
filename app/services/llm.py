@@ -1262,6 +1262,29 @@ def _v22_guard_text(text: str, patterns: list[re.Pattern]) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
 
 
+_V22_VERSE_RETRY_NOTE = (
+    "\n\n[YOUR LAST TRY QUOTED A VERSE THAT IS NOT IN THE CONTEXT PASSAGES. Write this reply "
+    "again. The verse must be copied word for word from ONE of the CONTEXT passages above, the "
+    "one that fits their problem most closely — never from memory.]"
+)
+_V22_WORD_LINE = re.compile(
+    r"\b(this|my|these)\s+(word|words|verse)\b|\b(yeh|ye|mera|mere)\s+(vachan|shabd|shlok)\b"
+    r"|ये\s*वचन|मेरा\s*वचन|मेरे\s*वचन|यह\s*वचन",
+    re.IGNORECASE,
+)
+
+
+def _v22_drop_word_lines(text: str) -> str:
+    """After a verse was cut: remove the sentences that point at it ("This word is mine")."""
+    out = []
+    for ln in (text or "").split("\n"):
+        if ln.strip() and not ln.lstrip().startswith(">"):
+            kept = [s for s in _SENTENCE_SPLIT_RE.split(ln) if not _V22_WORD_LINE.search(s)]
+            ln = " ".join(s.strip() for s in kept if s.strip())
+        out.append(ln)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
+
+
 _V22_LENGTH_NOTE = (
     "\n\n[LENGTH: 20–45 words — one idea, everyday words. Up to 60 if you give a verse (the "
     "\"> \" lines and translation not counted). Never under ~12 words.]"
@@ -3463,8 +3486,11 @@ class LLMService:
                         v22=v22_flow, god_id=persona.id)
                 if (v21_flow and stage_used is not None
                         and chat_flow.base_stage(stage_used) not in (chat_flow.C_VERSE, chat_flow.PRACTICE)
-                        and any(chat_flow._has_verse(r.get("content") or "")
-                                for r in _flow_deity_replies(history))):
+                        and (any(chat_flow._has_verse(r.get("content") or "")
+                                 for r in _flow_deity_replies(history))
+                             # V22: from the first verse step on, even if that verse was cut
+                             or (v22_flow and any(chat_flow.base_stage(r.get("stage")) == chat_flow.C_VERSE
+                                                  for r in _flow_deity_replies(history))))):
                     # Every reply after the verse (the practice itself is the Practice Map's).
                     augmented_query += _V21_ADVICE_RULES
                 if v21_flow and stage_used is not None:
@@ -3748,8 +3774,31 @@ class LLMService:
                 logger.info("v21_khatu_quote", result=report)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
             if verse_hold and v20_state["held"]:
-                checked, report = verse_check.check_reply(
-                    "".join(v20_state["held"]), [c.text for c in (context_chunks or [])])
+                passages = [c.text for c in (context_chunks or [])]
+                checked, report = verse_check.check_reply("".join(v20_state["held"]), passages)
+                if report["removed"] and not report["kept"] and passages:
+                    # The verse was not in the passages (quoted from memory). Ask once
+                    # more, in this same reply, for a verse copied from the passages.
+                    retry = ""
+                    try:
+                        async for d in self._provider_stream_with_fallback(
+                            provider, system_prompt,
+                            messages[:-1] + [{"role": "user",
+                                              "content": messages[-1]["content"] + _V22_VERSE_RETRY_NOTE}],
+                            model=model_id, cache=use_cache, reasoning_effort=reasoning, served={},
+                        ):
+                            retry += d or ""
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("v22_verse_retry_failed", error=str(exc))
+                    retry = "\n".join(ln for ln in retry.split("\n") if not _SUPPRESS_RE.match(ln))
+                    if retry.strip():
+                        checked2, report2 = verse_check.check_reply(retry, passages)
+                        if report2["kept"]:
+                            checked, report = checked2, dict(report2, retried=True)
+                if report["removed"] and not report["kept"]:
+                    # Still no verse from the books: drop the lines that talk about a verse
+                    # that is no longer there; the flow gives the verse again next reply.
+                    checked = _v22_drop_word_lines(checked)
                 logger.info("v22_verse_check", god=persona.id, result=report)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.

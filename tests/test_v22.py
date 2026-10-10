@@ -342,3 +342,59 @@ async def test_v22_does_not_read_behaviour_overrides(profile, sent):
     finally:
         chat_flow.decide_v20_stage = orig
     assert ("DEITY BEHAVIOUR OVERRIDE" in gemini.last_system) is sent
+
+
+class _TwoTries(FakeProvider):
+    """First reply quotes a verse from memory; the retry quotes the passage."""
+
+    def __init__(self, first: str, second: str) -> None:
+        super().__init__("gemini")
+        self._texts = [first, second]
+
+    async def stream(self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False):
+        self.calls += 1
+        self.last_messages = messages
+        text = self._texts[min(self.calls - 1, 1)]
+        for line in text.split("\n"):
+            yield line + "\n"
+
+
+async def _verse_turn_with(provider):
+    svc = _service([provider], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: chat_flow.C_VERSE
+    try:
+        return "".join([d async for d in svc.generate_stream(
+            "main bahut pareshaan hoon", [_chunk(_GITA_247)], _PRESENCE_HIST, "en",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v22", god="krishna")])
+    finally:
+        chat_flow.decide_v20_stage = orig
+
+
+@pytest.mark.asyncio
+async def test_a_verse_from_memory_is_retried_from_the_passages():
+    bad = _REPLY_WITH_VERSE.format(sanskrit="अहमेव परं ब्रह्म अहमेव परं तपः")
+    good = _REPLY_WITH_VERSE.format(sanskrit="कर्मण्येवाधिकारस्ते मा फलेषु कदाचन")
+    p = _TwoTries(bad, good)
+    out = await _verse_turn_with(p)
+    assert p.calls == 2
+    assert "कर्मण्येवाधिकारस्ते" in out and "अहमेव" not in out
+    assert "NOT IN THE CONTEXT PASSAGES" in p.last_messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_no_grounded_verse_leaves_no_talk_of_a_verse():
+    bad = _REPLY_WITH_VERSE.format(sanskrit="अहमेव परं ब्रह्म अहमेव परं तपः")
+    out = await _verse_turn_with(_TwoTries(bad, bad))
+    assert ">" not in out and "This word is yours" not in out and "word is yours now" not in out
+    assert out.count("?") == 1
+
+
+@pytest.mark.asyncio
+async def test_advice_rules_after_a_cut_verse_step():
+    hist = _PRESENCE_HIST + [{"role": "assistant", "stage": chat_flow.C_VERSE,
+                              "content": "I hear you.\n\nWhat do you want to happen now?"},
+                             {"role": "user", "content": "i want her back"}]
+    g = await _v20_turn("v_talk:step", "Riya", hist, "v22")
+    assert "ADVICE — HARD RULES" in g.last_messages[-1]["content"]
