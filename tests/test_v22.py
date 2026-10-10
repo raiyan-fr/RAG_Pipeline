@@ -324,3 +324,21 @@ async def test_v22_copy_lies_on_top_and_live_files_are_untouched():
     other, over = await deity_profile_service.overlay_persona(db, "krishna", live, version="v21")
     assert not over and other.personality == "LIVE"
     deity_profile_service.invalidate_cache()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile,sent", [("v22", False), ("v21", True)])
+async def test_v22_does_not_read_behaviour_overrides(profile, sent):
+    # The old "count your own replies" cycles (Khatu Shyam, Sai Baba) live in this field.
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: "v_talk:step"
+    try:
+        _ = [d async for d in svc.generate_stream(
+            "ab kya karu", [], _AFTER_VERSE, "hi", system_prompt_override="SYS",
+            augmented_query_template_override="ANSWER: {query}", greeting_template_override="GREET: {query}",
+            flow_profile_id=profile, god="shiva")]
+    finally:
+        chat_flow.decide_v20_stage = orig
+    assert ("DEITY BEHAVIOUR OVERRIDE" in gemini.last_system) is sent

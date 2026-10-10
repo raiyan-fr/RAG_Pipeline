@@ -3145,7 +3145,10 @@ class LLMService:
                 )
                 + persona.examples
             )
-        if persona.behavior_overrides:
+        if persona.behavior_overrides and not v22_flow:
+            # V22 (Aryaman 2026-10-10): god files hold only personality and how that
+            # god's knowledge base works; the flow is the code's. The old counting
+            # cycles lived in this field, so V22 does not read it.
             system_prompt += (
                 "\n\nDEITY BEHAVIOUR OVERRIDE (applies to this deity only, "
                 "overrides the matching base rule):\n" + persona.behavior_overrides
