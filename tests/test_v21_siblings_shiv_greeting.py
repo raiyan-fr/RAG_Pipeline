@@ -38,6 +38,33 @@ def test_v21_shiv_greetings_fit_any_user():
         assert not line["en"].startswith(("Hi", "Hello"))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_name_step_has_no_choice_of_two(profile, fixed):
+    from app.services import llm
+    from tests.test_llm_router import FakeProvider, _service
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    card = {"what": "accident", "who": "sister", "when": "yesterday", "summary": "x"}
+    orig_stage, orig_plan = chat_flow.decide_v20_stage, llm.LLMService.plan_v20_turn
+
+    async def plan(*a, **k):
+        return {"card": card}
+    chat_flow.decide_v20_stage = lambda *a, **k: "v_ask:name"
+    llm.LLMService.plan_v20_turn = plan
+    try:
+        _ = [d async for d in svc.generate_stream(
+            "suddenly, accident, yesterday", [], [{"role": "user", "content": "my sister is dying"},
+                                                  {"role": "assistant", "content": "What happened?"}],
+            "en", system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id=profile, god="shiva")]
+    finally:
+        chat_flow.decide_v20_stage, llm.LLMService.plan_v20_turn = orig_stage, orig_plan
+    turn = gemini.last_messages[-1]["content"]
+    assert "ask ONLY the name of the sister" in turn
+    assert ("choice of two" not in turn) is fixed
+
+
 def test_other_gods_same_greeting_in_v21():
     assert greeting_bank.render("krishna", 0, "en", "Asha", v21=True) == \
         greeting_bank.render("krishna", 0, "en", "Asha")
