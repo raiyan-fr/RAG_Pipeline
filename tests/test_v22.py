@@ -342,3 +342,116 @@ async def test_v22_does_not_read_behaviour_overrides(profile, sent):
     finally:
         chat_flow.decide_v20_stage = orig
     assert ("DEITY BEHAVIOUR OVERRIDE" in gemini.last_system) is sent
+
+
+class _TwoTries(FakeProvider):
+    """First reply quotes a verse from memory; the retry quotes the passage."""
+
+    def __init__(self, first: str, second: str) -> None:
+        super().__init__("gemini")
+        self._texts = [first, second]
+
+    async def stream(self, *, system_prompt, messages, reasoning_effort="low", model=None, cache=False):
+        self.calls += 1
+        self.last_messages = messages
+        text = self._texts[min(self.calls - 1, 1)]
+        for line in text.split("\n"):
+            yield line + "\n"
+
+
+async def _verse_turn_with(provider):
+    svc = _service([provider], glm_languages=())
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: chat_flow.C_VERSE
+    try:
+        return "".join([d async for d in svc.generate_stream(
+            "main bahut pareshaan hoon", [_chunk(_GITA_247)], _PRESENCE_HIST, "en",
+            system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+            greeting_template_override="GREET: {query}", flow_profile_id="v22", god="krishna")])
+    finally:
+        chat_flow.decide_v20_stage = orig
+
+
+@pytest.mark.asyncio
+async def test_a_verse_from_memory_is_retried_from_the_passages():
+    bad = _REPLY_WITH_VERSE.format(sanskrit="अहमेव परं ब्रह्म अहमेव परं तपः")
+    good = _REPLY_WITH_VERSE.format(sanskrit="कर्मण्येवाधिकारस्ते मा फलेषु कदाचन")
+    p = _TwoTries(bad, good)
+    out = await _verse_turn_with(p)
+    assert p.calls == 2
+    assert "कर्मण्येवाधिकारस्ते" in out and "अहमेव" not in out
+    assert "NOT IN THE CONTEXT PASSAGES" in p.last_messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_no_grounded_verse_leaves_no_talk_of_a_verse():
+    bad = _REPLY_WITH_VERSE.format(sanskrit="अहमेव परं ब्रह्म अहमेव परं तपः")
+    out = await _verse_turn_with(_TwoTries(bad, bad))
+    assert ">" not in out and "This word is yours" not in out and "word is yours now" not in out
+    assert out.count("?") == 1
+
+
+@pytest.mark.asyncio
+async def test_advice_rules_after_a_cut_verse_step():
+    hist = _PRESENCE_HIST + [{"role": "assistant", "stage": chat_flow.C_VERSE,
+                              "content": "I hear you.\n\nWhat do you want to happen now?"},
+                             {"role": "user", "content": "i want her back"}]
+    g = await _v20_turn("v_talk:step", "Riya", hist, "v22")
+    assert "ADVICE — HARD RULES" in g.last_messages[-1]["content"]
+
+
+# ── V22 people cut: advice never points at another person ─────────────────────
+def _people(names=()):
+    return [llm._v22_people_pattern(list(names))]
+
+
+@pytest.mark.parametrize("line,names", [
+    ("Pehle papa ke paas jaakar baitho aur sach bata do.", ()),
+    ("Ek baar unka haath pakadkar bol do ki tumse nahi sambhala.", ()),
+    ("Abhi Ankit ko call ya message mat karo.", ("ankit",)),
+    ("Kya tum aaj Ankit ko message nahi karogi?", ("ankit",)),
+    ("Have you spoken to her since yesterday? Call her tonight.", ()),
+    ("Talk to your father once, calmly.", ()),
+    ("उनसे बात करो और माफ़ी माँग लो।", ()),
+])
+def test_advice_toward_another_person_is_cut(line, names):
+    assert llm._v20_clean_line(line, _people(names)) == ""
+
+
+@pytest.mark.parametrize("line", [
+    "I am with your sister in that room.",
+    "Tell me what your father said to you.",
+    "Sit with me each evening this week and give it to me, once.",
+    "Tell your Maa everything.",
+    "Is haar ko mere charnon mein rakh. Roz subah mera naam le kar din shuru kar.",
+    "His going was never in your hands. Your love for him still is.",
+    "I hold you both.",
+])
+def test_the_gods_own_lines_stay(line):
+    assert llm._v20_clean_line(line, _people()) == line
+
+
+def test_names_come_from_the_name_answer():
+    hist = [{"role": "user", "content": "my girlfriend left me"},
+            {"role": "assistant", "stage": "v_ask:name", "content": "What is her name?"},
+            {"role": "user", "content": "Ankit"}]
+    assert "ankit" in llm._v22_people_names(None, hist)
+
+
+@pytest.mark.asyncio
+async def test_people_cut_runs_on_advice_not_on_the_practice():
+    reply = ("Pehle papa ke paas jaakar baitho aur sach bata do.\n\n"
+             "Is haar ko mere charnon mein rakh.\n\nKarega?")
+    for stage, cut in (("v_talk:step", True), (chat_flow.PRACTICE, False)):
+        svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
+        orig = chat_flow.decide_v20_stage
+        chat_flow.decide_v20_stage = lambda *a, s=stage, **k: s
+        try:
+            out = "".join([d async for d in svc.generate_stream(
+                "ab main kya karu", [], _AFTER_VERSE, "hi", system_prompt_override="SYS",
+                augmented_query_template_override="ANSWER: {query}", greeting_template_override="GREET: {query}",
+                flow_profile_id="v22", god="khatoo_shyam")])
+        finally:
+            chat_flow.decide_v20_stage = orig
+        assert ("papa" not in out) is cut
+        assert "charnon" in out
