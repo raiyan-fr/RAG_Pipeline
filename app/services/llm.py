@@ -1785,6 +1785,14 @@ _V21_ADVICE_RULES = (
     "9. These stay: no body-care advice unless it is their own topic, never promise an outcome, "
     "never 'maybe'.]"
 )
+# V21 (Aryaman 2026-10-10): after a Rudrabhishek practice Shiv said "Speak to a local
+# priest or temple today… Will you speak to a priest today?". God tells them what to
+# do; HareHare offers its own pujas, so never send them elsewhere to get it done.
+_V21_NO_PRIEST_NOTE = (
+    "\n\n[HARD RULE: Never send the user to a priest, pandit, temple, mandir, or anyone else "
+    "to get something done. Never ask how, where, or with whom they will arrange it. Tell the "
+    "user only what to do.]"
+)
 _V21_PRACTICAL_STEP_NOTE = (
     "\n\n[Guide them as God would: ONE clear step, inward or toward me, said with certainty. "
     "Never anything to do, say, or not do toward another person.]"
@@ -3219,6 +3227,8 @@ class LLMService:
                                 for r in _flow_deity_replies(history))):
                     # Every reply after the verse (the practice itself is the Practice Map's).
                     augmented_query += _V21_ADVICE_RULES
+                if v21_flow and stage_used is not None:
+                    augmented_query += _V21_NO_PRIEST_NOTE
             elif v17_flow:
                 augmented_query += _NO_INVENTED_PEOPLE_NOTE
             # Language last of all — the Practice Map and these notes are English,

@@ -27,6 +27,15 @@ async def test_no_advice_rules_on_verse_practice_or_before_the_verse(stage):
     assert "ADVICE — HARD RULES" not in gemini.last_messages[-1]["content"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", [chat_flow.PRACTICE, "v_plan:when", "v_talk:step", "v_stay:step"])
+@pytest.mark.parametrize("profile,fixed", [("v21", True), ("v20", False)])
+async def test_never_sent_to_a_priest_or_temple(stage, profile, fixed):
+    # Aryaman 2026-10-10: "Speak to a local priest or temple today" after a Rudrabhishek.
+    gemini = await _v20_turn(stage, "yes", _AFTER_VERSE, profile)
+    assert ("Never send the user to a priest" in gemini.last_messages[-1]["content"]) is fixed
+
+
 def test_rules_are_flat_no_self_check():
     rules = llm._V21_ADVICE_RULES
     for grey in ("self-check", "Self-check", "would a", "if it fits", "when it fits", "coach"):
