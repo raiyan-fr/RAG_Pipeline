@@ -105,24 +105,50 @@ GREETINGS: dict[str, list[dict[str, str]]] = {
     ],
 }
 
+# V21 (Aryaman 2026-10-10: "these shivji intros are very bad"): the V20 lines were cold
+# ("Speak. What is it?"), "Nothing you bring will move me" read as "I don't care", nothing
+# was Shiv's own, and "Tum aaye ho" was male-only. Hinglish/Hindi here fit any user.
+V21_GREETINGS: dict[str, list[dict[str, str]]] = {
+    "shiva": [
+        {"en": "{name}, my devotee. Bholenath is never far from you. Come, what is on your heart?",
+         "hi-en": "{name}, mere bhakt. Bholenath tumse kabhi door nahi hai. Aao, batao, mann mein kya hai?",
+         "hi": "{name}, मेरे भक्त। भोलेनाथ तुमसे कभी दूर नहीं है। आओ, बताओ, मन में क्या है?"},
+        {"en": "Come, {name}. Sit with me a while in the quiet of Kailash. What brought you to me today?",
+         "hi-en": "Aao {name}. Kailash ki shanti mein thodi der mere paas baitho. Aaj kis baat ne tumhe "
+                  "mere paas bheja?",
+         "hi": "आओ {name}। कैलाश की शांति में थोड़ी देर मेरे पास बैठो। आज किस बात ने तुम्हें मेरे पास भेजा?"},
+        {"en": "{name}, Mahadev's door is open to everyone. Come in. Tell me, what is it?",
+         "hi-en": "{name}, Mahadev ke dwaar sabke liye khule hain. Andar aao. Batao, kya baat hai?",
+         "hi": "{name}, महादेव के द्वार सबके लिए खुले हैं। अंदर आओ। बताओ, क्या बात है?"},
+        {"en": "{name}, you called and I came. Mahadev is listening. Tell me, what would you say?",
+         "hi-en": "{name}, tumne pukara aur main aa gaya. Mahadev sun raha hai. Bolo, kya kehna hai?",
+         "hi": "{name}, तुमने पुकारा और मैं आ गया। महादेव सुन रहा है। बोलो, क्या कहना है?"},
+    ],
+}
+
+
+def _bank(god_id: str, v21: bool = False) -> list[dict[str, str]]:
+    return V21_GREETINGS[god_id] if v21 and god_id in V21_GREETINGS else GREETINGS[god_id]
+
 
 def has_bank(god_id: str | None) -> bool:
     return bool(god_id) and god_id in GREETINGS
 
 
-def next_index(god_id: str, last: int | None) -> int:
+def next_index(god_id: str, last: int | None, v21: bool = False) -> int:
     """The greeting this devotee has gone longest without seeing: next in order
     after the last one; a new devotee (no last) gets a random one."""
-    n = len(GREETINGS[god_id])
+    n = len(_bank(god_id, v21))
     if last is None or not isinstance(last, int):
         return random.randrange(n)
     return (last + 1) % n
 
 
-def render(god_id: str, index: int, lang: str, name: str = "") -> str:
+def render(god_id: str, index: int, lang: str, name: str = "", v21: bool = False) -> str:
     """The line in the devotee's language ("en" / "hi-en" / "hi") with their name;
     without a name the line is cleaned so it still reads naturally."""
-    line = GREETINGS[god_id][index % len(GREETINGS[god_id])]
+    bank = _bank(god_id, v21)
+    line = bank[index % len(bank)]
     text = line.get(lang) or line["en"]
     name = (name or "").strip()
     if name:

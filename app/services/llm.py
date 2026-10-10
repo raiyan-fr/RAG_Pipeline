@@ -2874,8 +2874,8 @@ class LLMService:
                 last = await devotee_memory.get_last_greeting(db, uid, god)
             else:
                 last = None
-            idx = greeting_bank.next_index(persona.id, last)
-            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name)
+            idx = greeting_bank.next_index(persona.id, last, v21=v21_flow)
+            text = greeting_bank.render(persona.id, idx, g_lang, devotee_name, v21=v21_flow)
             if db is not None:
                 await devotee_memory.set_last_greeting(db, uid, god, idx)
             logger.info("v20_greeting_bank", god=persona.id, index=idx, lang=g_lang,

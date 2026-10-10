@@ -950,6 +950,10 @@ _SENIOR = _v20_set(
     "boss manager supervisor teacher professor principal senior uncle aunty aunt landlord mentor "
     "guru sir madam मालिक मैनेजर टीचर गुरु"
 )
+# V21 (Aryaman 2026-10-10, "my sister is dying"): a sibling's name is asked, like a
+# friend's. Elders and the rest of the family still never. "didi"/"bhaiya" are how
+# they already address them (_RESPECT), so no question there.
+_V21_SIBLINGS = _v20_set("brother bhai sister behen bahen siblings sibling भाई बहन")
 _RESPECT = _v20_set("ji jee sir madam mam sahab saheb bhaiya bhaiyya didi जी सर मैडम भैया दीदी साहब")
 _NAME_STOP = _v20_set(
     "my his her their the a an and or of with to from at in no one else someone somebody person people "
@@ -973,7 +977,7 @@ _V21_ROLE_TYPOS = {_squeeze(k): _squeeze(v) for k, v in _V21_ROLE_TYPOS.items()}
 # not names.
 _V21_ROLE_DESCRIBERS = _v20_set(
     "best close old good childhood school college office work new former purana purani "
-    "pakka pakki"
+    "pakka pakki younger elder older big little chhoti choti badi chhota chota bada"
 )
 
 
@@ -1019,7 +1023,7 @@ def v20_name_question(card: dict | None, v21: bool = False) -> str | None:
     roles = _FAMILY | _PEER | _SENIOR
     if any(w not in roles and w not in _NAME_STOP and not w.isdigit() for w in words):
         return None                                   # a name is already there ("Rahul")
-    if any(w in _PEER for w in words):
+    if any(w in _PEER for w in words) or (v21 and any(w in _V21_SIBLINGS for w in words)):
         return "name"
     if any(w in _SENIOR for w in words):
         return "callname"
