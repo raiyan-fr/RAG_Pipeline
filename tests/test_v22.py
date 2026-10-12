@@ -226,7 +226,7 @@ def test_translation_only_passages_cannot_disprove_sanskrit():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("passage,kept", [(_GITA_247, True), ("मम माया दुरत्यया", False)])
+@pytest.mark.parametrize("passage,kept", [(_GITA_247, True), ("मम माया दुरत्यया", True)])  # never removed
 async def test_v22_verse_reply_is_checked_before_the_user_sees_it(passage, kept):
     reply = _REPLY_WITH_VERSE.format(sanskrit="कर्मण्येवाधिकारस्ते मा फलेषु कदाचन")
     svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
@@ -384,10 +384,11 @@ async def test_a_verse_from_memory_is_retried_from_the_passages():
 
 
 @pytest.mark.asyncio
-async def test_no_grounded_verse_leaves_no_talk_of_a_verse():
+async def test_verse_step_always_keeps_its_verse_even_when_not_found_in_the_passages():
+    # Aryaman 2026-10-12: a verse is ALWAYS given. The wording check never removes it.
     bad = _REPLY_WITH_VERSE.format(sanskrit="अहमेव परं ब्रह्म अहमेव परं तपः")
     out = await _verse_turn_with(_TwoTries(bad, bad))
-    assert ">" not in out and "This word is yours" not in out and "word is yours now" not in out
+    assert ">" in out and "अहमेव परं ब्रह्म" in out and "word is yours now" in out
     assert out.count("?") == 1
 
 

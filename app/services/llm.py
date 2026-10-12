@@ -3844,7 +3844,8 @@ class LLMService:
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
             if verse_hold and v20_state["held"]:
                 passages = [c.text for c in (context_chunks or [])]
-                checked, report = verse_check.check_reply("".join(v20_state["held"]), passages)
+                original = "".join(v20_state["held"])
+                checked, report = verse_check.check_reply(original, passages)
                 if report["removed"] and not report["kept"] and passages:
                     # The verse was not in the passages (quoted from memory). Ask once
                     # more, in this same reply, for a verse copied from the passages.
@@ -3865,9 +3866,12 @@ class LLMService:
                         if report2["kept"]:
                             checked, report = checked2, dict(report2, retried=True)
                 if report["removed"] and not report["kept"]:
-                    # Still no verse from the books: drop the lines that talk about a verse
-                    # that is no longer there; the flow gives the verse again next reply.
-                    checked = _v22_drop_word_lines(checked)
+                    # Aryaman 2026-10-12: a verse is ALWAYS given at the verse step. The
+                    # books are English translation only and the chat is Hinglish, so the
+                    # wording check cannot match; it never takes the verse away. Keep the
+                    # reply as written and log it for review.
+                    checked = original
+                    report = dict(report, kept_unverified=True)
                 logger.info("v22_verse_check", god=persona.id, result=report)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
