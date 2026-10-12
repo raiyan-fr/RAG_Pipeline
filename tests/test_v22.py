@@ -25,15 +25,15 @@ def _asks(*slots):
 _OPEN_CARD = {"what": "", "who": "", "when": "", "summary": ""}
 
 
-# ── the flow: 4 questions, then the verse ("v22-3q" keeps 3) ─────────────────
-@pytest.mark.parametrize("profile_cap,asked,expect_verse", [
-    (4, ("invite", "what", "who"), False),
-    (4, ("invite", "what", "who", "when"), True),
-    (3, ("invite", "what", "who"), True),
+# ── the flow: 3 questions, then the verse (Aryaman 2026-10-12) ───────────────
+@pytest.mark.parametrize("asked,expect_verse", [
+    (("invite", "what"), False),
+    (("invite", "what", "who"), True),
 ])
-def test_four_questions_before_the_verse(profile_cap, asked, expect_verse):
+def test_three_questions_before_the_verse(asked, expect_verse):
+    assert chat_flow.V22_ASK_CAP == 3
     stage = chat_flow.decide_v20_stage(_asks(*asked), "pata nahi", _OPEN_CARD,
-                                       seed_text="x", v22=True, ask_cap=profile_cap)
+                                       seed_text="x", v22=True, ask_cap=chat_flow.V22_ASK_CAP)
     assert (stage == chat_flow.C_VERSE) is expect_verse
 
 
@@ -51,7 +51,7 @@ def test_no_tactics_or_counsellor_moves():
 def test_a_verse_request_goes_through_the_flow():
     hist = _asks("invite")
     assert chat_flow.decide_v20_stage(hist, "koi shlok sunao", _OPEN_CARD, seed_text="x",
-                                      v22=True, ask_cap=4, wants_verse=True) == chat_flow.C_VERSE
+                                      v22=True, ask_cap=3, wants_verse=True) == chat_flow.C_VERSE
 
 
 # ── names: the user's age or younger is asked, elders never ──────────────────

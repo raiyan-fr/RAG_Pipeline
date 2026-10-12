@@ -3101,8 +3101,8 @@ class LLMService:
         v20_flow = base_profile_id in _V20_PROFILES
         v21_flow = base_profile_id in _V21_PROFILES
         v22_flow = base_profile_id in _V22_PROFILES
-        # V22: 4 questions before the verse; "v22-3q" keeps 3 for the side-by-side test.
-        v22_ask_cap = 3 if base_profile_id == "v22-3q" else chat_flow.V22_ASK_CAP
+        # V22: 3 questions before the verse ("v22-3q" is the same as "v22").
+        v22_ask_cap = chat_flow.V22_ASK_CAP
         if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
             v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)

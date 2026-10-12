@@ -599,9 +599,9 @@ V20_STAY_MOVES = ("feel", "step", "other", "anything")
 V20_TALK_TURNS = 2        # "make it theirs" replies before the offer
 V20_REOFFER_AFTER = 3     # declined: offer once more after this many replies
 V20_OFFER_CAP = 2         # never a third offer
-# V22 (Aryaman 2026-10-10): 4 understand questions before the verse (V21 had 3 once the
-# check went). Profile "v22-3q" keeps 3 so the two can be tested side by side.
-V22_ASK_CAP = 4
+# V22 (Aryaman 2026-10-12): 3 understand questions, then the verse. ("v22-3q" is now the
+# same as "v22".) Earlier on 2026-10-10 it was 4.
+V22_ASK_CAP = 3
 # V22: "what have you tried" pulled the chat toward tactics (no plans or tactics, PR #120)
 # and "how does your heart feel" is a counsellor question (not a therapist, 2026-10-08).
 V22_TALK_MOVES = ("reflect", "step", "control")
