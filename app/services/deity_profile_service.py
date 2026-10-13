@@ -48,7 +48,7 @@ COLLECTION = "deity_mappings"
 # stored as per-field deltas in deity_personas_<version>/{god} and laid ON TOP of the
 # normal persona. Every version reads deity_mappings; only that version reads its own
 # copy, so editing V22's god files never changes what live V20/V21 users get.
-VERSIONED_PERSONA_VERSIONS = frozenset({"v22"})
+VERSIONED_PERSONA_VERSIONS = frozenset({"v22", "v23"})
 
 
 def version_collection(version: str | None) -> str | None:

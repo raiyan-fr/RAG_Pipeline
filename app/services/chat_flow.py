@@ -607,7 +607,79 @@ V22_ASK_CAP = 3
 V22_TALK_MOVES = ("reflect", "step", "control")
 V22_STAY_MOVES = ("step", "other", "anything")
 _V20_FIND_FAMILY = (V_ASK, C_FIND_CHOICES, C_FIND_ASK_FIRST, C_CLARIFY)
-_BATAO = re.compile(r"\b(batao|bataiye|bataye|bataao|btao|tell me|go ahead)\b|बताओ|बताइए", re.I)
+
+# ── V23 (Aryaman 2026-10-13) ─────────────────────────────────────────────────
+# People state their problem in their first two messages (50% by message 1, 76% by
+# message 2), so the verse comes on god reply 2. Code decides everything here:
+#   - the first understand reply is `v_ask:first`, or `v_ask:nodates` when they asked WHEN
+#   - once the problem is stated, one understand question, then the verse
+#   - a greeting-only / very short start gets up to 2 questions, then the verse
+#   - "make it your own" is two replies, in a fixed order (step, then control)
+V23_ASK_CAP_STATED = 1
+V23_ASK_CAP_OPEN = 2
+V23_PROBLEM_MIN_WORDS = 8     # user words so far, greetings ignored, that count as "stated"
+V23_TALK_MOVES = ("step", "control")
+V_ASK_FIRST = "first"
+V_ASK_NODATES = "nodates"
+
+# "When will it happen?" in English, Hinglish and Hindi (typos squeezed by _v20_tokens).
+_WHEN_TOKENS = frozenset({"kab", "kb", "कब"})
+_WHEN_PHRASES = (
+    "kab tak", "kitne din", "kitne time", "kitna time", "kitne saal", "kitne mahine",
+    "when will", "when would", "when can", "when do i", "when am i", "when shall", "will it happen",
+)
+_WHEN_OR_NOT = re.compile(
+    r"\b(hoga|hogi|hoge|milega|milegi|aayega|aayegi|banega|banegi|hogaa)\s+(ya|ki)\s+(nahi|nhi|ni|nai)\b",
+    re.IGNORECASE,
+)
+
+# Wishes people come with (job, marriage, a child, a person back, a result). Used only to
+# tell "hello" from "a real first message" and to pick the verse question; a starting
+# list to tune on real chats.
+_WISH_WORDS = re.compile(
+    r"\b(govt|government|sarkari|naukri|job|selection|select|interview|exams?|result|promotion|"
+    r"business|shadi|shaadi|marriage|vivah|rishta|pregnan\w*|baby|bachcha|bacha|santan|"
+    r"wapas|vapas|divorce|breakup|ex)\b|नौकरी|सरकारी|शादी|विवाह|रिश्ता|बच्चा|संतान|वापस|तलाक",
+    re.IGNORECASE,
+)
+
+
+def is_when_question(text: str) -> bool:
+    """True when the user asks WHEN something will happen ("kab tak hogi", "hoga ya nahi")."""
+    t = _v20_norm(text or "")
+    if not t:
+        return False
+    if any(_v20_norm(p) in t for p in _WHEN_PHRASES):      # squeezed like the text ("will" -> "wil")
+        return True
+    if _WHEN_OR_NOT.search(text or ""):
+        return True
+    return any(w in _WHEN_TOKENS for w in _v20_tokens(text))
+
+
+def is_wish(text: str) -> bool:
+    return bool(_WISH_WORDS.search(text or ""))
+
+
+def v23_is_hello(text: str) -> bool:
+    """A greeting or a very short message with no problem and no wish in it."""
+    return (len(_words(text)) <= 5 and not PROBLEM_WORDS.search(text or "")
+            and not is_wish(text) and not is_when_question(text))
+
+
+def problem_stated(user_msgs: list[str]) -> bool:
+    """The user has told us their problem: their messages so far, greetings ignored, total
+    at least V23_PROBLEM_MIN_WORDS words. A starting rule to tune. Never Gemini's judgement."""
+    n = sum(len(_words(m)) for m in user_msgs if m and not v23_is_hello(m))
+    return n >= V23_PROBLEM_MIN_WORDS
+
+
+def goal_stated(user_msgs: list[str]) -> bool:
+    """The user has said what they want (a job, a marriage, a child, a person back, a
+    result), or asked WHEN it will happen. A starting rule to tune on real chats."""
+    return any(is_wish(m) or is_when_question(m) for m in user_msgs if m)
+
+
+_BATAO =re.compile(r"\b(batao|bataiye|bataye|bataao|btao|tell me|go ahead)\b|बताओ|बताइए", re.I)
 
 
 def base_stage(stage: str | None) -> str | None:
@@ -786,10 +858,14 @@ def v21_offer_reply(text: str) -> str:
     return "other"
 
 
-def _v20_talk(kind: str, bases: list, seed_text: str, v22: bool = False) -> str:
-    """Next "make it theirs" move. V_NOTALK continues the same rotation after V_TALK."""
+def _v20_talk(kind: str, bases: list, seed_text: str, v22: bool = False, v23: bool = False) -> str:
+    """Next "make it theirs" move. V_NOTALK continues the same rotation after V_TALK.
+    V23: a fixed order (step, then control), no shuffle."""
     n = sum(b in (V_TALK, V_NOTALK, V_WAIT) for b in bases)
-    moves = v20_rotation(V22_TALK_MOVES if v22 else V20_TALK_MOVES, seed_text)
+    if v23:
+        moves = list(V23_TALK_MOVES)
+    else:
+        moves = v20_rotation(V22_TALK_MOVES if v22 else V20_TALK_MOVES, seed_text)
     return f"{kind}:{moves[n % len(moves)]}"
 
 
@@ -802,13 +878,18 @@ def decide_v20_stage(
     v22: bool = False,
     ask_cap: int | None = None,
     wants_verse: bool = False,
+    v23: bool = False,
+    user_msgs: list[str] | None = None,
 ) -> str:
     """The ONE step for the next reply. V21 (Aryaman 2026-10-09: two testers felt the
     "So <problem>. Is that right?" check was parroting): no check step — once the
-    problem is understood, the verse comes. Everything else is V20's decision."""
+    problem is understood, the verse comes. Everything else is V20's decision.
+    V23 (2026-10-13) = V22 + the verse on god reply 2 (see the V23 block above)."""
+    v22 = v22 or v23                    # V23 = V22 + the V23 changes
     v21 = v21 or v22                    # V22 = V21 + the V22 changes
     stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21, v22=v22,
-                             ask_cap=ask_cap, wants_verse=wants_verse)
+                             ask_cap=ask_cap, wants_verse=wants_verse,
+                             v23=v23, user_msgs=user_msgs)
     if v21 and base_stage(stage) == C_CONFIRM:
         return C_VERSE
     return stage
@@ -823,6 +904,8 @@ def _decide_v20_core(
     v22: bool = False,
     ask_cap: int | None = None,
     wants_verse: bool = False,
+    v23: bool = False,
+    user_msgs: list[str] | None = None,
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
     v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
@@ -874,23 +957,23 @@ def _decide_v20_core(
                 if kind == "unsure" and not stage_suffix(last_stage).endswith("x"):
                     return f"{C_TALK_OFFER}:{stage_suffix(last_stage).rstrip('x') or '0'}x"
                 if kind in ("no", "unsure"):
-                    return _v20_talk(V_NOTALK, bases, seed_text, v22)
-                return _v20_talk(V_WAIT, bases, seed_text, v22)
+                    return _v20_talk(V_NOTALK, bases, seed_text, v22, v23)
+                return _v20_talk(V_WAIT, bases, seed_text, v22, v23)
             if offers and V_NOTALK not in bases:           # never declined, only kept talking
                 if offers < V20_OFFER_CAP and _count_trailing(bases, V_WAIT) >= V21_REOFFER_AFTER_WAIT:
                     return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
-                return _v20_talk(V_WAIT, bases, seed_text, v22)
+                return _v20_talk(V_WAIT, bases, seed_text, v22, v23)
         if last_base == C_TALK_OFFER:
             if v20_is_yes(query) and not v20_is_no(query):
                 return PRACTICE
-            return _v20_talk(V_NOTALK, bases, seed_text, v22)
+            return _v20_talk(V_NOTALK, bases, seed_text, v22, v23)
         if offers:                                     # they declined earlier
             if offers < V20_OFFER_CAP and _count_trailing(bases, V_NOTALK) >= V20_REOFFER_AFTER:
                 return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, offers)}"
-            return _v20_talk(V_NOTALK, bases, seed_text, v22)
+            return _v20_talk(V_NOTALK, bases, seed_text, v22, v23)
         if sum(b == V_TALK for b in bases) >= V20_TALK_TURNS:
             return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, 0)}"
-        return _v20_talk(V_TALK, bases, seed_text, v22)
+        return _v20_talk(V_TALK, bases, seed_text, v22, v23)
 
     # ── at most 4 questions, then the verse (Aryaman: "no fishing for 10 messages") ─
     # Every understand question and the check count; the greeting does not.
@@ -924,6 +1007,19 @@ def _decide_v20_core(
     # and a "don't know" never restarts the questions — it just moves on.
     asked = sum(b in _V20_FIND_FAMILY for b in bases)
     asked_slots = {stage_suffix(s) for s in stages if base_stage(s) == V_ASK}
+    if v23:
+        # V23: the verse comes on god reply 2 once the problem is stated (1 question), or
+        # after 2 questions when they started with a greeting. The FIRST understand reply
+        # is always `first` (or `nodates` when they asked WHEN): it shows it heard them and
+        # asks one question. Code decides all of it; Gemini decides nothing here.
+        asked_slots.add("invite")                      # `first` / `nodates` is the invitation
+        said = list(user_msgs or []) + [query]
+        cap = V23_ASK_CAP_STATED if problem_stated(said) else V23_ASK_CAP_OPEN
+        if asked >= cap:
+            return C_CONFIRM                           # decide_v20_stage turns this into the verse
+        if asked == 0:
+            when = any(is_when_question(m) for m in said)
+            return f"{V_ASK}:{V_ASK_NODATES if when else V_ASK_FIRST}"
     if card is None:
         # Helper failed: V18's plain rule, so the chat never stalls.
         if len(_words(query)) >= DETAIL_WORDS or asked >= 2:
