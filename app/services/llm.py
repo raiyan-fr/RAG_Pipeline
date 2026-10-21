@@ -832,6 +832,23 @@ _V22_PROFILES = frozenset({"v22", "v22-3q", "v23"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
 _V23_PROFILES = frozenset({"v23"})
+# V23 engine-prompt sections that only one step reads (cost, 2026-10-21): the verse
+# format only on the verse step, the practice rules only on the practice step, the
+# after-the-practice rule only once a practice was given. ~1.3k tokens off every other
+# reply. Cut by the panel prompt's own headers: a header renamed in the panel just
+# leaves that section in (the old behaviour), never cuts the wrong text.
+_V23_STEP_SECTIONS = (
+    ("RULE 6 — HOW TO WRITE A VERSE", "RULE 7 —", "verse"),
+    ("AFTER THE PRACTICE", "SPECIAL CASE —", "after_practice"),
+    ("THE PRACTICE (only on the turn the code marks as the practice)", "RULE 9 —", "practice"),
+)
+
+
+def _cut_section(text: str, start: str, end: str) -> str:
+    """Remove text from `start` up to (not including) the next `end`; unchanged if either is missing."""
+    i = text.find(start)
+    j = text.find(end, i + len(start)) if i >= 0 else -1
+    return text if j < 0 else text[:i] + text[j:]
 _IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))  # the app's users are in India
 
 
@@ -3353,6 +3370,16 @@ class LLMService:
         # (late — matches where the V11 prompt places its EXAMPLES) + deity
         # behaviour override (late/recency) + language override (kept last so the
         # language rule always wins).
+        if v23_flow:
+            keep = {
+                "verse": v23_step == chat_flow.C_VERSE,
+                "practice": v23_step == chat_flow.PRACTICE,
+                "after_practice": any(chat_flow.base_stage(r.get("stage")) == chat_flow.PRACTICE
+                                      for r in _flow_deity_replies(history)),
+            }
+            for start, end, step in _V23_STEP_SECTIONS:
+                if not keep[step]:
+                    system_prompt = _cut_section(system_prompt, start, end)
         system_prompt = deity_block + "\n\n" + system_prompt
         if companion_flow and persona.companion_examples.strip():
             # Written FOR the companion flow, so the model follows their shape too.
