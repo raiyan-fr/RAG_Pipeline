@@ -13,7 +13,12 @@ spec:
         autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "5"
         run.googleapis.com/sessionAffinity: "true"
-        run.googleapis.com/cpu-throttling: "false"
+        # Request-based billing (RG-H160): CPU only while a request is open. Always-on
+        # CPU ("false") billed a full vCPU 24h for the one warm instance, ~₹182/day,
+        # most of the Cloud Run bill. minScale 1 still keeps it warm (idle rate).
+        # Work after a request ends gets throttled: chat.py waits for its memory
+        # updates before the turn ends; admin ingestion BackgroundTasks run slower.
+        run.googleapis.com/cpu-throttling: "true"
     spec:
       containerConcurrency: 80
       timeoutSeconds: 3600
@@ -27,7 +32,9 @@ spec:
               # Pillow->WebP, tiktoken chunking) is admin/ingestion, bursty, and
               # nobody waits on it. Halves the always-on cost of the warm instance.
               cpu: "1"
-              memory: 2Gi
+              # 1Gi, not 2Gi: p99 peak was ~500 MB over 26 days (2026-10-21), and
+              # idle min-instance memory bills per GiB around the clock.
+              memory: 1Gi
           env:
             - name: GOOGLE_CLOUD_PROJECT
               value: "${GCP_PROJECT_ID}"
