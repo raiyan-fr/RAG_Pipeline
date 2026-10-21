@@ -130,6 +130,8 @@ class GeminiProvider(ChatProvider):
             prompt_tokens=getattr(usage, "prompt_token_count", None),
             completion_tokens=getattr(usage, "candidates_token_count", None),
             thoughts_tokens=getattr(usage, "thoughts_token_count", None),
+            # implicit-cache hits (billed 90% cheaper) — RG-M161
+            cached_tokens=getattr(usage, "cached_content_token_count", None),
         )
 
     async def complete(
@@ -160,5 +162,7 @@ class GeminiProvider(ChatProvider):
             prompt_tokens=getattr(usage, "prompt_token_count", None),
             completion_tokens=getattr(usage, "candidates_token_count", None),
             thoughts_tokens=getattr(usage, "thoughts_token_count", None),
+            # implicit-cache hits (billed 90% cheaper) — RG-M161
+            cached_tokens=getattr(usage, "cached_content_token_count", None),
         )
         return response.text or ""
