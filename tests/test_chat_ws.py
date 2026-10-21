@@ -388,3 +388,50 @@ class TestWSGodSpeaksFirst:
 
         assert seen["query"] == "namaste"
         assert [m["role"] for m in hist.messages] == ["assistant"]
+
+
+class TestWSMemoryUpdatesFinishInsideTheTurn:
+    """RG-H160: rag-engine bills CPU per request, so a turn's devotee-memory update
+    must finish before the turn ends (while the server still holds the socket),
+    not as fire-and-forget work after it."""
+
+    def test_next_message_waits_for_the_previous_memory_update(self):
+        import asyncio
+        import time
+        events = []
+
+        class _LLM(FakeLLMService):
+            async def generate_stream(self, query, chunks, history, language, **kwargs):
+                events.append(("reply", query, time.monotonic()))
+                kwargs["stage_result"]["memory"] = True
+                yield "Main sun raha hoon."
+
+            async def summarize_memory_note(self, system_prompt, user_text):
+                return ""
+
+        async def slow_update(*args, **kwargs):
+            await asyncio.sleep(0.3)
+            events.append(("memory_saved", None, time.monotonic()))
+
+        with _build_rag_app(llm_svc=_LLM()) as (app, _), \
+             patch("app.routers.chat.get_retrieval_service", return_value=FakeRetrievalService([])), \
+             patch("app.routers.chat.get_firestore_client", return_value=MagicMock()), \
+             patch("app.routers.chat.devotee_profile.get_profile", new_callable=AsyncMock, return_value={}), \
+             patch("app.routers.chat.devotee_profile.update_facts", new_callable=AsyncMock), \
+             patch("app.routers.chat.devotee_memory.get_memory_record", new_callable=AsyncMock,
+                   return_value=("", None, None)), \
+             patch("app.routers.chat.devotee_memory.start_session", new_callable=AsyncMock), \
+             patch("app.routers.chat.devotee_memory.should_update", return_value=True), \
+             patch("app.routers.chat.devotee_memory.update_memory", side_effect=slow_update):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                for q in ("meri naukri chali gayi", "ab kya karun"):
+                    ws.send_text(json.dumps({"query": q, "session_id": "s-mem", "uid": "u-mem",
+                                             "god": "krishna"}))
+                    while json.loads(ws.receive_text())["type"] != "done":
+                        pass
+
+        kinds = [e[0] for e in events]
+        # reply 1 → its memory update lands → only then reply 2 starts
+        assert kinds[:3] == ["reply", "memory_saved", "reply"]

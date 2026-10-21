@@ -69,6 +69,10 @@ from app.utils.logging import get_logger, request_id_var
 router = APIRouter(tags=["chat"])
 logger = get_logger(__name__)
 
+# How long a turn waits for its devotee-memory updates: under the server's 4s
+# post-"done" hold on the socket (server rag_service.py), minus the history writes.
+_MEMORY_WAIT_S = 3.5
+
 # V22: the app sends this when a chat opens, so the god speaks first.
 OPEN_SIGNAL = "__open__"
 
@@ -485,35 +489,37 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # companion; stage_result["memory"], set by generate_stream), and only
                 # at the moments that matter (devotee_memory.should_update: their 2nd
                 # message, every 4th after, and the remedy turn) instead of after
-                # every reply. Fire-and-forget: never delays this connection. Crisis
-                # turns took the early `continue` above and never reach here.
+                # every reply. Runs alongside chips and never delays the reply; the
+                # turn waits for it (bounded) further down. Crisis turns took the
+                # early `continue` above and never reach here.
+                memory_tasks: list[asyncio.Task] = []
                 if uid and god and stage_result.get("memory"):
                     db = get_firestore_client()
                     if not history:  # first message of a session: "last spoke N days ago",
                         # and the previous session gets its one-off summary row
-                        asyncio.create_task(devotee_memory.start_session(
+                        memory_tasks.append(asyncio.create_task(devotee_memory.start_session(
                             db, uid, god, session_id, llm_svc.summarize_memory_note,
-                        ))
+                        )))
                     convo = history + [
                         {"role": "user", "content": query},
                         {"role": "assistant", "content": answer},
                     ]
                     if devotee_memory.should_update(convo, stage_result.get("stage")):
-                        asyncio.create_task(
+                        memory_tasks.append(asyncio.create_task(
                             devotee_memory.update_memory(
                                 db, uid, god, convo, llm_svc.summarize_memory_note,
                                 lang=stage_result.get("lang"),
                             )
-                        )
+                        ))
                     # Name + short facts (mother: Sunita, dream job: pilot): same
                     # moments as the note, plus right away when they say what to
                     # call them, so the next turn already uses it.
                     if (devotee_memory.should_update(convo, stage_result.get("stage"))
                             or devotee_profile.NAME_INTRO.search(query)):
-                        asyncio.create_task(devotee_profile.update_facts(
+                        memory_tasks.append(asyncio.create_task(devotee_profile.update_facts(
                             db, uid, god, convo, llm_svc.summarize_memory_note,
                             devotee_memory._today_ist().isoformat(),
-                        ))
+                        )))
 
                 # Suggested follow-up queries — bounded so a hung call never
                 # blocks this connection's loop indefinitely. History is
@@ -535,6 +541,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         )
                 except Exception as exc:
                     logger.warning("suggestions_send_failed", error=str(exc))
+
+                # Cloud Run bills rag-engine per request (RG-H160): once the server
+                # closes this socket the CPU is throttled and a memory update still
+                # running would stall. The server holds the socket 4s after "done"
+                # waiting for chips (V20+ sends none), so finish the updates inside
+                # that window. Past the bound they keep running, just unhurried.
+                # ponytail: a chips-sending profile (pre-V20) closes the socket as soon
+                # as chips land, before this wait; move the wait above chips if one
+                # goes live again.
+                if memory_tasks:
+                    _, pending = await asyncio.wait(memory_tasks, timeout=_MEMORY_WAIT_S)
+                    if pending:
+                        logger.warning("ws_memory_update_outlived_turn", pending=len(pending))
 
                 # Per-turn latency split (FE-H112). pre_llm_ms = everything before
                 # the model call (history, safety, retrieval); the app's
