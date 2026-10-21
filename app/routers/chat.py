@@ -342,7 +342,13 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     rag_enabled = await chat_settings_service.resolve_rag_enabled(
                         get_firestore_client(), scope="live"
                     )
-                    if rag_enabled:
+                    # V23 (Aryaman 2026-10-14, cost + speed): only the verse step
+                    # searches the books; every other step has no verse to quote.
+                    skip_reason = llm_svc.retrieval_skip_reason(query, history, v20_plan)
+                    if skip_reason:
+                        logger.info("ws_retrieval_skipped_v23_not_verse", session_id=session_id,
+                                    stage=skip_reason)
+                    elif rag_enabled:
                         retrieval_query = build_contextual_query(query, history)
                         chunks = await retrieval_svc.retrieve(retrieval_query, god=god)
                         logger.info(
