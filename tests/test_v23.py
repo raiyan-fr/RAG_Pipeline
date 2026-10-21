@@ -233,3 +233,55 @@ async def test_the_verse_note_reaches_the_model_on_reply_2():
     g, _ = await _turn("v23", "BEd kiya hai, teaching ki taiyari chal rahi h", hist)
     msg = g.last_messages[-1]["content"]
     assert "YOUR WORD" in msg and "THEY will get there" in msg
+
+
+# ── cost (Aryaman 2026-10-14): verse text only on the verse step, Practice Map only on practice ─
+_CANON, _MAP = "YOUR SCRIPTURE CANON", "YOUR PRACTICE / PUJA SOURCE"
+_STATED = [{"role": "user", "content": "Govt job kab tak hogi"},
+           {"role": "assistant", "content": "Kab, ye din main nahi bataunga.", "stage": "v_ask:nodates"}]
+
+
+@pytest.mark.asyncio
+async def test_an_understand_reply_gets_neither_the_canon_nor_the_practice_map():
+    g, _ = await _turn("v23", "Govt job kab tak hogi", [])
+    assert _CANON not in g.last_system and _MAP not in g.last_system
+
+
+@pytest.mark.asyncio
+async def test_the_verse_reply_gets_the_canon_only():
+    g, _ = await _turn("v23", "BEd kiya hai, teaching ki taiyari chal rahi h", _STATED)
+    assert _CANON in g.last_system and _MAP not in g.last_system
+
+
+@pytest.mark.asyncio
+async def test_the_practice_reply_gets_the_practice_map_only():
+    hist = _STATED + [{"role": "user", "content": "BEd kiya hai, teaching ki taiyari chal rahi h"},
+                      _VERSE_REPLY]
+    g, _ = await _turn("v23", "koi mantra batao", hist)
+    assert _MAP in g.last_system and _CANON not in g.last_system
+
+
+@pytest.mark.asyncio
+async def test_v22_still_gets_both_on_every_reply():
+    g, _ = await _turn("v22", "Govt job kab tak hogi", [])
+    assert _CANON in g.last_system and _MAP in g.last_system
+
+
+def test_chat_router_knows_the_step_before_retrieval():
+    svc = _service([FakeProvider("gemini")], glm_languages=())
+    plan = {"profile": "v23", "card": None}
+    assert chat_flow.base_stage(svc.v23_stage("BEd kiya hai, teaching ki taiyari chal rahi h",
+                                              _STATED, plan)) == chat_flow.C_VERSE
+    assert chat_flow.base_stage(svc.v23_stage("Govt job kab tak hogi", [], plan)) == chat_flow.V_ASK
+    assert svc.v23_stage("Govt job kab tak hogi", [], {"profile": "v22", "card": None}) is None
+
+
+def test_retrieval_skip_rule_is_shared_by_live_and_preview():
+    svc = _service([FakeProvider("gemini")], glm_languages=())
+    v23 = {"profile": "v23", "card": None}
+    assert svc.retrieval_skip_reason("hi", [], v23) == "greeting_or_safety"   # greeting: no search
+    assert svc.retrieval_skip_reason("Govt job kab tak hogi", [], v23)        # ask step: no search
+    assert svc.retrieval_skip_reason("BEd kiya hai, teaching ki taiyari chal rahi h",
+                                     _STATED, v23) is None                    # verse step: search
+    assert svc.retrieval_skip_reason("hi", [], {"profile": "v22", "card": None}) is None
+    assert svc.retrieval_skip_reason("hi", [], None) is None                  # non-V23 always retrieves

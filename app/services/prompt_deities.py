@@ -175,10 +175,13 @@ def _scripture_canon_block(p: DeityPersona) -> str:
     return "\n".join(lines)
 
 
-def render_identity_block(p: DeityPersona) -> str:
+def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = True) -> str:
     """Compose the EARLY-prepended identity block: identity + personality +
     scripture canon + (optional) format example. This is the string surface the
     rest of the system (and the existing tests) consume as the deity personality.
+    verse / practice: V23 (Aryaman 2026-10-14, cost + speed) sends the scripture
+    canon + format example only on the verse step and the Practice Map only on the
+    practice step. Every other version sends both on every reply.
     """
     parts = [p.identity.rstrip(), p.personality.rstrip()]
     # BLOCKQUOTE DISCIPLINE — applies to every deity. The "> " blockquote is the
@@ -196,16 +199,16 @@ def render_identity_block(p: DeityPersona) -> str:
         "questions are ordinary paragraph text, not blockquotes. On any turn where "
         "you are not quoting a scripture verse, use NO \"> \" blockquote at all."
     )
-    canon = _scripture_canon_block(p)
+    canon = _scripture_canon_block(p) if verse else ""
     if canon:
         parts.append(canon)
-    if p.practice_source.strip():
+    if practice and p.practice_source.strip():
         parts.append(
             "YOUR PRACTICE / PUJA SOURCE — for the PRACTICE stage (which chant or "
             "puja to give, and whether to lead with a chant or a puja):\n"
             + p.practice_source.strip()
         )
-    if p.format_example.strip():
+    if verse and p.format_example.strip():
         parts.append(
             "SCRIPTURE FORMAT EXAMPLE (use YOUR canon, this exact blockquote shape):\n"
             + p.format_example.strip()

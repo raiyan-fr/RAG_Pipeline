@@ -2920,6 +2920,36 @@ class LLMService:
         plan["card"] = await self.extract_problem_card(user_msgs)
         return plan
 
+    def v23_stage(self, query: str, history: list[dict], v20_plan: dict | None) -> str | None:
+        """V23's step for this reply, known BEFORE retrieval (Aryaman 2026-10-14, cost +
+        speed): only the verse step searches the books and reads the scripture canon,
+        only the practice step reads the Practice Map. Pure code, the same decision
+        generate_stream uses, so the two always agree. None = not V23, or a greeting /
+        safety turn (no step)."""
+        if ((v20_plan or {}).get("profile") not in _V23_PROFILES
+                or self._is_simple_greeting(query) or chat_flow.is_safety_signal(query)):
+            return None
+        user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
+        return chat_flow.decide_v20_stage(
+            _flow_deity_replies(history), query, v20_plan.get("card"),
+            seed_text=(user_msgs[0] if user_msgs else query), v21=True, v22=True,
+            ask_cap=chat_flow.V22_ASK_CAP, wants_verse=_wants_scripture_content(query, history),
+            v23=True, user_msgs=user_msgs,
+        )
+
+    def retrieval_skip_reason(self, query: str, history: list[dict],
+                              v20_plan: dict | None) -> str | None:
+        """Why this turn must NOT search the books, or None = search. ONE rule shared by
+        the live /ws/chat path and the admin preview so they can never disagree.
+        On V23 only the verse step quotes scripture; a greeting / safety turn (no step)
+        has nothing to quote either. Any other prompt version always retrieves."""
+        if (v20_plan or {}).get("profile") not in _V23_PROFILES:
+            return None
+        step = self.v23_stage(query, history, v20_plan)
+        if step is None:
+            return "greeting_or_safety"
+        return None if chat_flow.base_stage(step) == chat_flow.C_VERSE else step
+
     def _is_simple_greeting(self, query: str) -> bool:
         normalized = re.sub(r"[\s!.,?।-]+", "", query.lower())
         return normalized in {
@@ -3235,7 +3265,11 @@ class LLMService:
             god, version="v23" if v23_flow else ("v22" if v22_flow else None))
         if god and not god_known:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
-        deity_block = _render_identity_block(persona)
+        v23_full = self.v23_stage(query, history, v20_plan) if v23_flow else None
+        v23_step = chat_flow.base_stage(v23_full)
+        deity_block = (_render_identity_block(persona, verse=v23_step == chat_flow.C_VERSE,
+                                              practice=v23_step == chat_flow.PRACTICE)
+                       if v23_flow else _render_identity_block(persona))
 
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
@@ -3467,7 +3501,9 @@ class LLMService:
             and not chat_flow.is_safety_signal(query)
         ):
             deity_replies = _flow_deity_replies(history)
-            if v20_flow:
+            if v23_flow:
+                stage_used = v23_full                  # decided above, before the persona block
+            elif v20_flow:
                 user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
                 stage_used = chat_flow.decide_v20_stage(
                     deity_replies, query, v20_plan.get("card"),

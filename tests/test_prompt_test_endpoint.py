@@ -76,6 +76,7 @@ def _mock_llm(tokens):
     svc = MagicMock()
     svc.generate_stream = MagicMock(return_value=_token_generator(*tokens))
     svc.generate_suggestions = AsyncMock(return_value=[])
+    svc.retrieval_skip_reason = MagicMock(return_value=None)  # RG-H159: None = search the books
     return svc
 
 

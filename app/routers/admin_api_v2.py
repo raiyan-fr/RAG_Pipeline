@@ -1679,9 +1679,15 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                         req.query, history, flow_profile_id=req.profile_id or None)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("prompt_test_v20_plan_failed", error=str(exc))
-                retrieval_query = build_contextual_query(req.query, history)
-                chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
-                logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
+                # Same skip rule as live /ws/chat: preview must retrieve exactly when live does.
+                skip_reason = llm_svc.retrieval_skip_reason(req.query, history, v20_plan)
+                if skip_reason:
+                    logger.info("prompt_test_retrieval_skipped_v23_not_verse", god=god,
+                                stage=skip_reason)
+                else:
+                    retrieval_query = build_contextual_query(req.query, history)
+                    chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
+                    logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
             else:
                 logger.info("prompt_test_retrieval_skipped_rag_disabled", god=god)
         except Exception as exc:  # noqa: BLE001
