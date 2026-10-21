@@ -285,3 +285,58 @@ def test_retrieval_skip_rule_is_shared_by_live_and_preview():
                                      _STATED, v23) is None                    # verse step: search
     assert svc.retrieval_skip_reason("hi", [], {"profile": "v22", "card": None}) is None
     assert svc.retrieval_skip_reason("hi", [], None) is None                  # non-V23 always retrieves
+
+
+# ── cost (2026-10-21): engine sections only on the step that reads them ────────
+_ENGINE = ("WHO YOU ARE\nbase\n\nRULE 6 — HOW TO WRITE A VERSE\nverse format\n\n"
+           "RULE 7 — NEVER SHOW YOUR THINKING\nthinking\n\nAFTER THE PRACTICE\nafter rule\n\n"
+           "SPECIAL CASE — SERIOUS ILLNESS\nillness\n\n"
+           "THE PRACTICE (only on the turn the code marks as the practice)\npractice rules\n\n"
+           "RULE 9 — AT MOST ONE QUESTION\none question")
+_VERSE_RULE, _PRACTICE_RULES, _AFTER = "verse format", "practice rules", "after rule"
+
+
+async def _engine_turn(profile, query, history):
+    gemini = FakeProvider("gemini", words=3)
+    svc = _service([gemini], glm_languages=())
+    _ = [d async for d in svc.generate_stream(
+        query, [], history, "hi", system_prompt_override=_ENGINE,
+        augmented_query_template_override="ANSWER: {query}",
+        greeting_template_override="GREET: {query}", flow_profile_id=profile, god="krishna")]
+    return gemini.last_system
+
+
+@pytest.mark.asyncio
+async def test_an_ask_reply_gets_no_verse_or_practice_rules():
+    sys_ = await _engine_turn("v23", "Govt job kab tak hogi", [])
+    assert _VERSE_RULE not in sys_ and _PRACTICE_RULES not in sys_ and _AFTER not in sys_
+    assert "thinking" in sys_ and "illness" in sys_ and "one question" in sys_   # the rest stays
+
+
+@pytest.mark.asyncio
+async def test_the_verse_reply_gets_the_verse_format_only():
+    sys_ = await _engine_turn("v23", "BEd kiya hai, teaching ki taiyari chal rahi h", _STATED)
+    assert _VERSE_RULE in sys_ and _PRACTICE_RULES not in sys_
+
+
+@pytest.mark.asyncio
+async def test_the_practice_reply_gets_the_practice_rules_and_after_it_the_after_rule():
+    hist = _STATED + [{"role": "user", "content": "BEd kiya hai, teaching ki taiyari chal rahi h"},
+                      _VERSE_REPLY]
+    sys_ = await _engine_turn("v23", "koi mantra batao", hist)
+    assert _PRACTICE_RULES in sys_ and _VERSE_RULE not in sys_ and _AFTER not in sys_
+    after = hist + [{"role": "user", "content": "koi mantra batao"},
+                    {"role": "assistant", "stage": chat_flow.PRACTICE, "content": "Om..."}]
+    assert _AFTER in await _engine_turn("v23", "theek hai", after)
+
+
+@pytest.mark.asyncio
+async def test_v22_engine_is_untouched():
+    sys_ = await _engine_turn("v22", "Govt job kab tak hogi", [])
+    assert _VERSE_RULE in sys_ and _PRACTICE_RULES in sys_ and _AFTER in sys_
+
+
+def test_cut_section_leaves_text_alone_when_a_header_is_missing():
+    assert llm._cut_section("a RULE 6 — x", "RULE 6 —", "RULE 7 —") == "a RULE 6 — x"
+    assert llm._cut_section("a b", "RULE 6 —", "RULE 7 —") == "a b"
+    assert llm._cut_section("a RULE 6 — x RULE 7 — y", "RULE 6 —", "RULE 7 —") == "a RULE 7 — y"
