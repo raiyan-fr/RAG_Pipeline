@@ -500,6 +500,10 @@ _DATE_NUM = re.compile(r"(?<!\d)(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4}
 _DATE_DMY = re.compile(rf"(?<![\d.])(\d{{1,2}})\s*(?:st|nd|rd|th|को)?\s*(?:of\s+)?({_MW})[a-z]*\.?,?\s*(\d{{4}})(?!\d)",
                        re.IGNORECASE)
 _DATE_MDY = re.compile(rf"({_MW})[a-z]*\.?\s+(\d{{1,2}})\s*(?:st|nd|rd|th)?,?\s+(\d{{4}})(?!\d)", re.IGNORECASE)
+# A day and month with the year somewhere else ("jaipur, 1996, 7:10 14th june") or in another message.
+_DM = re.compile(rf"(?<![\d.:])(\d{{1,2}})\s*(?:st|nd|rd|th|को)?\s*(?:of\s+)?({_MW})[a-z]*\.?(?![a-zऀ-ॿ])", re.IGNORECASE)
+_MD = re.compile(rf"(?<![a-zऀ-ॿ])({_MW})[a-z]*\.?\s+(\d{{1,2}})\s*(?:st|nd|rd|th)?(?![\d:.])", re.IGNORECASE)
+_YEAR = re.compile(r"(?<![\d:.])(19\d{2}|20\d{2})(?![\d:])")
 
 _DAYPART = r"subah|subha|savere|morning|dopahar|dophar|afternoon|shaam|sham|evening|raat|rat|night|सुबह|सवेरे|दोपहर|शाम|रात"
 _T_CLOCK = re.compile(r"(?<![\d:.])(\d{1,2})\s*[:.]\s*(\d{2})(?!\d)\s*(am|pm|a\.m\.|p\.m\.)?", re.IGNORECASE)
@@ -551,6 +555,31 @@ def parse_date(text: str) -> tuple[str, tuple[int, int]] | None:
             continue
         if 1900 <= iso.year <= _date.today().year:
             return iso.isoformat(), m.span()
+    dm, y = parse_day_month(t), parse_year(t)
+    if dm and y:
+        try:
+            return _date(y[0], dm[0], dm[1]).isoformat(), dm[2]
+        except ValueError:
+            return None
+    return None
+
+
+def parse_day_month(text: str) -> tuple[int, int, tuple[int, int]] | None:
+    """A day and a month word with no year next to them ("5th sept", "june 14"): (month, day, span)."""
+    t = (text or "").translate(_DEV_DIGITS)
+    hits = [(m.start(), _MONTH_WORDS.get(m.group(2).lower(), 0), int(m.group(1)), m.span()) for m in _DM.finditer(t)]
+    hits += [(m.start(), _MONTH_WORDS.get(m.group(1).lower(), 0), int(m.group(2)), m.span()) for m in _MD.finditer(t)]
+    for _s, mo, d, span in sorted(hits):
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return mo, d, span
+    return None
+
+
+def parse_year(text: str) -> tuple[int, tuple[int, int]] | None:
+    """A birth year on its own (1900 to this year): (year, span)."""
+    for m in _YEAR.finditer((text or "").translate(_DEV_DIGITS)):
+        if 1900 <= int(m.group(1)) <= _date.today().year:
+            return int(m.group(1)), m.span()
     return None
 
 
@@ -635,7 +664,7 @@ _PLACE_MEIN = re.compile(r"([A-Za-zऀ-ॿ][A-Za-zऀ-ॿ .'\-]{1,40}?)\s+(?:mei
 
 def _place_tokens(s: str) -> list[str]:
     toks = re.findall(r"[A-Za-zऀ-ॿ][A-Za-zऀ-ॿ'\-]*", s)
-    return [t for t in toks if t.lower() not in _PLACE_STOP]
+    return [t for t in toks if t.lower() not in _PLACE_STOP and t.lower().rstrip(".") not in _MONTH_WORDS]
 
 
 def parse_place(text: str) -> str | None:
@@ -646,7 +675,10 @@ def parse_place(text: str) -> str | None:
         r = fn(t)
         if r:
             t = t[:r[1][0]] + " " + t[r[1][1]:]
-    t = re.sub(r"\d+", " ", t)
+    dm = parse_day_month(t)
+    if dm:
+        t = t[:dm[2][0]] + " " + t[dm[2][1]:]
+    t = re.sub(r"\d+(?:st|nd|rd|th)?", " ", t, flags=re.IGNORECASE)
     for rx in (_PLACE_MARK, _PLACE_MEIN):
         m = rx.search(t)
         if m:
@@ -665,6 +697,12 @@ def parse_birth(text: str) -> dict:
     d = parse_date(text)
     if d:
         out["date"] = d[0]
+    else:                                    # half a date: the other half may come in another message
+        dm, y = parse_day_month(text), parse_year(text)
+        if dm:
+            out["day_month"] = (dm[0], dm[1])
+        if y:
+            out["year"] = y[0]
     t = parse_time(text)
     if t:
         out["time"] = t[0]

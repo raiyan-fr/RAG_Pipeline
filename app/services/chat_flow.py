@@ -33,6 +33,7 @@
 """Deterministic UNDERSTAND→WISDOM→LISTEN→PRACTICE stage machine (see llm.py)."""
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import zlib
 
@@ -701,9 +702,36 @@ def _birth_first(base: dict, d: dict) -> str | None:
     return "collect"
 
 
-def _birth_apply(d: dict, cand: dict, geo: dict) -> tuple[bool, bool]:
+def _birth_date_from_parts(d: dict, cand: dict, part: dict) -> str | None:
+    """A full date from half dates ("5th sept" and "1996"), in this message, an earlier answer, or
+    the date already known. `part` carries the halves across this chat's answers."""
+    if cand.get("day_month"):
+        part["dm"] = cand["day_month"]
+    if cand.get("year"):
+        part["y"] = cand["year"]
+    known = d.get("date") or ""
+    dm = part.get("dm") or ((int(known[5:7]), int(known[8:10])) if known else None)
+    y = part.get("y") or (int(known[:4]) if known else None)
+    if not (dm and y) or not (cand.get("day_month") or cand.get("year")):
+        return None
+    try:
+        return f"{y:04d}-{dm[0]:02d}-{dm[1]:02d}" if _real_date(y, dm[0], dm[1]) else None
+    except ValueError:
+        return None
+
+
+def _real_date(y: int, mo: int, day: int) -> bool:
+    _dt.date(y, mo, day)
+    return 1900 <= y <= _dt.date.today().year
+
+
+def _birth_apply(d: dict, cand: dict, geo: dict, part: dict | None = None) -> tuple[bool, bool]:
     """Fold what the user typed into the details. Returns (changed, place_failed)."""
     changed = failed = False
+    if not cand.get("date") and part is not None:
+        joined = _birth_date_from_parts(d, cand, part)
+        if joined:
+            cand = {**cand, "date": joined}
     if cand.get("date") and cand["date"] != d.get("date"):
         d["date"] = cand["date"]
         changed = True
@@ -745,6 +773,7 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
         res["asked_now"] = res["next"] == "collect"
         return res
     nxt: str | None = None
+    part: dict = {}                                  # half dates carried across the answers
     for i, (stage, ans) in enumerate(pairs):
         last = i == len(pairs) - 1
         kind = stage_suffix(stage)
@@ -756,7 +785,7 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             real = {k: v for k, v in cand.items() if k != "place_text" or geo.get(str(v).lower())}
             has_cand = bool(real)
             if has_cand:
-                changed, _failed = _birth_apply(d, real, geo)
+                changed, _failed = _birth_apply(d, real, geo, part)
             elif v20_is_yes(ans) and not astro_text.says_wrong(ans):
                 res["confirmed"] = _birth_complete(d)
                 res["final_now"] = last and res["confirmed"]
@@ -767,12 +796,13 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             else:
                 return res                           # they moved on: the details stay unconfirmed
         else:                                        # collect / fix
-            meaningful = bool(cand.get("date") or cand.get("time") or cand.get("place_text"))
+            meaningful = bool(cand.get("date") or cand.get("day_month") or cand.get("year")
+                              or cand.get("time") or cand.get("place_text"))
             if astro_text.says_skip(ans) or (not meaningful and astro_text.says_unknown(ans)):
                 return res                           # skipped: asked once, never again
             if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
                 return res                           # a long message is their problem, not an answer
-            changed, _failed = _birth_apply(d, cand, geo)
+            changed, _failed = _birth_apply(d, cand, geo, part)
         res["corrected"] = res["corrected"] or changed
         if d.get("date") and d.get("lat") is not None and d.get("time_known") is False and changed:
             res["final_now"] = last                  # place (and date) without a time: save, no chart

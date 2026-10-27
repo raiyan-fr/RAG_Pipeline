@@ -355,6 +355,27 @@ def test_parse_birth_reads_all_three_and_the_unknown_time():
     assert astro_text.parse_birth("haan sahi hai") == {} and astro_text.parse_birth("nahi") == {}
 
 
+def test_parse_birth_reads_ordinal_days_and_a_year_written_apart():
+    # Panel test 2026-10-27: "3rd sept" with the year elsewhere was missed and "Rd Sept" became the place.
+    assert astro_text.parse_birth("jaipur, 1999, 7:10 3rd sept") == {
+        "date": "1999-09-03", "time": "07:10", "place_text": "Jaipur"}
+    assert astro_text.parse_birth("3rd september, 7:10, jaipur") == {
+        "day_month": (9, 3), "time": "07:10", "place_text": "Jaipur"}
+    assert astro_text.parse_birth("june 14, 6:40 am, lucknow") == {
+        "day_month": (6, 14), "time": "06:40", "place_text": "Lucknow"}
+
+
+def test_resolve_birth_joins_half_dates_across_answers():
+    geo = {"jaipur": {"name": "Jaipur", "lat": 26.9124, "lon": 75.7873}}
+    full = {"date": "1999-09-03", "time": "07:10", "time_known": True, "place": "Jaipur",
+            "lat": 26.9124, "lon": 75.7873}
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", "jaipur, 1999, 7:10 3rd sept")], geo)
+    assert r["next"] == "recheck" and r["details"] == full
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", "3rd september, 7:10, jaipur"),
+                                     ("c_birth:fix", "1999")], geo)
+    assert r["next"] == "recheck" and r["details"] == full
+
+
 # ── the c_birth texts ──────────────────────────────────────────────────────────────────────────
 def test_c_birth_texts_in_three_languages_with_and_without_a_name():
     d = _details("a")
