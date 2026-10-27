@@ -357,9 +357,9 @@ def test_parse_birth_reads_all_three_and_the_unknown_time():
 
 def test_parse_birth_reads_ordinal_days_and_a_year_written_apart():
     # Panel test 2026-10-27: "3rd sept" with the year elsewhere was missed and "Rd Sept" became the place.
-    assert astro_text.parse_birth("jaipur, 1999, 7:10 3rd sept") == {
+    assert astro_text.parse_birth("jaipur, 1999, 7:10 am 3rd sept") == {
         "date": "1999-09-03", "time": "07:10", "place_text": "Jaipur"}
-    assert astro_text.parse_birth("3rd september, 7:10, jaipur") == {
+    assert astro_text.parse_birth("3rd september, 7:10 am, jaipur") == {
         "day_month": (9, 3), "time": "07:10", "place_text": "Jaipur"}
     assert astro_text.parse_birth("june 14, 6:40 am, lucknow") == {
         "day_month": (6, 14), "time": "06:40", "place_text": "Lucknow"}
@@ -369,9 +369,9 @@ def test_resolve_birth_joins_half_dates_across_answers():
     geo = {"jaipur": {"name": "Jaipur", "lat": 26.9124, "lon": 75.7873}}
     full = {"date": "1999-09-03", "time": "07:10", "time_known": True, "place": "Jaipur",
             "lat": 26.9124, "lon": 75.7873}
-    r = chat_flow.resolve_birth({}, [("c_birth:collect", "jaipur, 1999, 7:10 3rd sept")], geo)
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", "jaipur, 1999, 7:10 am 3rd sept")], geo)
     assert r["next"] == "ask" and r["details"] == full
-    r = chat_flow.resolve_birth({}, [("c_birth:collect", "3rd september, 7:10, jaipur"),
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", "3rd september, 7:10 am, jaipur"),
                                      ("c_birth:fix", "1999")], geo)
     assert r["next"] == "ask" and r["details"] == full
 
@@ -533,7 +533,7 @@ def test_confirmed_earlier_is_not_saved_again():
 
 
 @pytest.mark.parametrize("answer,field,value", [
-    ("nahi, samay 8:30 baje tha", "time", "08:30"),
+    ("nahi, samay subah 8:30 baje tha", "time", "08:30"),
     ("no, it was 8:30 pm", "time", "20:30"),
     ("नहीं, समय शाम 7 बजे था", "time", "19:00"),
     ("nhi 8.30pm", "time", "20:30"),
@@ -569,7 +569,7 @@ def test_two_failed_rounds_end_with_the_verse_and_no_chart():
 
 
 def test_two_corrections_still_wrong_end_after_the_second():
-    p = [("c_birth:ask", "no 8:30 pm"), ("c_birth:recheck", "no 9 baje")]
+    p = [("c_birth:ask", "no 8:30 pm"), ("c_birth:recheck", "no 9 baje subah")]
     assert chat_flow.resolve_birth(_base(), p, _GEO)["next"] == "recheck"
     r = chat_flow.resolve_birth(_base(), p + [("c_birth:recheck", "nahi")], _GEO)
     assert r["next"] is None and not r["confirmed"]
@@ -651,7 +651,7 @@ def test_half_an_answer_asks_only_for_what_is_missing():
     r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd sept 1999 lucknow"),
                                        ("c_birth:need", "pata nahi")], _GEO)
     assert r["final_now"] and r["save"] == "place_only"                  # no time: saved, no chart
-    r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd september, 7:10, lucknow")], _GEO)
+    r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd september, 7:10 am, lucknow")], _GEO)
     assert astro_text.birth_text("need", "en", "", r["details"]) == "Thank you. Now write the year you were born."
     assert astro_text.birth_text("unread", "en", "Raju", {}) ==         "I could not read that. Write it like this: 14 June 1996, 6:40 AM, Delhi."
 
@@ -1233,3 +1233,33 @@ def test_v24_make_it_your_own_replies_have_different_jobs_and_questions():
     assert "what they will place in your hands" in control
     assert "Do not repeat any sentence, promise or question" in step and "Do not repeat" in control
     assert llm._v23_note(chat_flow.V_TALK, "step", None, "krishna", True) != step      # V23 unchanged
+
+
+# ── AM or PM (Aryaman 2026-10-27): a 1-12 time with no AM/PM is asked, never guessed ─────────────
+def test_a_time_without_am_or_pm_is_asked_then_read():
+    first = ("c_birth:collect", "8 oct 1999, 8:05, lucknow")
+    r = chat_flow.resolve_birth({}, [first], _GEO)
+    assert r["next"] == "need" and r["details"].get("time") is None
+    assert astro_text.birth_text("need", "en", "Raju", r["details"]) == "Was that 8:05 AM or PM?"
+    assert astro_text.birth_text("need", "hi-en", "", r["details"]) == \
+        "Ye 8:05 subah (AM) tha ya dopahar, shaam ya raat (PM)?"
+    for answer, want in (("pm", "20:05"), ("PM", "20:05"), ("subah", "08:05"), ("raat", "20:05"), ("am", "08:05")):
+        r = chat_flow.resolve_birth({}, [first, ("c_birth:need", answer)], _GEO)
+        assert r["next"] == "ask" and r["details"]["time"] == want, answer
+    r = chat_flow.resolve_birth({}, [first, ("c_birth:need", "pata nahi")], _GEO)
+    assert r["final_now"] and r["save"] == "place_only"
+
+
+@pytest.mark.parametrize("answer", ["8 oct 1999, 8:05 pm, lucknow", "8 oct 1999, 20:05, lucknow",
+                                    "8 oct 1999, shaam 8:05, lucknow"])
+def test_a_clear_time_is_not_asked_again(answer):
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", answer)], _GEO)
+    assert r["next"] == "ask" and r["details"]["time"] == "20:05"
+
+
+def test_a_time_alone_after_the_time_question_still_asks_am_or_pm():
+    p = [("c_birth:collect", "8 oct 1999 lucknow"), ("c_birth:need", "8:05")]
+    r = chat_flow.resolve_birth({}, p, _GEO)
+    assert r["next"] == "need" and astro_text.birth_text("need", "en", "", r["details"]) == "Was that 8:05 AM or PM?"
+    r = chat_flow.resolve_birth({}, p + [("c_birth:need", "am")], _GEO)
+    assert r["next"] == "ask" and r["details"]["time"] == "08:05"

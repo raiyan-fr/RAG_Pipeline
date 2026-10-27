@@ -509,18 +509,27 @@ _NEED_TIME_TAIL = {
 
 
 def birth_missing(d: dict) -> list[str]:
-    """What the birth details still lack, in asking order: date, time, place."""
-    out = []
+    """What the birth details still lack, in asking order: AM/PM, date, time, place."""
+    out = ["ampm"] if d.get("ampm_pending") else []
     if not d.get("date"):
         out.append("year" if d.get("year_missing") else "date")
-    if not d.get("time") and d.get("time_known") is not False:
+    if not d.get("time") and d.get("time_known") is not False and not d.get("ampm_pending"):
         out.append("time")
     if not d.get("place") or d.get("lat") is None:
         out.append("place")
     return out
 
 
+_AMPM_ASK = {
+    "en": "Was that {t} AM or PM?",
+    "hi-en": "Ye {t} subah (AM) tha ya dopahar, shaam ya raat (PM)?",
+    "hi": "यह {t} सुबह (AM) था या दोपहर, शाम या रात (PM)?",
+}
+
+
 def _need_text(lang: str, d: dict) -> str:
+    if d.get("ampm_pending"):                    # one question at a time: AM or PM first
+        return _AMPM_ASK[lang].format(t=d["ampm_pending"])
     miss = birth_missing(d) or ["date", "time", "place"]
     words = [_NEED_PART[lang][k] for k in miss]
     joined = ", ".join(words[:-1]) + _NEED_AND[lang] + words[-1] if len(words) > 1 else words[0]
@@ -654,7 +663,48 @@ def parse_year(text: str) -> tuple[int, tuple[int, int]] | None:
 
 def parse_time(text: str) -> tuple[str, tuple[int, int]] | None:
     """A time of birth: 6:40, 6:40 pm, 20:15, 9 baje, subah 8, 8 pm, शाम 7 बजे. Returns ("HH:MM", span).
-    A bare "9 baje" is read as written (9:00 AM); the "is this right?" step shows it back."""
+    A bare "9 baje" is read as written (9:00 AM); parse_birth asks AM or PM for those."""
+    hit = _time_hit(text)
+    if not hit:
+        return None
+    h, mi, part, span = hit
+    h24 = _to_24(h, part) if h <= 12 else h
+    return f"{h24:02d}:{mi:02d}", span
+
+
+def time_needs_ampm(text: str) -> str | None:
+    """The time as written ("8:05") when it is 1 to 12 with no AM/PM and no part of the day, else None.
+    (Aryaman 2026-10-27: ask AM or PM instead of guessing.)"""
+    hit = _time_hit(text)
+    if not hit:
+        return None
+    h, mi, part, _span = hit
+    return f"{h}:{mi:02d}" if part is None and 1 <= h <= 12 else None
+
+
+_AMPM_WORD = re.compile(rf"(?<![a-z])(am|pm|a\.m\.?|p\.m\.?)(?![a-z])|({_DAYPART})", re.IGNORECASE)
+
+
+def parse_day_part(text: str) -> str | None:
+    """An AM/PM answer with no time in it: "am", "PM", "subah", "raat", "evening" -> am / pm / noon / night."""
+    m = _AMPM_WORD.search(text or "")
+    if not m:
+        return None
+    if m.group(1):
+        return "am" if m.group(1).lower().startswith("a") else "pm"
+    return _DAYPART_ROOT.get(m.group(2).lower())
+
+
+def ampm_to_24(written: str, part: str) -> str | None:
+    """ "8:05" + "pm" -> "20:05"."""
+    try:
+        h, mi = (int(x) for x in written.split(":"))
+    except ValueError:
+        return None
+    return f"{_to_24(h, part):02d}:{mi:02d}"
+
+
+def _time_hit(text: str) -> tuple[int, int, str | None, tuple[int, int]] | None:
     t = (text or "").translate(_DEV_DIGITS)
     dm = parse_date(t)
     if dm:                                   # "14.06.1996" must not read as 4:10
@@ -689,8 +739,7 @@ def parse_time(text: str) -> tuple[str, tuple[int, int]] | None:
     h, mi, part, span = hit
     if mi > 59 or h > 23 or (part in ("am", "pm") and h > 12) or (part and h == 0):
         return None
-    h24 = _to_24(h, part) if h <= 12 else h
-    return f"{h24:02d}:{mi:02d}", span
+    return h, mi, part, span
 
 
 _UNKNOWN_RE = re.compile(
@@ -775,8 +824,14 @@ def parse_birth(text: str) -> dict:
         if y:
             out["year"] = y[0]
     t = parse_time(text)
-    if t:
+    if t and time_needs_ampm(text):
+        out["time_ampm"] = time_needs_ampm(text)   # "8:05": ask AM or PM
+    elif t:
         out["time"] = t[0]
+    else:
+        dp = parse_day_part(text)
+        if dp:
+            out["day_part"] = dp                   # the answer to "AM or PM?"
     p = parse_place(text)
     if p:
         out["place_text"] = p

@@ -734,6 +734,19 @@ def _birth_apply(d: dict, cand: dict, geo: dict, part: dict | None = None) -> tu
         joined = _birth_date_from_parts(d, cand, part)
         if joined:
             cand = {**cand, "date": joined}
+    if part is not None:                         # "8:05" with no AM/PM: hold it until they say which
+        if cand.get("time_ampm"):
+            part["ampm"] = cand["time_ampm"]
+        if cand.get("day_part") and part.get("ampm"):
+            t = astro_text.ampm_to_24(part["ampm"], cand["day_part"])
+            if t:
+                cand = {**cand, "time": t}
+        if cand.get("time") or cand.get("unknown_time"):
+            part.pop("ampm", None)
+        if part.get("ampm"):
+            d["ampm_pending"] = part["ampm"]
+        else:
+            d.pop("ampm_pending", None)
     if cand.get("date") and cand["date"] != d.get("date"):
         d["date"] = cand["date"]
         changed = True
@@ -807,8 +820,10 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
                 return res                           # a long message is their problem, not an answer
             if (kind == "need" and astro_text.birth_missing(d) == ["time"] and not cand.get("time")
-                    and (astro_text.says_unknown(ans) or len(_words(ans)) <= 4)):
+                    and not cand.get("time_ampm") and (astro_text.says_unknown(ans) or len(_words(ans)) <= 4)):
                 cand = {"unknown_time": True}        # asked only for the time: "dont knwo", "no", "nahi"
+            elif d.get("ampm_pending") and not cand.get("day_part") and astro_text.says_unknown(ans):
+                cand = {"unknown_time": True}        # asked AM or PM: "pata nahi"
             changed, _failed = _birth_apply(d, cand, geo, part)
             if not d.get("date") and part.get("dm") and not part.get("y"):
                 d["year_missing"] = True                 # "5th sept" with no year: ask for the year
@@ -822,6 +837,8 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
         if changed and _birth_complete(d):
             # the first time full details are shown, plain "Is this right?"; after that "right now?"
             nxt = "recheck" if any(stage_suffix(st) in ("ask", "recheck") for st, _a in pairs[:i + 1]) else "ask"
+        elif d.get("ampm_pending"):
+            nxt = "need"                             # ask AM or PM before anything else
         elif kind in ("ask", "recheck") or _birth_complete(d):
             nxt = "fix"                              # they are correcting full details: "type the right one"
         else:                                        # collect / fix / need / unread: ask for what is left
