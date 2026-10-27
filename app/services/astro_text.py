@@ -674,7 +674,8 @@ def parse_time(text: str) -> tuple[str, tuple[int, int]] | None:
 
 _UNKNOWN_RE = re.compile(
     r"(pata|pta|malum|maloom)\s+(nahi|nhi|ni|nai|nahin)|(nahi|nhi|ni|nai|nahin)\s+(pata|pta|malum|maloom)|"
-    r"don'?t\s+know|do\s+not\s+know|dunno|\bidk\b|not\s+sure|unknown|not\s+known|नहीं\s+पता|पता\s+नहीं|पता\s+नही|"
+    r"don'?t\s*kn\w*|do\s+not\s+kn\w*|dunno|\bidk\b|not\s+sure|no\s+idea|unknown|don'?t\s+remem\w*|do\s+not\s+remem\w*|can'?t\s+remem\w*|"
+    r"(yaad|yad)\s+(nahi|nhi|ni|nahin)|याद\s+नहीं|not\s+known|नहीं\s+पता|पता\s+नहीं|पता\s+नही|"
     r"मालूम\s+नहीं", re.IGNORECASE)
 _SKIP_RE = re.compile(
     r"\b(skip|rehne\s+do|rhne\s+do|chhod\s+do|chod\s+do|chodo|chhodo|nahi\s+batana|nahi\s+bata+unga|"
@@ -704,6 +705,7 @@ _PLACE_STOP = frozenset((
     "evening night my right it so but par lekin to toh bas sirf just only unknown know dont don't do not hai h ho "
     "hain district state india bharat the exact approximately around lagbhag karib "
     "ji jee ok okay bilkul zaroor sure hmm hm achha accha acha oh please plz kindly "
+    "idk dunno nope idea knwo kno "
     "मेरा मेरी मेरे मैं मुझे जन्म हुआ हुई हुए था थी थे में का की के को से जगह शहर गांव गाँव समय तारीख तिथि "
     "नहीं ना हाँ हां सही गलत पता बजे सुबह शाम दोपहर रात है ये यह और बस सिर्फ भारत").split())
 _PLACE_MARK = re.compile(r"\b(?:in|at|from|near)\s+([A-Za-z][A-Za-z .'\-]{1,40})", re.IGNORECASE)

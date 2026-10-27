@@ -806,6 +806,9 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
                 return res                           # skipped: asked once, never again
             if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
                 return res                           # a long message is their problem, not an answer
+            if (kind == "need" and astro_text.birth_missing(d) == ["time"] and not cand.get("time")
+                    and (astro_text.says_unknown(ans) or len(_words(ans)) <= 4)):
+                cand = {"unknown_time": True}        # asked only for the time: "dont knwo", "no", "nahi"
             changed, _failed = _birth_apply(d, cand, geo, part)
             if not d.get("date") and part.get("dm") and not part.get("y"):
                 d["year_missing"] = True                 # "5th sept" with no year: ask for the year

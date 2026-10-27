@@ -656,6 +656,15 @@ def test_half_an_answer_asks_only_for_what_is_missing():
     assert astro_text.birth_text("unread", "en", "Raju", {}) ==         "I could not read that. Write it like this: 14 June 1996, 6:40 AM, Delhi."
 
 
+@pytest.mark.parametrize("answer", ["dont knwo", "no idea", "no", "nahi", "idk",
+                                    "i dont remember the exact time sorry", "yaad nahi"])
+def test_any_no_to_the_time_question_saves_the_place_without_a_time(answer):
+    # Panel test 2026-10-27: "dont knwo" got the time question again.
+    p = [("c_birth:collect", "4th sept, lucknow, 1999"), ("c_birth:need", answer)]
+    r = chat_flow.resolve_birth({"asked_before": False}, p, _GEO)
+    assert r["next"] is None and r["final_now"] and r["save"] == "place_only"
+
+
 def test_never_asked_again_after_it_asked_once():
     assert chat_flow.resolve_birth({"date": "1996-06-14", "asked_before": True}, [], _GEO)["next"] is None
     assert chat_flow.resolve_birth({"asked_before": True}, [], _GEO)["next"] is None
