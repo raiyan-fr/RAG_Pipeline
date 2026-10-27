@@ -652,6 +652,8 @@ _WISH_WORDS = re.compile(
 #   collect  date known, or nothing known: ask for time and place (or date, time and place) once ever
 #   fix      "no" without a correction, or a failed attempt: ask for the right date, time or place
 #   recheck  a correction was read: show the full details again, "Is this right now?"
+#   need     part of an answer was read: ask only for what is still missing (date, time, place)
+#   unread   nothing in the answer could be read: show the format
 # At most 2 follow-up replies after the first (2 correction rounds); then the verse, with no chart
 # lines in this chat. Place without a time is saved, no chart lines, never asked again.
 C_BIRTH = "c_birth"
@@ -780,6 +782,7 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
         cand = astro_text.parse_birth(ans)
         has_cand = bool(cand)
         nxt = None
+        meaningful = False
         if kind in ("ask", "recheck"):
             # a word that is no real place ("ji", "ok") is not a correction when the user says yes
             real = {k: v for k, v in cand.items() if k != "place_text" or geo.get(str(v).lower())}
@@ -795,21 +798,33 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
                 changed = False
             else:
                 return res                           # they moved on: the details stay unconfirmed
-        else:                                        # collect / fix
+        else:                                        # collect / fix / need / unread
             meaningful = bool(cand.get("date") or cand.get("day_month") or cand.get("year")
                               or cand.get("time") or cand.get("place_text"))
-            if astro_text.says_skip(ans) or (not meaningful and astro_text.says_unknown(ans)):
+            known_before = bool(d.get("place"))     # place known: "pata nahi" now means the time
+            if astro_text.says_skip(ans) or (not meaningful and astro_text.says_unknown(ans) and not known_before):
                 return res                           # skipped: asked once, never again
             if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
                 return res                           # a long message is their problem, not an answer
             changed, _failed = _birth_apply(d, cand, geo, part)
+            if not d.get("date") and part.get("dm") and not part.get("y"):
+                d["year_missing"] = True                 # "5th sept" with no year: ask for the year
+            else:
+                d.pop("year_missing", None)
         res["corrected"] = res["corrected"] or changed
         if d.get("date") and d.get("lat") is not None and d.get("time_known") is False and changed:
             res["final_now"] = last                  # place (and date) without a time: save, no chart
             res["save"] = "place_only" if last else None
             return res
-        nxt = "recheck" if (changed and _birth_complete(d)) else "fix"
-        if i + 1 > BIRTH_FOLLOWUP_CAP and nxt in ("fix", "recheck"):
+        if changed and _birth_complete(d):
+            nxt = "recheck"
+        elif kind in ("ask", "recheck") or _birth_complete(d):
+            nxt = "fix"                              # they are correcting full details: "type the right one"
+        else:                                        # collect / fix / need / unread: ask for what is left
+            got_any = changed or part or d.get("date") or d.get("time") or d.get("place")
+            nxt = "need" if got_any else "unread"
+
+        if i + 1 > BIRTH_FOLLOWUP_CAP and nxt in ("fix", "recheck", "need", "unread"):
             return res                               # two correction rounds used: on to the verse
     res["next"] = nxt
     return res

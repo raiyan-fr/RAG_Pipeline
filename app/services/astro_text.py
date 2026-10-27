@@ -413,6 +413,18 @@ _BIRTH_BODY = {
         "hi-en": "Koi baat nahi. Jo galat hai, sahi likh dijiye: tarikh, samay ya jagah.",
         "hi": "कोई बात नहीं। जो गलत है, सही लिख दीजिए: तारीख, समय या जगह।",
     },
+    # Panel test 2026-10-27 (per Aryaman's test, wording needs his approval): part of the answer was
+    # read, so ask only for what is still missing; or nothing could be read, so show the format.
+    "need": {
+        "en": "Thank you. Now write {missing}.",
+        "hi-en": "Shukriya. Ab {missing} likh dijiye.",
+        "hi": "धन्यवाद। अब {missing} लिख दीजिए।",
+    },
+    "unread": {
+        "en": "I could not read that. Write it like this: 14 June 1996, 6:40 AM, Delhi.",
+        "hi-en": "Ye samajh nahi aaya. Aise likhiye: 14 June 1996, subah 6:40, Delhi.",
+        "hi": "यह समझ नहीं आया। ऐसे लिखिए: 14 जून 1996, सुबह 6:40, दिल्ली।",
+    },
     "collect_date": {
         "en": "you were born on {date}. At what time, and in which town or city? "
               "If you don't know the time, just write the place.",
@@ -461,10 +473,46 @@ def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
+_NEED_PART = {
+    "en": {"date": "your date of birth", "year": "the year you were born", "time": "the time you were born",
+           "place": "the town or city"},
+    "hi-en": {"date": "janm ki tarikh", "year": "janm ka saal", "time": "janm ka samay", "place": "jagah"},
+    "hi": {"date": "जन्म की तारीख", "year": "जन्म का साल", "time": "जन्म का समय", "place": "जगह"},
+}
+_NEED_AND = {"en": " and ", "hi-en": " aur ", "hi": " और "}
+_NEED_TIME_TAIL = {
+    "en": " If you don't know the time, just say so.",
+    "hi-en": " Agar samay nahi pata, to bata dijiye.",
+    "hi": " अगर समय नहीं पता, तो बता दीजिए।",
+}
+
+
+def birth_missing(d: dict) -> list[str]:
+    """What the birth details still lack, in asking order: date, time, place."""
+    out = []
+    if not d.get("date"):
+        out.append("year" if d.get("year_missing") else "date")
+    if not d.get("time") and d.get("time_known") is not False:
+        out.append("time")
+    if not d.get("place") or d.get("lat") is None:
+        out.append("place")
+    return out
+
+
+def _need_text(lang: str, d: dict) -> str:
+    miss = birth_missing(d) or ["date", "time", "place"]
+    words = [_NEED_PART[lang][k] for k in miss]
+    joined = ", ".join(words[:-1]) + _NEED_AND[lang] + words[-1] if len(words) > 1 else words[0]
+    text = _BIRTH_BODY["need"][lang].format(missing=joined)
+    return text + (_NEED_TIME_TAIL[lang] if "time" in miss else "")
+
+
 def birth_text(kind: str, lang: str, name: str = "", details: dict | None = None) -> str:
     """The code-written c_birth reply. kind: ask / recheck / fix / collect_date / collect_none."""
     lang = lang if lang in LANGS else "en"
     d = details or {}
+    if kind == "need":
+        return _need_text(lang, d)
     body = _BIRTH_BODY[kind][lang]
     name = (name or "").strip()
     lead = f"{name}, " if name else ""
@@ -479,7 +527,7 @@ def birth_text(kind: str, lang: str, name: str = "", details: dict | None = None
             head, _, rest = body.partition(". ")
             return f"{head}. {_cap(rest)}"
         return body
-    if kind == "fix":
+    if kind in ("fix", "unread"):
         return body
     return f"{name}, {body}" if name else _cap(body)
 

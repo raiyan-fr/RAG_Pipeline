@@ -634,11 +634,26 @@ def test_skipping_ends_it_and_nothing_is_saved(answer):
 def test_two_failed_collect_rounds_end_it():
     base = {"asked_before": False}
     p = [("c_birth:collect", "kuch nahi")]
-    assert chat_flow.resolve_birth(base, p, _GEO)["next"] == "fix"
-    p += [("c_birth:fix", "hmm")]
-    assert chat_flow.resolve_birth(base, p, _GEO)["next"] == "fix"
-    p += [("c_birth:fix", "hmm")]
+    assert chat_flow.resolve_birth(base, p, _GEO)["next"] == "unread"     # nothing could be read
+    p += [("c_birth:unread", "hmm")]
+    assert chat_flow.resolve_birth(base, p, _GEO)["next"] == "unread"
+    p += [("c_birth:unread", "hmm")]
     assert chat_flow.resolve_birth(base, p, _GEO)["next"] is None
+
+
+def test_half_an_answer_asks_only_for_what_is_missing():
+    # Panel test 2026-10-27: date and place without a time got "No problem. Type the right one".
+    base = {"asked_before": False}
+    r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd sept 1999 lucknow")], _GEO)
+    assert r["next"] == "need"
+    assert astro_text.birth_text("need", "en", "Raju", r["details"]) ==         "Thank you. Now write the time you were born. If you don't know the time, just say so."
+    assert astro_text.birth_text("need", "hi-en", "Raju", r["details"]) ==         "Shukriya. Ab janm ka samay likh dijiye. Agar samay nahi pata, to bata dijiye."
+    r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd sept 1999 lucknow"),
+                                       ("c_birth:need", "pata nahi")], _GEO)
+    assert r["final_now"] and r["save"] == "place_only"                  # no time: saved, no chart
+    r = chat_flow.resolve_birth(base, [("c_birth:collect", "3rd september, 7:10, lucknow")], _GEO)
+    assert astro_text.birth_text("need", "en", "", r["details"]) == "Thank you. Now write the year you were born."
+    assert astro_text.birth_text("unread", "en", "Raju", {}) ==         "I could not read that. Write it like this: 14 June 1996, 6:40 AM, Delhi."
 
 
 def test_never_asked_again_after_it_asked_once():
