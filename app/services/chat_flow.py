@@ -820,7 +820,8 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             res["save"] = "place_only" if last else None
             return res
         if changed and _birth_complete(d):
-            nxt = "recheck"
+            # the first time full details are shown, plain "Is this right?"; after that "right now?"
+            nxt = "recheck" if any(stage_suffix(st) in ("ask", "recheck") for st, _a in pairs[:i + 1]) else "ask"
         elif kind in ("ask", "recheck") or _birth_complete(d):
             nxt = "fix"                              # they are correcting full details: "type the right one"
         else:                                        # collect / fix / need / unread: ask for what is left

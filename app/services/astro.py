@@ -265,6 +265,110 @@ async def get_facts(db, uid: str, d: dict, cache: dict | None = None) -> dict | 
         return None
 
 
+def chartable_no_time(d: dict | None) -> bool:
+    """Date and place but no usable time: they said they do not know it, or never gave it
+    (Aryaman 2026-10-27)."""
+    d = d or {}
+    return bool(d.get("date") and d.get("lat") is not None and d.get("lon") is not None
+                and not chartable(d))
+
+
+async def get_facts_no_time(db, uid: str, d: dict, cache: dict | None = None) -> dict | None:
+    """Chart facts without a birth time: only what is the same at 00:00 and 23:59 of the birth day.
+
+    Moon sign (then Saturn and today's good planets), nakshatra (then today's tara), and the dasha
+    only when it is the same at both ends of the day. A fact that changes during the day is None.
+    None = not even the Moon sign is certain (or a failure): no chart lines."""
+    if not chartable_no_time(d):
+        return None
+    try:
+        return await asyncio.wait_for(_facts_no_time(db, uid, d, cache), timeout=TIMEOUT_S + 3)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("astro_fail", endpoint="facts_no_time", status=None, error=type(exc).__name__)
+        return None
+
+
+async def _facts_no_time(db, uid: str, d: dict, cache: dict | None) -> dict | None:
+    cache = cache if cache is not None else await load_cache(db, uid)
+    today = today_ist()
+    h = birth_hash({**d, "time": "no-time"})
+    same = cache.get("birth_hash") == h
+
+    def full(t: str) -> dict:
+        return {"name": "A", "gender": _GENDER, "date": d["date"], "time": t,
+                "latitude": d["lat"], "longitude": d["lon"]}
+
+    upd: dict = {}
+    natal = cache.get("natal") if same else None
+    if not natal:
+        k0, k1 = await asyncio.gather(_call("kundli", _http_post("/api/v2/kundli", full("00:00"))),
+                                      _call("kundli", _http_post("/api/v2/kundli", full("23:59"))))
+        m0, m1 = ((((k or {}).get("chart") or {}).get("planets") or {}).get("Moon") or {} for k in (k0, k1))
+        if not (m0.get("sign") and m1.get("sign")):
+            return None
+        i0, i1 = astro_text.nakshatra_index(m0.get("nakshatra")), astro_text.nakshatra_index(m1.get("nakshatra"))
+        idx = i0 if (i0 is not None and i0 == i1) else None
+        natal = {"no_time": True, "moon_sign": m0["sign"] if m0["sign"] == m1["sign"] else None,
+                 "nakshatra": astro_text.NAKSHATRAS[idx] if idx is not None else None, "nak_idx": idx}
+        upd["natal"] = natal
+    sign, idx = natal.get("moon_sign"), natal.get("nak_idx")
+    if not sign:
+        if upd:                                      # remember it, so the two calls are not made again
+            await _merge_write(db, uid, {**upd, "birth_hash": h})
+        return None
+    noon = {"birth_date": d["date"], "birth_time": "12:00", "birth_latitude": d["lat"],
+            "birth_longitude": d["lon"]}             # Saturn and transits depend only on the Moon sign
+    maha = cache.get("maha") if same else None
+    fresh = bool(maha and maha.get("fetched_on") and (
+        _dt.date.fromisoformat(today) - _dt.date.fromisoformat(maha["fetched_on"])).days < MAHA_TTL_DAYS)
+    saturn = cache.get("saturn") if same and (cache.get("saturn") or {}).get("for_date") == today else None
+    gochar = cache.get("gochar") if same and (cache.get("gochar") or {}).get("for_date") == today else None
+    tara = cache.get("tara") if same and (cache.get("tara") or {}).get("for_date") == today else None
+    jobs: dict = {}
+    if idx is not None and not fresh:                # a different nakshatra means a different dasha
+        jobs["dasha0"] = _call("dasha", _http_post("/api/dasha/current", full("00:00")))
+        jobs["dasha1"] = _call("dasha", _http_post("/api/dasha/current", full("23:59")))
+    if not saturn:
+        jobs["sade"] = _call("sadesati", _http_post("/api/v2/sadesati", noon))
+    if not gochar:
+        jobs["gochar"] = _call("gochar", _http_post("/api/v2/gochar", noon))
+    if idx is not None and not tara:
+        jobs["tara"] = _call("tarabala", _http_post("/api/v2/tarabala", {
+            "birth_nakshatra_idx": idx, "latitude": d["lat"], "longitude": d["lon"]}))
+    got = dict(zip(jobs, await asyncio.gather(*jobs.values()))) if jobs else {}
+    if "dasha0" in got:
+        p0, p1 = _dasha(got["dasha0"]), _dasha(got["dasha1"])
+        if not (p0 and p1):
+            return None
+        same_maha = p0[0] == p1[0]
+        maha = {"maha": p0[0] if same_maha else None, "antar": p0[1] if same_maha and p0[1] == p1[1] else None,
+                "fetched_on": today}
+        upd["maha"] = maha
+    if "sade" in got:
+        if got["sade"] is None:
+            return None
+        saturn = {"value": _saturn(got["sade"]), "for_date": today}
+        upd["saturn"] = saturn
+    if "gochar" in got:
+        if got["gochar"] is None:
+            return None
+        gochar = {"good": _good_planets(got["gochar"]), "for_date": today}
+        upd["gochar"] = gochar
+    if "tara" in got:
+        t = got["tara"]
+        if t is None:
+            return None
+        tara = {"name": t.get("tara_name"), "quality": t.get("quality"), "for_date": today}
+        upd["tara"] = tara
+    if upd:
+        upd["birth_hash"] = h
+        await _merge_write(db, uid, upd)
+    return {"no_time": True, "moon_sign": sign, "nakshatra": natal.get("nakshatra"), "nak_idx": idx,
+            "maha": (maha or {}).get("maha"), "antar": (maha or {}).get("antar"),
+            "saturn": saturn["value"], "good": gochar["good"],
+            "tara_name": (tara or {}).get("name"), "tara_quality": (tara or {}).get("quality")}
+
+
 async def _facts(db, uid: str, d: dict, cache: dict | None) -> dict | None:
     cache = cache if cache is not None else await load_cache(db, uid)
     today = today_ist()

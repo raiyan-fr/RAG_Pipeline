@@ -294,6 +294,14 @@ def _the(planet: str) -> str:
     return "the " + planet if planet in ("Sun", "Moon") else planet
 
 
+# No birth time (Aryaman 2026-10-27): only what is the same all day is shown. Needs his approval.
+NO_TIME_LINE = {
+    "en": "Without your birth time, this is what is certain from your date and place.",
+    "hi-en": "Janm ka samay nahi pata, isliye ye wahi hai jo tarikh aur jagah se pakka hai.",
+    "hi": "जन्म का समय नहीं पता, इसलिए यह वही है जो तारीख और जगह से पक्का है।",
+}
+
+
 def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", category: str = "none") -> str:
     """The plain chart lines that sit on top of the practice, as one block of text.
 
@@ -310,12 +318,17 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
     area = CATEGORY_MAP.get(category)
     planet = supportive_planet(category, f.get("good") or [])
     tara_ok = bool(f.get("tara_name")) and f.get("tara_quality") == "shubha"
+    no_time = bool(f.get("no_time"))
     out: list[str] = []
 
     if lang == "en":
         out.append((name + ", before" if name else "Before") + " you begin, see where you stand right now:")
+        if no_time:
+            out.append("- " + NO_TIME_LINE["en"])
         if sign and nak and isinstance(idx, int):
             out.append(f"- Moon: {sign} ({SIGN_HI.get(sign, sign)}), {nak} nakshatra, {STAR_LINE_EN[idx]}")
+        elif sign:
+            out.append(f"- Moon: {sign} ({SIGN_HI.get(sign, sign)}).")
         if maha in PERIOD_EN:
             out.append(f"- Mahadasha: {maha}, {PERIOD_EN[maha]}.")
         if antar:
@@ -329,8 +342,12 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
     elif lang == "hi-en":
         lead = (name + ", shuru karne se pehle, " if name else "Shuru karne se pehle, ")
         out.append(lead + ("dekh abhi tu kahan khada hai:" if tu else "dekho abhi tum kahan khade ho:"))
+        if no_time:
+            out.append("- " + NO_TIME_LINE["hi-en"])
         if sign and nak and isinstance(idx, int):
             out.append(f"- Chandra: {SIGN_HI.get(sign, sign)} rashi, {nak} nakshatra, {STAR_LINE_HI[idx]}")
+        elif sign:
+            out.append(f"- Chandra: {SIGN_HI.get(sign, sign)} rashi.")
         if maha in PERIOD_HI:
             out.append(f"- Mahadasha: {GRAHA_HI[maha]}, {(PERIOD_HI_TU if tu else PERIOD_HI)[maha]}.")
         if antar in GRAHA_HI:
@@ -346,8 +363,12 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
     else:
         lead = (name + ", शुरू करने से पहले, " if name else "शुरू करने से पहले, ")
         out.append(lead + ("देख अभी तू कहाँ खड़ा है:" if tu else "देखो अभी तुम कहाँ खड़े हो:"))
+        if no_time:
+            out.append("- " + NO_TIME_LINE["hi"])
         if sign and nak and isinstance(idx, int):
             out.append(f"- चंद्र: {SIGN_DEV.get(sign, sign)} राशि, {NAKSHATRA_DEV[idx]} नक्षत्र, {STAR_LINE_DEV[idx]}")
+        elif sign:
+            out.append(f"- चंद्र: {SIGN_DEV.get(sign, sign)} राशि।")
         if maha in PERIOD_DEV:
             out.append(f"- महादशा: {GRAHA_DEV[maha]}, {(PERIOD_DEV_TU if tu else PERIOD_DEV)[maha]}।")
         if antar in GRAHA_DEV:

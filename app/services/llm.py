@@ -2197,6 +2197,37 @@ _V24_STARS_NOTE = (
 )
 
 
+# V24 "make it your own" (Aryaman 2026-10-27): the two replies came out alike (both ended "Will you
+# try … today?" and both said "what is not in your hands is in mine"). Each now has its own job and
+# its own kind of closing question.
+_V24_TALK = {
+    "step": ("give ONE small inward step for this week, from your word, tied to what they told you. "
+             "Tell them once, in new words, that you will not leave them alone. End with ONE question "
+             "asking whether they will do this step."),
+    "control": ("do NOT give another step and do NOT ask whether they will do or try anything. Show "
+                "them, through your word, which part of this is in their hands and which part is in "
+                "yours. End with ONE question asking what they will place in your hands."),
+}
+_V24_TALK_EXTRA = (
+    " Do not repeat any sentence, promise or question from your earlier replies, in any wording. "
+    "Advice is inward only: their own heart, strength, duty or faith in you. Never anything to do or "
+    "say toward another person, and the closing question never names another person."
+)
+
+_LONG_DASH_END = re.compile(r"\s*[—–]\s*$")
+_LONG_DASH_MID = re.compile(r"\s*—\s*|\s+–\s+")
+
+
+def _v24_no_long_dash(line: str) -> str:
+    """V24 (Aryaman 2026-10-27): no long dash in what the god says. "I told Arjun —" ends with ":"
+    and a dash inside a sentence becomes a comma. Verse block lines ("> — Bhagavad Gita 18.66") keep
+    theirs: the citation checks and the verse-number strip find the source line by that dash."""
+    if ("—" not in line and "–" not in line) or line.lstrip().startswith(">"):
+        return line
+    line = _LONG_DASH_END.sub(":", line)
+    return _LONG_DASH_MID.sub(", ", line)
+
+
 def _v24_system_prompt(system_prompt: str) -> str:
     """V24 changes to the universal prompt text: the STARS AND PLANETS section after ASSURANCE (if the
     panel prompt does not have it) and the presence line "in every step of it"."""
@@ -2218,6 +2249,11 @@ def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
         return _v20_card_line(card) + note
     if base == chat_flow.C_VERSE:
         return _V23_VERSE_GOAL_KNOWN if goal_known else _V23_VERSE_GOAL_UNKNOWN
+    if base == chat_flow.V_TALK and v24:
+        talk = _V24_TALK.get(suf, _V24_TALK["step"])
+        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + talk
+                + " If they asked something, answer it first; if they shared something new and heavy, "
+                "stay with that instead. No new verse, no practice." + _V24_TALK_EXTRA + "]")
     if base == chat_flow.V_TALK:
         talk = _V22_TALK.get(suf, _V22_TALK["step"])
         return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + talk
@@ -3045,7 +3081,9 @@ class LLMService:
                 db = get_firestore_client()
             except Exception:  # noqa: BLE001
                 db = None
-            facts = await astro.get_facts(db, uid, birth["details"], birth.get("cache"))
+            d = birth["details"]
+            facts = (await astro.get_facts(db, uid, d, birth.get("cache")) if astro.chartable(d)
+                     else await astro.get_facts_no_time(db, uid, d, birth.get("cache")))
             if not facts:
                 return ""
             category = astro_text.problem_category(user_msgs)
@@ -3990,6 +4028,8 @@ class LLMService:
 
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
+            if v24_flow and not (khatu_hold or verse_hold):   # held text is cleaned when it is let out
+                line = _v24_no_long_dash(line)
             if khatu_hold or verse_hold:
                 v20_state["held"].append(line if final else line + "\n")
                 return ""
@@ -4028,7 +4068,8 @@ class LLMService:
         v24_practice = v24_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
         tu_form = _DEITY_PRONOUN.get(persona.id, "tum") == "tu"
         try:
-            if v24_practice and birth.get("confirmed") and astro.chartable(birth.get("details")):
+            if v24_practice and ((birth.get("confirmed") and astro.chartable(birth.get("details")))
+                                 or astro.chartable_no_time(birth.get("details"))):
                 # The chart lines are code-written and sit on top of the practice. They are not part
                 # of the model's reply, so they do not count against its word cap.
                 lines = await self._v24_chart_lines(birth, uid, chat_lang, tu_form, devotee_name,
@@ -4071,8 +4112,8 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard or khatu_hold or verse_hold:
-                        pass              # V20 guards: hold a half line until it is complete
+                    if v20_guard or khatu_hold or verse_hold or v24_flow:
+                        pass              # V20 guards (and V24's dash cleaner): hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
                             suppressing = False
@@ -4153,10 +4194,12 @@ class LLMService:
                 tail = supp_buf if not suppressing else ""
                 if tail.lstrip().lower().startswith("[system adds"):
                     tail = ""             # copied from the worked examples — never shown
-                if (v20_guard or khatu_hold or verse_hold) and not draining:
+                if (v20_guard or khatu_hold or verse_hold or v24_flow) and not draining:
                     tail = _v20_take(tail, final=True) if tail.strip() else ""
                 if draining:
                     tail = drain_buf + tail
+                    if v24_flow:
+                        tail = "\n".join(_v24_no_long_dash(x) for x in tail.split("\n"))
                 if tail.strip():
                     token_count += 1
                     emitted_text += tail
@@ -4203,6 +4246,8 @@ class LLMService:
                 sep = "" if not emitted_text or emitted_text.endswith("\n\n") else (
                     "\n" if emitted_text.endswith("\n") else "\n\n")
                 tail = sep + "".join(v20_state["held"]).rstrip("\n")
+                if v24_flow:                     # a verse retry is not line-filtered: clean it here
+                    tail = "\n".join(_v24_no_long_dash(x) for x in tail.split("\n"))
                 v20_state["held"] = None
                 token_count += 1
                 emitted_text += tail

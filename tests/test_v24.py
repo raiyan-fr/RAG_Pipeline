@@ -370,10 +370,10 @@ def test_resolve_birth_joins_half_dates_across_answers():
     full = {"date": "1999-09-03", "time": "07:10", "time_known": True, "place": "Jaipur",
             "lat": 26.9124, "lon": 75.7873}
     r = chat_flow.resolve_birth({}, [("c_birth:collect", "jaipur, 1999, 7:10 3rd sept")], geo)
-    assert r["next"] == "recheck" and r["details"] == full
+    assert r["next"] == "ask" and r["details"] == full
     r = chat_flow.resolve_birth({}, [("c_birth:collect", "3rd september, 7:10, jaipur"),
                                      ("c_birth:fix", "1999")], geo)
-    assert r["next"] == "recheck" and r["details"] == full
+    assert r["next"] == "ask" and r["details"] == full
 
 
 # ── the c_birth texts ──────────────────────────────────────────────────────────────────────────
@@ -599,7 +599,7 @@ def test_nothing_known_goes_to_collect():
 def test_collect_then_recheck_then_saved():
     base = _base(time=None, time_known=None, place=None, lat=None, lon=None)
     r = chat_flow.resolve_birth(base, [("c_birth:collect", "6:40 am, Delhi")], _GEO)
-    assert r["next"] == "recheck" and r["details"]["time"] == "06:40" and r["details"]["place"] == "Delhi"
+    assert r["next"] == "ask" and r["details"]["time"] == "06:40" and r["details"]["place"] == "Delhi"
     r = chat_flow.resolve_birth(base, [("c_birth:collect", "6:40 am, Delhi"), ("c_birth:recheck", "haan")], _GEO)
     assert r["confirmed"] and r["final_now"] and r["save"] == "confirmed"
 
@@ -607,7 +607,7 @@ def test_collect_then_recheck_then_saved():
 def test_nothing_known_collects_all_three_in_one_line():
     r = chat_flow.resolve_birth({"asked_before": False},
                                 [("c_birth:collect", "14 June 1996, subah 8 baje, Lucknow")], _GEO)
-    assert r["next"] == "recheck"
+    assert r["next"] == "ask"
     assert (r["details"]["date"], r["details"]["time"], r["details"]["place"]) == ("1996-06-14", "08:00", "Lucknow")
 
 
@@ -621,7 +621,7 @@ def test_place_only_is_saved_with_no_time_and_never_rechecked():
 def test_hindi_collect_answer():
     base = _base(time=None, time_known=None, place=None, lat=None, lon=None)
     r = chat_flow.resolve_birth(base, [("c_birth:collect", "शाम 7 बजे जयपुर में")], _GEO)
-    assert r["next"] == "recheck" and r["details"]["time"] == "19:00" and r["details"]["place"] == "Jaipur"
+    assert r["next"] == "ask" and r["details"]["time"] == "19:00" and r["details"]["place"] == "Jaipur"
 
 
 @pytest.mark.parametrize("answer", ["skip", "rehne do", "nahi batana", "pata nahi", "don't know", "mat pucho"])
@@ -840,8 +840,8 @@ async def test_old_user_with_a_date_only_is_asked_once_then_the_cache_is_used_ne
                    "If you don't know the time, just write the place.")
     hist += [{"role": "user", "content": USERS["en"][1]}, {"role": "assistant", "stage": "c_birth:collect", "content": out}]
     out2, sr2, _ = await _turn("6:40 am, Delhi", hist, frame=frame, lang="en", name="Raju")
-    assert sr2["stage"] == "c_birth:recheck" and "6:40 AM in Delhi" in out2
-    hist += [{"role": "user", "content": "6:40 am, Delhi"}, {"role": "assistant", "stage": "c_birth:recheck", "content": out2}]
+    assert sr2["stage"] == "c_birth:ask" and "6:40 AM in Delhi" in out2
+    hist += [{"role": "user", "content": "6:40 am, Delhi"}, {"role": "assistant", "stage": "c_birth:ask", "content": out2}]
     _, sr3, _ = await _turn("yes", hist, frame=frame, lang="en")
     assert sr3["stage"] == chat_flow.C_VERSE
     saved, source = env.saved[-1]
@@ -1024,11 +1024,13 @@ async def test_fallback_api_down_or_junk(env, mode):
 
 
 @pytest.mark.asyncio
-async def test_fallback_time_not_known(env):
+async def test_time_not_known_gets_the_no_time_chart_lines(env):
+    # Aryaman 2026-10-27: no birth time still gets what is certain from the date and place.
     frame = _frame(birth_time_known=False)
     frame.pop("birth_time")
     out, _, _ = await _practice(frame=frame, lang="en", stages=_NO_BIRTH)
-    _assert_plain_practice(out, COME_EN)
+    assert astro_text.NO_TIME_LINE["en"] in out and out.endswith(COME_EN)
+    assert "Mahadasha" not in out or "- Moon:" in out
 
 
 @pytest.mark.asyncio
@@ -1140,3 +1142,94 @@ def test_the_chat_router_passes_the_birth_fields_to_the_flow():
                 pass
     assert seen["plan_frame"] == seen["stream_frame"]
     assert seen["plan_frame"]["birth_date"] == "1996-06-14" and seen["plan_frame"]["birth_place"] == "Delhi"
+
+
+# ── no birth time (Aryaman 2026-10-27): only what is the same all day ─────────────────────────
+def _no_time_api(monkeypatch, moon0, moon1, maha0=("Rahu", "Venus"), maha1=("Rahu", "Venus")):
+    calls: list[tuple[str, str | None]] = []
+
+    async def http_post(path, body):
+        t = body.get("time") or body.get("birth_time")
+        calls.append((path, t))
+        if path == "/api/v2/kundli":
+            sign, nak = moon0 if t == "00:00" else moon1
+            return {"chart": {"planets": {"Moon": {"sign": sign, "nakshatra": nak}}}}
+        if path == "/api/dasha/current":
+            m, a = maha0 if t == "00:00" else maha1
+            return {"current_levels": [{"level": "Mahadasha", "planet": m}, {"level": "Antardasha", "planet": a}]}
+        if path == "/api/v2/sadesati":
+            return {"sadesati": {"in_sadesati": False}}
+        if path == "/api/v2/gochar":
+            return {"gochar": {"planets": {"Jupiter": {"quality": "shubha"}}}}
+        return {"tara_name": "Atimitra", "quality": "shubha"}
+
+    async def merge_write(db, uid, fields):
+        return None
+
+    monkeypatch.setattr(astro, "_http_post", http_post)
+    monkeypatch.setattr(astro, "_merge_write", merge_write)
+    return calls
+
+
+_NO_TIME = {"date": "1990-03-10", "time_known": False, "place": "Delhi", "lat": 28.6139, "lon": 77.209}
+
+
+@pytest.mark.asyncio
+async def test_no_time_same_moon_sign_shows_sign_and_shani_only(monkeypatch):
+    calls = _no_time_api(monkeypatch, ("Libra", "Chitra"), ("Libra", "Swati"))
+    f = await astro.get_facts_no_time(None, "u", _NO_TIME, cache={})
+    assert f["moon_sign"] == "Libra" and f["nakshatra"] is None and f["maha"] is None and f["tara_name"] is None
+    assert not any(p == "/api/dasha/current" for p, _ in calls)          # different nakshatra: no dasha calls
+    assert astro_text.chart_lines(f, "en", name="Raju") == (
+        "Raju, before you begin, see where you stand right now:\n"
+        "- Without your birth time, this is what is certain from your date and place.\n"
+        "- Moon: Libra (Tula).\n"
+        "- Shani: not pressing on your Moon right now.\n"
+        "Keep this in mind as you do this.")
+
+
+@pytest.mark.asyncio
+async def test_no_time_same_nakshatra_adds_star_tara_and_a_steady_dasha(monkeypatch):
+    _no_time_api(monkeypatch, ("Libra", "Swati"), ("Libra", "Swati"), ("Rahu", "Venus"), ("Rahu", "Sun"))
+    f = await astro.get_facts_no_time(None, "u", _NO_TIME, cache={})
+    assert f["nakshatra"] == "Swati" and f["tara_name"] == "Atimitra"
+    assert f["maha"] == "Rahu" and f["antar"] is None                    # antardasha changed during the day
+    text = astro_text.chart_lines(f, "hi-en", name="Raju")
+    assert "Swati nakshatra" in text and "Mahadasha: Rahu" in text and "Antardasha" not in text
+    assert text.splitlines()[1] == "- " + astro_text.NO_TIME_LINE["hi-en"]
+
+
+@pytest.mark.asyncio
+async def test_no_time_moon_changes_sign_gives_no_chart_lines(monkeypatch):
+    calls = _no_time_api(monkeypatch, ("Libra", "Vishakha"), ("Scorpio", "Vishakha"))
+    assert await astro.get_facts_no_time(None, "u", _NO_TIME, cache={}) is None
+    assert [p for p, _ in calls] == ["/api/v2/kundli", "/api/v2/kundli"]  # nothing else is fetched
+
+
+def test_a_full_time_is_never_charted_the_no_time_way():
+    full = {**_NO_TIME, "time": "07:10", "time_known": True}
+    assert astro.chartable(full) and not astro.chartable_no_time(full)
+    assert astro.chartable_no_time(_NO_TIME) and not astro.chartable(_NO_TIME)
+    assert not astro.chartable_no_time({"date": "1990-03-10", "time_known": False})   # no place
+
+
+# ── V24 polish from the panel test (Aryaman 2026-10-27) ────────────────────────────────────────
+@pytest.mark.parametrize("line, want", [
+    ("I told Arjun —", "I told Arjun:"),
+    ("You will not carry this alone — I am standing beside you.", "You will not carry this alone, I am standing beside you."),
+    ("a heart—a home", "a heart, a home"),
+    ("> — Bhagavad Gita 18.66", "> — Bhagavad Gita 18.66"),      # the source line keeps its dash
+    ("No dash here.", "No dash here."),
+])
+def test_v24_no_long_dash(line, want):
+    assert llm._v24_no_long_dash(line) == want
+
+
+def test_v24_make_it_your_own_replies_have_different_jobs_and_questions():
+    step = llm._v23_note(chat_flow.V_TALK, "step", None, "krishna", True, v24=True)
+    control = llm._v23_note(chat_flow.V_TALK, "control", None, "krishna", True, v24=True)
+    assert "whether they will do this step" in step and "in their hands" not in step
+    assert "do NOT ask whether they will do or try anything" in control
+    assert "what they will place in your hands" in control
+    assert "Do not repeat any sentence, promise or question" in step and "Do not repeat" in control
+    assert llm._v23_note(chat_flow.V_TALK, "step", None, "krishna", True) != step      # V23 unchanged
