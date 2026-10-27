@@ -1,0 +1,36 @@
+{
+ "success": true,
+ "gochar": {
+  "janma_rashi": "Pisces",
+  "planets": {
+   "Sun": {
+    "quality": "madhyam",
+    "current_sign": "Libra"
+   },
+   "Moon": {
+    "quality": "madhyam",
+    "current_sign": "Aries"
+   },
+   "Mars": {
+    "quality": "madhyam",
+    "current_sign": "Cancer"
+   },
+   "Mercury": {
+    "quality": "shubha",
+    "current_sign": "Libra"
+   },
+   "Jupiter": {
+    "quality": "shubha",
+    "current_sign": "Cancer"
+   },
+   "Venus": {
+    "quality": "shubha",
+    "current_sign": "Libra"
+   },
+   "Saturn": {
+    "quality": "madhyam",
+    "current_sign": "Pisces"
+   }
+  }
+ }
+}

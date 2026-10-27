@@ -1,0 +1,13 @@
+{
+ "success": true,
+ "results": [
+  {
+   "name": "Lucknow",
+   "admin1": "Uttar Pradesh",
+   "country": "India",
+   "latitude": 26.8467,
+   "longitude": 80.9462,
+   "timezone": "Asia/Kolkata"
+  }
+ ]
+}

@@ -36,7 +36,7 @@ from __future__ import annotations
 import re
 import zlib
 
-from app.services import safety
+from app.services import astro_text, safety
 
 # Stage names (also the keys of llm.py's _STAGE_DIRECTIVES).
 UNDERSTAND = "understand"
@@ -644,6 +644,166 @@ _WISH_WORDS = re.compile(
 )
 
 
+# ── V24 (Aryaman 2026-10-27): birth details, then chart lines on top of the practice ─────────
+# Reply 1 is v_ask:first, reply 2 is c_birth (code-written; Gemini is not called), reply 3 is the
+# verse. Code decides everything here. The variants (the suffix of the stage):
+#   ask      full details known (chat frame or cache): show them, "Is this right?"
+#   collect  date known, or nothing known: ask for time and place (or date, time and place) once ever
+#   fix      "no" without a correction, or a failed attempt: ask for the right date, time or place
+#   recheck  a correction was read: show the full details again, "Is this right now?"
+# At most 2 follow-up replies after the first (2 correction rounds); then the verse, with no chart
+# lines in this chat. Place without a time is saved, no chart lines, never asked again.
+C_BIRTH = "c_birth"
+BIRTH_FOLLOWUP_CAP = 2
+BIRTH_LONG_ANSWER_WORDS = 11    # a message this long is the user talking about their problem
+
+
+def birth_pairs(history: list[dict], query: str) -> list[tuple[str, str]]:
+    """Each c_birth reply in the chat with the user's answer to it (the last one is `query`)."""
+    pairs: list[tuple[str, str]] = []
+    pending: str | None = None
+    for m in history or []:
+        if m.get("role") == "user":
+            if pending is not None:
+                pairs.append((pending, m.get("content") or ""))
+                pending = None
+        elif base_stage(m.get("stage")) == C_BIRTH:
+            if pending is not None:
+                pairs.append((pending, ""))
+            pending = m.get("stage")
+    if pending is not None:
+        pairs.append((pending, query or ""))
+    return pairs
+
+
+def birth_candidate_places(pairs: list[tuple[str, str]]) -> list[str]:
+    """Place names the user typed in their answers (for the geocoder, which runs before the stage)."""
+    out = []
+    for _stage, ans in pairs:
+        p = astro_text.parse_place(ans)
+        if p:
+            out.append(p)
+    return out
+
+
+def _birth_complete(d: dict) -> bool:
+    return bool(d.get("date") and d.get("time") and d.get("time_known") is not False
+                and d.get("place") and d.get("lat") is not None and d.get("lon") is not None)
+
+
+def _birth_first(base: dict, d: dict) -> str | None:
+    if _birth_complete(d):
+        return "ask"
+    if d.get("time_known") is False and d.get("date") and d.get("place"):
+        return None                      # they chose "I don't know my time" at signup: nothing to chart
+    if base.get("asked_before"):
+        return None                      # ask once ever
+    return "collect"
+
+
+def _birth_apply(d: dict, cand: dict, geo: dict) -> tuple[bool, bool]:
+    """Fold what the user typed into the details. Returns (changed, place_failed)."""
+    changed = failed = False
+    if cand.get("date") and cand["date"] != d.get("date"):
+        d["date"] = cand["date"]
+        changed = True
+    if cand.get("time") and cand["time"] != d.get("time"):
+        d["time"], d["time_known"] = cand["time"], True
+        changed = True
+    elif cand.get("unknown_time") and d.get("time_known") is not False:
+        d["time"], d["time_known"] = None, False
+        changed = True
+    if cand.get("place_text"):
+        g = geo.get(cand["place_text"].lower())
+        if not g:
+            failed = True
+        elif (g.get("name"), g.get("lat"), g.get("lon")) != (d.get("place"), d.get("lat"), d.get("lon")):
+            d["place"], d["lat"], d["lon"] = g["name"], g["lat"], g["lon"]
+            changed = True
+    return changed, failed
+
+
+def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = None) -> dict:
+    """The birth-detail state of this chat, replayed from the recorded c_birth replies and the
+    user's answers (so no hidden state is kept between turns). Pure code, no network.
+
+    base: details known before the chat (chat frame over the cache): date, time, time_known, place,
+          lat, lon, asked_before. geo: place name (lower case) -> {name, lat, lon} or None.
+    Returns {details, next, confirmed, final_now, save, asked_now, corrected}:
+      next       None, or the c_birth variant for THIS reply (ask / collect / fix / recheck)
+      confirmed  the user said the details are right (chart lines allowed if a time is known)
+      final_now  the details were settled by the answer in THIS message (code saves them now)
+      save       "confirmed" or "place_only" when final_now, else None
+      asked_now  the first reply is `collect`: the cache must remember that we asked
+    """
+    geo = geo or {}
+    d = {k: base.get(k) for k in ("date", "time", "time_known", "place", "lat", "lon")}
+    res = {"details": d, "next": None, "confirmed": False, "final_now": False, "save": None,
+           "asked_now": False, "corrected": False}
+    if not pairs:
+        res["next"] = _birth_first(base, d)
+        res["asked_now"] = res["next"] == "collect"
+        return res
+    nxt: str | None = None
+    for i, (stage, ans) in enumerate(pairs):
+        last = i == len(pairs) - 1
+        kind = stage_suffix(stage)
+        cand = astro_text.parse_birth(ans)
+        has_cand = bool(cand)
+        nxt = None
+        if kind in ("ask", "recheck"):
+            # a word that is no real place ("ji", "ok") is not a correction when the user says yes
+            real = {k: v for k, v in cand.items() if k != "place_text" or geo.get(str(v).lower())}
+            has_cand = bool(real)
+            if has_cand:
+                changed, _failed = _birth_apply(d, real, geo)
+            elif v20_is_yes(ans) and not astro_text.says_wrong(ans):
+                res["confirmed"] = _birth_complete(d)
+                res["final_now"] = last and res["confirmed"]
+                res["save"] = "confirmed" if res["final_now"] else None
+                return res
+            elif v20_is_no(ans) or astro_text.says_wrong(ans):
+                changed = False
+            else:
+                return res                           # they moved on: the details stay unconfirmed
+        else:                                        # collect / fix
+            meaningful = bool(cand.get("date") or cand.get("time") or cand.get("place_text"))
+            if astro_text.says_skip(ans) or (not meaningful and astro_text.says_unknown(ans)):
+                return res                           # skipped: asked once, never again
+            if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
+                return res                           # a long message is their problem, not an answer
+            changed, _failed = _birth_apply(d, cand, geo)
+        res["corrected"] = res["corrected"] or changed
+        if d.get("date") and d.get("lat") is not None and d.get("time_known") is False and changed:
+            res["final_now"] = last                  # place (and date) without a time: save, no chart
+            res["save"] = "place_only" if last else None
+            return res
+        nxt = "recheck" if (changed and _birth_complete(d)) else "fix"
+        if i + 1 > BIRTH_FOLLOWUP_CAP and nxt in ("fix", "recheck"):
+            return res                               # two correction rounds used: on to the verse
+    res["next"] = nxt
+    return res
+
+
+# Words that show the user is talking about astrology (a fixed list, tuned on real chats). When one
+# is in the message, code adds the STARS step note: one short line, then back to the practice and God.
+_ASTRO_WORDS = (
+    r"kundli|kundali|kundlee|janam\s*kundli|horoscope|rashi|rashifal|raashi|graha|grah|grahon|dasha|mahadasha|"
+    r"antardasha|shani|sade\s*sati|sadesati|saadhe\s*saati|sadhesati|rahu|ketu|mangal\s*dosh|manglik|mangalik|"
+    r"nakshatra|nakshatras|jyotish|jyotishi|jyotishya|astrology|astrologer|astrological|planets?|stars?|zodiac|"
+    r"gochar|kaal\s*sarp|pitru\s*dosh|"
+    r"कुंडली|कुण्डली|जन्मकुंडली|राशि|राशिफल|ग्रह|दशा|महादशा|शनि|साढ़े\s*साती|साढ़ेसाती|राहु|केतु|मांगलिक|"
+    r"मंगल\s*दोष|नक्षत्र|ज्योतिष|ज्योतिषी|गोचर|काल\s*सर्प|पितृ\s*दोष|सितारे|तारे"
+)
+_ASTRO_RE = re.compile(r"(?<![\wऀ-ॿ])(?:" + _ASTRO_WORDS + r")(?![\wऀ-ॿ])", re.IGNORECASE)
+
+
+def is_astro_talk(text: str) -> bool:
+    """True when the message talks about stars, planets, the kundli, dasha, Shani, Rahu and the like."""
+    return bool(_ASTRO_RE.search(text or ""))
+
+
+
 def is_when_question(text: str) -> bool:
     """True when the user asks WHEN something will happen ("kab tak hogi", "hoga ya nahi")."""
     t = _v20_norm(text or "")
@@ -880,16 +1040,19 @@ def decide_v20_stage(
     wants_verse: bool = False,
     v23: bool = False,
     user_msgs: list[str] | None = None,
+    v24: bool = False,
+    birth: dict | None = None,
 ) -> str:
     """The ONE step for the next reply. V21 (Aryaman 2026-10-09: two testers felt the
     "So <problem>. Is that right?" check was parroting): no check step — once the
     problem is understood, the verse comes. Everything else is V20's decision.
     V23 (2026-10-13) = V22 + the verse on god reply 2 (see the V23 block above)."""
+    v23 = v23 or v24                    # V24 = V23 + the astro changes (below)
     v22 = v22 or v23                    # V23 = V22 + the V23 changes
     v21 = v21 or v22                    # V22 = V21 + the V22 changes
     stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21, v22=v22,
                              ask_cap=ask_cap, wants_verse=wants_verse,
-                             v23=v23, user_msgs=user_msgs)
+                             v23=v23, user_msgs=user_msgs, v24=v24, birth=birth)
     if v21 and base_stage(stage) == C_CONFIRM:
         return C_VERSE
     return stage
@@ -906,6 +1069,8 @@ def _decide_v20_core(
     wants_verse: bool = False,
     v23: bool = False,
     user_msgs: list[str] | None = None,
+    v24: bool = False,
+    birth: dict | None = None,
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
     v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
@@ -1016,6 +1181,9 @@ def _decide_v20_core(
         said = list(user_msgs or []) + [query]
         cap = V23_ASK_CAP_STATED if problem_stated(said) else V23_ASK_CAP_OPEN
         if asked >= cap:
+            if v24 and birth and birth.get("next"):
+                # V24: before the verse, code confirms (or collects) the birth details.
+                return f"{C_BIRTH}:{birth['next']}"
             return C_CONFIRM                           # decide_v20_stage turns this into the verse
         if asked == 0:
             when = any(is_when_question(m) for m in said)

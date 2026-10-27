@@ -1,0 +1,16 @@
+{
+ "success": true,
+ "chart": {
+  "planets": {
+   "Moon": {
+    "sign": "Sagittarius",
+    "sign_num": 9,
+    "nakshatra": "Purva Ashadha",
+    "pada": 3
+   }
+  },
+  "lagna": {
+   "sign": "Sagittarius"
+  }
+ }
+}

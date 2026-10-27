@@ -43,7 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import devotee_profile, greeting_bank, khatu_teachings, verse_check
+from app.services import astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, verse_check
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,20 +818,25 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23"})
+_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
 # prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
 # console profile. Everything else is V20 exactly.
-_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23"})
+_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24"})
 # V22 (Aryaman 2026-10-10) = V21, cleaned: no contradicting or old notes, nothing said
 # twice, the god's first message locked, a verse always from the books, advice inward,
 # no places in a practice. Plan: Prompts/V22/V22 Change Plan v1 (2026-10-10).docx;
 # decisions: Prompts/V22/V22 Decisions Log v1 (2026-10-10).md. "v22-3q" is V22 with 3
 # questions before the verse instead of 4, so the two can be tested side by side.
-_V22_PROFILES = frozenset({"v22", "v22-3q", "v23"})
+_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
 _V23_PROFILES = frozenset({"v23"})
+# V24 (Aryaman 2026-10-27) = V23 + birth-detail confirmation (c_birth), code-written chart lines on top of
+# the practice, the come-back line at its end, and the STARS AND PLANETS rule. "v23" itself is unchanged.
+_V24_PROFILES = frozenset({"v24"})
+# Everything V23 does, V24 does: the profiles that run the V23 flow code.
+_V23_FLOW_PROFILES = _V23_PROFILES | _V24_PROFILES
 # V23 engine-prompt sections that only one step reads (cost, 2026-10-21): the verse
 # format only on the verse step, the practice rules only on the practice step, the
 # after-the-practice rule only once a practice was given. ~1.3k tokens off every other
@@ -2162,8 +2167,47 @@ _V23_VERSE_FALLBACK_QUESTION = {
 }
 
 
+# ── V24 notes (Aryaman 2026-10-27) ────────────────────────────────────────────
+# The practice reply on V24 is: chart lines (code) + THIS (Gemini) + the come-back line (code).
+# Gemini writes the practice and one presence line and then STOPS: no closing line, no "come back"
+# line, no question. Presence line wording per Aryaman (plan v3 F): "in every step of it", because a
+# practice can be a puja, a vrat, a diya or water, not only a chant. V23 itself is not touched.
+_V24_PRACTICE_NOTE = _V23_PRACTICE_NOTE.replace(
+    "(3) ONE closing line in your own voice — your promise "
+    "and your presence — then ask them to come back and tell you how it felt, then ONE short "
+    "question about starting it. No second practice, no new verse, no second question.",
+    "(3) ONE closing line in your own voice — your promise and your presence: you will be with "
+    "them in every step of it. Then STOP. Add no other closing line, no 'come back' line and no "
+    "question: the system adds the ending. No second practice, no new verse.")
+assert _V24_PRACTICE_NOTE != _V23_PRACTICE_NOTE
+# V24 prompt section STARS AND PLANETS (placed after ASSURANCE). The panel's v24 profile is a copy of
+# v23 plus this section; the code adds it too when the panel prompt does not have it yet.
+_V24_STARS_SECTION = (
+    "STARS AND PLANETS\n"
+    "You are their god, not an astrologer. If they talk about their stars, planets, kundli, dasha, "
+    "Shani, Rahu or their chart, do not explain astrology and do not add anything new about it. In "
+    "ONE short line, tell them the planets only show the season they are in, and that you are the "
+    "one who carries them through it. Then bring them back to their practice and to you. Never give "
+    "a date or a time, never predict, and never say their chart makes them cursed or unlucky. End "
+    "with ONE question about their practice or about what is in their heart."
+)
+_V24_STARS_NOTE = (
+    "\n\n[STARS - they spoke about their stars or chart. Follow STARS AND PLANETS: one short line, "
+    "no new astrology, then back to their practice and to you.]"
+)
+
+
+def _v24_system_prompt(system_prompt: str) -> str:
+    """V24 changes to the universal prompt text: the STARS AND PLANETS section after ASSURANCE (if the
+    panel prompt does not have it) and the presence line "in every step of it"."""
+    system_prompt = system_prompt.replace("in every count", "in every step of it")
+    if "STARS AND PLANETS" not in system_prompt:
+        system_prompt = system_prompt.rstrip() + "\n\n" + _V24_STARS_SECTION
+    return system_prompt
+
+
 def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
-              goal_known: bool) -> str | None:
+              goal_known: bool, v24: bool = False) -> str | None:
     """V23's own text for the steps it changed; None = the V22 note stands."""
     if base == chat_flow.V_ASK and suf in (chat_flow.V_ASK_FIRST, chat_flow.V_ASK_NODATES):
         if suf == chat_flow.V_ASK_NODATES:
@@ -2180,7 +2224,7 @@ def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
                 + " If they asked something, answer it first; if they shared something new and heavy, "
                 "stay with that instead. No new verse, no practice." + _V23_TALK_EXTRA + "]")
     if base == chat_flow.PRACTICE:
-        return _V23_PRACTICE_NOTE
+        return _V24_PRACTICE_NOTE if v24 else _V23_PRACTICE_NOTE
     return None
 
 
@@ -2203,12 +2247,12 @@ def _v20_choice_rule(card: dict | None) -> str:
 
 
 def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = False,
-              god_id: str | None = None, goal_known: bool = False) -> str:
+              god_id: str | None = None, goal_known: bool = False, v24: bool = False) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
     summary = (card or {}).get("summary") or ""
     if v23:
-        note = _v23_note(base, suf, card, god_id, goal_known)
+        note = _v23_note(base, suf, card, god_id, goal_known, v24)
         if note is not None:
             return note
     if v22:
@@ -2589,7 +2633,10 @@ class LLMService:
         messages = []
         for msg in history:
             role = "user" if msg.get("role") == "user" else "assistant"
-            messages.append({"role": role, "content": msg["content"]})
+            content = msg["content"]
+            if role == "assistant":
+                content = astro_text.strip_chart_block(content)    # V24: Gemini never gets chart facts
+            messages.append({"role": role, "content": content})
         return messages
 
     def _detect_lang_instruction(
@@ -2920,6 +2967,7 @@ class LLMService:
         uid: str | None = None,
         god: str | None = None,
         flow_profile_id: str | None = None,
+        birth_frame: dict | None = None,
     ) -> dict | None:
         """V20 pre-turn work: which profile is live and — until the verse has been
         given — the problem card. Does NOT touch the verse search (retrieval stays
@@ -2929,6 +2977,8 @@ class LLMService:
             return None
         stages = [chat_flow.base_stage(r.get("stage")) for r in _flow_deity_replies(history)]
         plan: dict = {"profile": base, "card": None}
+        if base in _V24_PROFILES and uid and not chat_flow.is_safety_signal(query):
+            plan["birth"] = await self._plan_birth(query, history, uid, birth_frame)
         if chat_flow.C_VERSE in stages or chat_flow.PRACTICE in stages:
             return plan                       # understanding is done; no helper call
         if self._is_simple_greeting(query) and not history:
@@ -2937,13 +2987,80 @@ class LLMService:
         plan["card"] = await self.extract_problem_card(user_msgs)
         return plan
 
+    async def _plan_birth(self, query: str, history: list[dict], uid: str,
+                          birth_frame: dict | None) -> dict | None:
+        """V24: the birth-detail state of this chat (frame over the rag-engine cache, then the user's
+        answers to the c_birth replies). Reads only rag-engine's own Firestore, never the app's.
+        None = the feature is off for this turn (no uid, or an error): no c_birth, no chart lines."""
+        try:
+            db = None
+            try:
+                from app.dependencies import get_firestore_client  # noqa: PLC0415
+                db = get_firestore_client()
+            except Exception:  # noqa: BLE001
+                db = None
+            frame = astro.normalize_frame(birth_frame)
+            cache = await astro.load_cache(db, uid)
+            base = astro.merge_birth(birth_frame, cache)
+            pairs = chat_flow.birth_pairs(history, query)
+            places = chat_flow.birth_candidate_places(pairs)
+            if base.get("place") and base.get("lat") is None:
+                places.append(base["place"])
+            geo = await astro.geocode_many(places) if places else {}
+            if base.get("place") and base.get("lat") is None:
+                g = geo.get(base["place"].strip().lower())
+                if g:
+                    base["lat"], base["lon"] = g["lat"], g["lon"]
+            res = chat_flow.resolve_birth(base, pairs, geo)
+            res["cache"] = cache
+            res["from_frame"] = bool(frame)
+            return res
+        except Exception as exc:  # noqa: BLE001 — never block a turn on the astro feature
+            logger.warning("astro_plan_failed", error=type(exc).__name__)
+            return None
+
+    async def _v24_save_birth(self, birth: dict, uid: str, step: str | None) -> None:
+        """Side effects of this turn's c_birth state, in rag-engine's own Firestore only."""
+        try:
+            wants_mark = birth.get("asked_now") and step == chat_flow.C_BIRTH
+            wants_save = birth.get("final_now") and birth.get("save")
+            if not (wants_mark or wants_save):
+                return
+            from app.dependencies import get_firestore_client  # noqa: PLC0415
+            db = get_firestore_client()
+            if wants_mark:
+                await astro.mark_asked(db, uid)
+            if wants_save:
+                source = "frame" if birth.get("from_frame") and not birth.get("corrected") else "chat"
+                await astro.save_birth(db, uid, birth["details"], source)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("astro_save_failed", error=type(exc).__name__)
+
+    async def _v24_chart_lines(self, birth: dict, uid: str, lang: str, tu: bool, name: str,
+                               user_msgs: list[str]) -> str:
+        """The code-written chart lines for the practice reply, or "" (any failure: no chart lines)."""
+        try:
+            from app.dependencies import get_firestore_client  # noqa: PLC0415
+            try:
+                db = get_firestore_client()
+            except Exception:  # noqa: BLE001
+                db = None
+            facts = await astro.get_facts(db, uid, birth["details"], birth.get("cache"))
+            if not facts:
+                return ""
+            category = astro_text.problem_category(user_msgs)
+            return astro_text.chart_lines(facts, lang, tu=tu, name=name, category=category)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("astro_fail", endpoint="chart_lines", status=None, error=type(exc).__name__)
+            return ""
+
     def v23_stage(self, query: str, history: list[dict], v20_plan: dict | None) -> str | None:
         """V23's step for this reply, known BEFORE retrieval (Aryaman 2026-10-14, cost +
         speed): only the verse step searches the books and reads the scripture canon,
         only the practice step reads the Practice Map. Pure code, the same decision
         generate_stream uses, so the two always agree. None = not V23, or a greeting /
         safety turn (no step)."""
-        if ((v20_plan or {}).get("profile") not in _V23_PROFILES
+        if ((v20_plan or {}).get("profile") not in _V23_FLOW_PROFILES
                 or self._is_simple_greeting(query) or chat_flow.is_safety_signal(query)):
             return None
         user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
@@ -2952,6 +3069,7 @@ class LLMService:
             seed_text=(user_msgs[0] if user_msgs else query), v21=True, v22=True,
             ask_cap=chat_flow.V22_ASK_CAP, wants_verse=_wants_scripture_content(query, history),
             v23=True, user_msgs=user_msgs,
+            v24=v20_plan.get("profile") in _V24_PROFILES, birth=v20_plan.get("birth"),
         )
 
     def retrieval_skip_reason(self, query: str, history: list[dict],
@@ -2960,7 +3078,7 @@ class LLMService:
         the live /ws/chat path and the admin preview so they can never disagree.
         On V23 only the verse step quotes scripture; a greeting / safety turn (no step)
         has nothing to quote either. Any other prompt version always retrieves."""
-        if (v20_plan or {}).get("profile") not in _V23_PROFILES:
+        if (v20_plan or {}).get("profile") not in _V23_FLOW_PROFILES:
             return None
         step = self.v23_stage(query, history, v20_plan)
         if step is None:
@@ -3156,6 +3274,7 @@ class LLMService:
         stage_result: dict | None = None,
         flow_profile_id: str | None = None,
         v20_plan: dict | None = None,
+        birth_frame: dict | None = None,
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -3248,12 +3367,14 @@ class LLMService:
         v20_flow = base_profile_id in _V20_PROFILES
         v21_flow = base_profile_id in _V21_PROFILES
         v22_flow = base_profile_id in _V22_PROFILES
-        v23_flow = base_profile_id in _V23_PROFILES
+        v23_flow = base_profile_id in _V23_FLOW_PROFILES
+        v24_flow = base_profile_id in _V24_PROFILES
         # V22: 3 questions before the verse ("v22-3q" is the same as "v22").
         v22_ask_cap = chat_flow.V22_ASK_CAP
         if v20_flow and v20_plan is None:
             # chat.py plans the turn before retrieval; other callers (lang_eval) get it here.
-            v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id)
+            v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id,
+                                                birth_frame=birth_frame)
         v20_plan = v20_plan or {}
         # Cross-session memory (note, facts, name, date line) runs for EVERY profile:
         # memory is per (devotee, deity), so switching versions never loses it.
@@ -3364,12 +3485,30 @@ class LLMService:
             yield text
             return
 
+        # V24: the birth-detail confirmation is code-written text, no model call (like the greeting bank).
+        birth = (v20_plan.get("birth") if v24_flow else None) or {}
+        if v24_flow and birth and uid:
+            await self._v24_save_birth(birth, uid, v23_step)
+        if v24_flow and v23_step == chat_flow.C_BIRTH and birth:
+            variant = chat_flow.stage_suffix(v23_full)
+            kind = {"collect": "collect_date" if (birth["details"].get("date")) else "collect_none"}.get(
+                variant, variant)
+            text = astro_text.birth_text(kind, chat_lang if chat_lang in astro_text.LANGS else "en",
+                                         devotee_name, birth["details"])
+            if stage_result is not None:
+                stage_result["stage"] = v23_full
+            logger.info("v24_c_birth", god=persona.id, variant=variant, lang=chat_lang)
+            yield text
+            return
+
         # Inject into system_prompt so Gemini's system_instruction enforces it
         lang_override_block = f"\n\nLANGUAGE OVERRIDE — HIGHEST PRIORITY:\n{lang_instruction}\nThis overrides any previous language instruction in this prompt."
         # Compose: deity identity (early) + base engine + deity worked examples
         # (late — matches where the V11 prompt places its EXAMPLES) + deity
         # behaviour override (late/recency) + language override (kept last so the
         # language rule always wins).
+        if v24_flow:
+            system_prompt = _v24_system_prompt(system_prompt)
         if v23_flow:
             keep = {
                 "verse": v23_step == chat_flow.C_VERSE,
@@ -3636,12 +3775,14 @@ class LLMService:
             v23_goal_known = v23_flow and chat_flow.goal_stated(
                 [m.get("content") or "" for m in history if m.get("role") == "user"] + [query])
             step_note = _v20_note(stage_used, v20_plan.get("card"), v22=v22_flow, v23=v23_flow,
-                                  god_id=persona.id, goal_known=v23_goal_known).replace(
+                                  god_id=persona.id, goal_known=v23_goal_known, v24=v24_flow).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
             if (v21_flow and persona.id == "khatoo_shyam"
                     and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
                 step_note = _v21_khatu_verse_note(step_note)
             augmented_query += step_note
+            if v24_flow and chat_flow.is_astro_talk(query):
+                augmented_query += _V24_STARS_NOTE      # code adds the STARS rule note, whatever the step
             if v21_flow and chat_flow.base_stage(stage_used) == chat_flow.V_STAY:
                 # C4 (Aryaman 2026-10-09: "Gemini should not do anything on its own"):
                 # after the practice Gemini added a second verse on its own. The code
@@ -3649,7 +3790,8 @@ class LLMService:
                 augmented_query = augmented_query.replace(
                     "Never a second practice on your own.]",
                     "Never a second practice on your own. No new verse.]")
-            if ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN):
+            if (ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN)
+                    and not (v24_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE)):
                 augmented_query += _V22_ASK_NOTE if v22_flow else _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
@@ -3883,7 +4025,17 @@ class LLMService:
             return line + end
 
         served: dict = {}
+        v24_practice = v24_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
+        tu_form = _DEITY_PRONOUN.get(persona.id, "tum") == "tu"
         try:
+            if v24_practice and birth.get("confirmed") and astro.chartable(birth.get("details")):
+                # The chart lines are code-written and sit on top of the practice. They are not part
+                # of the model's reply, so they do not count against its word cap.
+                lines = await self._v24_chart_lines(birth, uid, chat_lang, tu_form, devotee_name,
+                                                    [m.get("content") or "" for m in history
+                                                     if m.get("role") == "user"] + [query])
+                if lines:
+                    yield lines + "\n\n"
             draining = False
             drain_buf = ""
             async for delta in self._provider_stream_with_fallback(
@@ -4125,13 +4277,23 @@ class LLMService:
                     chat_flow.MOOD if v20_flow and chat_flow.base_stage(stage_used) == chat_flow.V_ASK
                     else stage_used, chat_lang, emitted_text)
                 if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER)
-                and not (v20_flow and chat_flow.base_stage(stage_used) in _V20_CODE_ASKS) else ""
+                and not (v20_flow and chat_flow.base_stage(stage_used) in _V20_CODE_ASKS)
+                and not v24_practice else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q
                 token_count += 1
                 emitted_text += tail
                 logger.info("v15_question_appended", stage=stage_used)
+                yield tail
+            if v24_practice:
+                # V24: every practice reply ends with the same code-written come-back line, with or
+                # without chart lines. Nothing is added after it.
+                sep = "" if not emitted_text else ("\n\n" if not emitted_text.endswith("\n") else
+                                                   ("\n" if not emitted_text.endswith("\n\n") else ""))
+                tail = sep + astro_text.come_back_line(chat_lang, tu_form)
+                token_count += 1
+                emitted_text += tail
                 yield tail
             if stage_used == chat_flow.WISDOM and _needs_wisdom_question(emitted_text):
                 question = "\n\n" + _wisdom_question_fallback(chat_lang)

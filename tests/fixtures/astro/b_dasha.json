@@ -1,0 +1,36 @@
+{
+ "success": true,
+ "as_of": "now",
+ "current_levels": [
+  {
+   "level": "Mahadasha",
+   "planet": "Saturn",
+   "start_date": "21-Feb-2026",
+   "end_date": "21-Feb-2045"
+  },
+  {
+   "level": "Antardasha",
+   "planet": "Saturn",
+   "start_date": "21-Feb-2026",
+   "end_date": "24-Feb-2029"
+  },
+  {
+   "level": "Pratyantardasha",
+   "planet": "Mercury",
+   "start_date": "14-Aug-2026",
+   "end_date": "17-Jan-2027"
+  },
+  {
+   "level": "Sookshmadasha",
+   "planet": "Moon",
+   "start_date": "18-Oct-2026",
+   "end_date": "31-Oct-2026"
+  },
+  {
+   "level": "Pranadasha",
+   "planet": "Mercury",
+   "start_date": "26-Oct-2026 05:33 AM",
+   "end_date": "28-Oct-2026 01:39 AM"
+  }
+ ]
+}

@@ -55,7 +55,7 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services import chat_settings_service, devotee_memory, devotee_profile, safety
+from app.services import astro_text, chat_settings_service, devotee_memory, devotee_profile, safety
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
     _sanitize_response_citations,
@@ -196,6 +196,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # Registered name (users/{uid}.name) — the server sends it on a
                 # session's first message only; stored on devotee_profile.
                 user_name = (data.get("user_name") or "").strip()
+                # V24: optional birth details, read the same way (missing fields are left out). The
+                # values are never logged. Only the `v24` profile uses them (llm.plan_v20_turn).
+                birth_frame = {k: data.get(k) for k in (
+                    "birth_date", "birth_time", "birth_time_known", "birth_place", "birth_lat", "birth_lon",
+                ) if data.get(k) not in (None, "")}
 
                 if not query or not session_id:
                     await websocket.send_text(
@@ -338,7 +343,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # every other prompt version (one cached profile read).
                 v20_plan = None
                 try:
-                    v20_plan = await llm_svc.plan_v20_turn(query, history, uid=uid, god=god)
+                    v20_plan = await llm_svc.plan_v20_turn(query, history, uid=uid, god=god,
+                                                         birth_frame=birth_frame or None)
                 except Exception as exc:  # noqa: BLE001 — never block a turn on planning
                     logger.warning("v20_plan_failed", error=str(exc))
                 chunks: list = []
@@ -394,6 +400,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     devotee_facts=devotee_profile.facts_for_god(profile, god),
                     stage_result=stage_result,
                     v20_plan=v20_plan,
+                    birth_frame=birth_frame or None,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
@@ -502,7 +509,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         )))
                     convo = history + [
                         {"role": "user", "content": query},
-                        {"role": "assistant", "content": answer},
+                        # V24: the code-written chart lines never go to a model, not even the helper
+                        {"role": "assistant", "content": astro_text.strip_chart_block(answer)},
                     ]
                     if devotee_memory.should_update(convo, stage_result.get("stage")):
                         memory_tasks.append(asyncio.create_task(
@@ -528,7 +536,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 try:
                     suggestions = await asyncio.wait_for(
                         llm_svc.generate_suggestions(
-                            query, answer, language, history=history,
+                            query, astro_text.strip_chart_block(answer), language, history=history,
                             stage=stage_result.get("stage"),
                             companion=bool(stage_result.get("companion")),
                             v20=bool(stage_result.get("v20")),

@@ -1,0 +1,16 @@
+{
+ "success": true,
+ "chart": {
+  "planets": {
+   "Moon": {
+    "sign": "Taurus",
+    "sign_num": 2,
+    "nakshatra": "Krittika",
+    "pada": 3
+   }
+  },
+  "lagna": {
+   "sign": "Gemini"
+  }
+ }
+}

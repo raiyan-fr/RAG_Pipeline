@@ -1,0 +1,36 @@
+{
+ "success": true,
+ "as_of": "now",
+ "current_levels": [
+  {
+   "level": "Mahadasha",
+   "planet": "Rahu",
+   "start_date": "15-Dec-2014",
+   "end_date": "15-Dec-2032"
+  },
+  {
+   "level": "Antardasha",
+   "planet": "Venus",
+   "start_date": "04-Jul-2026",
+   "end_date": "03-Jul-2029"
+  },
+  {
+   "level": "Pratyantardasha",
+   "planet": "Venus",
+   "start_date": "04-Jul-2026",
+   "end_date": "02-Jan-2027"
+  },
+  {
+   "level": "Sookshmadasha",
+   "planet": "Jupiter",
+   "start_date": "05-Oct-2026",
+   "end_date": "29-Oct-2026"
+  },
+  {
+   "level": "Pranadasha",
+   "planet": "Rahu",
+   "start_date": "25-Oct-2026 06:00 PM",
+   "end_date": "29-Oct-2026 09:40 AM"
+  }
+ ]
+}

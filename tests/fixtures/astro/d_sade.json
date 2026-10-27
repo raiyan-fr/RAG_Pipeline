@@ -1,0 +1,28 @@
+{
+ "success": true,
+ "engine": "mc_engine_complete.sadesati",
+ "input": {
+  "birth_date": "1985-01-20",
+  "birth_time": "06:15",
+  "birth_latitude": 26.85,
+  "birth_longitude": 80.95,
+  "transit_date": null,
+  "transit_time": "12:00"
+ },
+ "janma_rashi": 8,
+ "saturn_rashi": 11,
+ "transit_date": "2026-10-27",
+ "sadesati": {
+  "saturn_house_from_janma": 4,
+  "in_sadesati": false,
+  "in_kantaka": true,
+  "in_ashtama": false,
+  "in_caution": false,
+  "phase": "Kantaka Shani (4th house)",
+  "quality": "ashubha",
+  "effect": "Strain on marriage, close relations and money — Saturn in the 4th from the Moon (Phaladipika 26.22)",
+  "duration_years": 2.5,
+  "parihaar": ""
+ },
+ "gochara_vedha": null
+}

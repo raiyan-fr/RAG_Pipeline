@@ -117,3 +117,9 @@ Tests `app/utils/chunking.py` and `app/utils/text_utils.py`. No async, no Firest
 | `test_is_devanagari_false` | ASCII text correctly rejected |
 
 Language detection matters because the RAG engine routes to different embedding models or prompt templates depending on script — a false positive here would mis-route an English query.
+
+---
+
+### `test_v24.py` — V24 astro feature (profile `v24`, off until Aryaman switches it)
+
+No network and no Firestore: VedicSpace answers are recorded fixtures in `tests/fixtures/astro/` (recorded 2026-10-27; the kundli answer is trimmed to the Moon and the lagna sign), the cache is a fake. Covers: golden chart lines for four sample births (en, hi-en), name present/absent, the problem line per category, today's tara shown/omitted, all 27 star lines, text checks (no em dashes, no dates, no "health"), date/time/place parsing in English, Hinglish and Hindi, the `c_birth` states (`ask`, `collect`, `fix`, `recheck`; yes, correction, two failed rounds, place without time, skip, ask once ever), frame over cache, stage order, no book search on `c_birth`, the practice reply (chart lines on top, come-back line last, no code-added question), the fallbacks (no details, unconfirmed, API down or junk, time unknown), Gemini never receiving a chart fact, the astro-talk detector and the STARS note, and that `v23` is untouched.

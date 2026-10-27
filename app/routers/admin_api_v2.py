@@ -1567,6 +1567,21 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
 
+    # V24 preview (Aryaman 2026-10-27): the astro steps (birth check, chart lines) only run for a
+    # known user. Each preview chat is its own test user, so every new preview chat starts like an
+    # old user with no saved birth details. Other profiles get no uid, exactly as before.
+    preview_uid: str | None = None
+    preview_name = ""
+    if req.session_id:
+        from app.services.llm import _V24_PROFILES, _load_active_profile  # noqa: PLC0415
+        try:
+            preview_base = (req.profile_id or (await _load_active_profile())["id"]).split("+")[0]
+        except Exception:  # noqa: BLE001
+            preview_base = ""
+        if preview_base in _V24_PROFILES:
+            preview_uid = f"panel-preview-{req.session_id}"
+            preview_name = "Raju"
+
     # When voice_mode is active, prepend a spoken-word instruction to the
     # system prompt so Gemini replies conversationally without markdown.
     # If the admin has provided their own system_prompt_override, the voice
@@ -1676,7 +1691,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 # V20 preview: plan the turn (problem card) as the live /ws/chat path does.
                 try:
                     v20_plan = await llm_svc.plan_v20_turn(
-                        req.query, history, flow_profile_id=req.profile_id or None)
+                        req.query, history, uid=preview_uid, flow_profile_id=req.profile_id or None)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("prompt_test_v20_plan_failed", error=str(exc))
                 # Same skip rule as live /ws/chat: preview must retrieve exactly when live does.
@@ -1746,6 +1761,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 history=history,
                 language=effective_language,
                 god=god,
+                uid=preview_uid,
+                devotee_name=preview_name,
                 system_prompt_override=effective_system_override,
                 augmented_query_template_override=req.augmented_query_template_override,
                 greeting_template_override=req.greeting_template_override,

@@ -1,0 +1,28 @@
+{
+ "success": true,
+ "engine": "mc_engine_complete.sadesati",
+ "input": {
+  "birth_date": "1998-07-15",
+  "birth_time": "19:40",
+  "birth_latitude": 19.076,
+  "birth_longitude": 72.8777,
+  "transit_date": null,
+  "transit_time": "12:00"
+ },
+ "janma_rashi": 11,
+ "saturn_rashi": 11,
+ "transit_date": "2026-10-27",
+ "sadesati": {
+  "saturn_house_from_janma": 1,
+  "in_sadesati": true,
+  "in_kantaka": false,
+  "in_ashtama": false,
+  "in_caution": false,
+  "phase": "Peak (Janma) — most intense phase",
+  "quality": "ashubha",
+  "effect": "Delays in all areas, physical stress, mental pressure, obstacles",
+  "duration_years": 7.5,
+  "parihaar": "Shani puja every Saturday, Hanuman Chalisa, blue sapphire after testing, Shani mantra 23000 times"
+ },
+ "gochara_vedha": null
+}

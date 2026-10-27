@@ -1,0 +1,16 @@
+{
+ "success": true,
+ "chart": {
+  "planets": {
+   "Moon": {
+    "sign": "Pisces",
+    "sign_num": 12,
+    "nakshatra": "Uttara Bhadrapada",
+    "pada": 4
+   }
+  },
+  "lagna": {
+   "sign": "Capricorn"
+  }
+ }
+}

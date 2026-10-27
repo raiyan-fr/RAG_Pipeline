@@ -1,0 +1,40 @@
+{
+ "success": true,
+ "engine": "mc_engine_complete.sadesati",
+ "input": {
+  "birth_date": "1996-06-14",
+  "birth_time": "06:40",
+  "birth_latitude": 28.6139,
+  "birth_longitude": 77.209,
+  "transit_date": null,
+  "transit_time": "12:00"
+ },
+ "janma_rashi": 1,
+ "saturn_rashi": 11,
+ "transit_date": "2026-10-27",
+ "sadesati": {
+  "saturn_house_from_janma": 11,
+  "in_sadesati": false,
+  "in_kantaka": false,
+  "in_ashtama": false,
+  "in_caution": false,
+  "phase": "Shubha Shani (11th house)",
+  "quality": "shubha",
+  "effect": "Saturn in upachaya — work hard and gain; obstacles become opportunities",
+  "duration_years": 2.5,
+  "parihaar": ""
+ },
+ "gochara_vedha": {
+  "graha": "Saturn",
+  "house_from_moon": 11,
+  "vedha_house": 5,
+  "favourable": true,
+  "obstructed": false,
+  "blockers": [],
+  "delivers": true,
+  "citation": "Praśna Mārga st.38–42, 46",
+  "rule": "Saturn in the 11th from the natal Moon gives its good result only while the 5th stands empty.",
+  "exempt_graha": "Sun",
+  "exempt_note": "Sun causes no vedha to Saturn."
+ }
+}
