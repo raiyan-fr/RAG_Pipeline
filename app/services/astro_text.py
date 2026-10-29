@@ -541,6 +541,8 @@ def birth_text(kind: str, lang: str, name: str = "", details: dict | None = None
     """The code-written c_birth reply. kind: ask / recheck / fix / collect_date / collect_none."""
     lang = lang if lang in LANGS else "en"
     d = details or {}
+    if kind == "ampm":                           # its own kind so the replay knows the question (2026-10-29)
+        return _AMPM_ASK[lang].format(t=d.get("ampm_pending") or "")
     if kind == "need":
         return _need_text(lang, d)
     body = _BIRTH_BODY[kind][lang]

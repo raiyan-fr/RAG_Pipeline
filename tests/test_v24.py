@@ -1241,14 +1241,14 @@ def test_v24_make_it_your_own_notes_say_only_the_step():
 def test_a_time_without_am_or_pm_is_asked_then_read():
     first = ("c_birth:collect", "8 oct 1999, 8:05, lucknow")
     r = chat_flow.resolve_birth({}, [first], _GEO)
-    assert r["next"] == "need" and r["details"].get("time") is None
-    assert astro_text.birth_text("need", "en", "Raju", r["details"]) == "Was that 8:05 AM or PM?"
-    assert astro_text.birth_text("need", "hi-en", "", r["details"]) == \
+    assert r["next"] == "ampm" and r["details"].get("time") is None
+    assert astro_text.birth_text("ampm", "en", "Raju", r["details"]) == "Was that 8:05 AM or PM?"
+    assert astro_text.birth_text("ampm", "hi-en", "", r["details"]) == \
         "Ye 8:05 subah (AM) tha ya dopahar, shaam ya raat (PM)?"
     for answer, want in (("pm", "20:05"), ("PM", "20:05"), ("subah", "08:05"), ("raat", "20:05"), ("am", "08:05")):
-        r = chat_flow.resolve_birth({}, [first, ("c_birth:need", answer)], _GEO)
+        r = chat_flow.resolve_birth({}, [first, ("c_birth:ampm", answer)], _GEO)
         assert r["next"] == "ask" and r["details"]["time"] == want, answer
-    r = chat_flow.resolve_birth({}, [first, ("c_birth:need", "pata nahi")], _GEO)
+    r = chat_flow.resolve_birth({}, [first, ("c_birth:ampm", "pata nahi")], _GEO)
     assert r["final_now"] and r["save"] == "place_only"
 
 
@@ -1260,10 +1260,10 @@ def test_a_clear_time_is_not_asked_again(answer):
 
 
 def test_a_time_alone_after_the_time_question_still_asks_am_or_pm():
-    p = [("c_birth:collect", "8 oct 1999 lucknow"), ("c_birth:need", "8:05")]
+    p = [("c_birth:collect", "8 oct 1999 lucknow"), ("c_birth:ampm", "8:05")]
     r = chat_flow.resolve_birth({}, p, _GEO)
-    assert r["next"] == "need" and astro_text.birth_text("need", "en", "", r["details"]) == "Was that 8:05 AM or PM?"
-    r = chat_flow.resolve_birth({}, p + [("c_birth:need", "am")], _GEO)
+    assert r["next"] == "ampm" and astro_text.birth_text("ampm", "en", "", r["details"]) == "Was that 8:05 AM or PM?"
+    r = chat_flow.resolve_birth({}, p + [("c_birth:ampm", "am")], _GEO)
     assert r["next"] == "ask" and r["details"]["time"] == "08:05"
 
 
@@ -1301,3 +1301,186 @@ async def test_v24_make_it_your_own_reply_as_gemini_receives_it(env):
     sent = gem.last_messages[-1]["content"]
     assert "Follow AFTER YOUR VERSE" in sent
     assert not any(x in sent for x in ("step for this week", "whether they will do", "easy to answer in a few words"))
+
+
+# ── V24 reader (Aryaman 2026-10-29): a small AI reads the reply at two moments only ──────────────
+@pytest.fixture
+def reader(monkeypatch, env):
+    """A fake reader: r.say[kind] is its answer (None = failure), r.calls records every call, and the
+    cache write is real, so a later turn can reuse an earlier answer. No network."""
+    r = SimpleNamespace(say={"offer": None, "ampm": None}, calls=[])
+
+    async def read_reply(self, kind, god_question, reply):
+        r.calls.append((kind, god_question, reply))
+        return r.say[kind]
+
+    async def merge_write(db, uid, fields):
+        env.cache.update(fields)
+
+    monkeypatch.setattr(llm.LLMService, "read_reply", read_reply)
+    monkeypatch.setattr(astro, "_merge_write", merge_write)
+    return r
+
+
+@pytest.mark.asyncio
+async def test_reader_yes_to_the_offer_gives_the_practice_for_ye(reader):
+    reader.say["offer"] = "yes"
+    _, sr, _gem = await _turn("ye", _chat("en", _FULL), frame=_frame(), lang="en")
+    assert chat_flow.base_stage(sr["stage"]) == chat_flow.PRACTICE
+    assert reader.calls == [("offer", "(c_talk_offer:0)", "ye")]
+
+
+@pytest.mark.asyncio
+async def test_reader_failure_falls_back_to_the_word_lists(reader):
+    _, sr, _ = await _turn("yes", _chat("en", _FULL), frame=_frame(), lang="en")
+    assert chat_flow.base_stage(sr["stage"]) == chat_flow.PRACTICE
+    _, sr, _ = await _turn("ye", _chat("en", _FULL), frame=_frame(), lang="en")
+    assert chat_flow.base_stage(sr["stage"]) != chat_flow.PRACTICE
+    assert len(reader.calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("word,reply", [("no", "nahi abhi nahi"), ("unsure", "pata nahi")])
+async def test_reader_no_and_unsure_take_todays_steps(reader, word, reply):
+    reader.say["offer"] = word
+    _, sr, _ = await _turn(reply, _chat("en", _FULL), frame=_frame(), lang="en")
+    want = chat_flow.decide_v20_stage(
+        llm._flow_deity_replies(_chat("en", _FULL)), reply, None, seed_text="x", v24=True,
+        reader_offer=word)
+    assert chat_flow.base_stage(sr["stage"]) == chat_flow.base_stage(want)
+    assert chat_flow.base_stage(sr["stage"]) == (
+        chat_flow.C_TALK_OFFER if word == "unsure" else chat_flow.V_NOTALK)
+
+
+def test_decide_uses_the_reader_only_when_it_gives_one_of_the_four_words():
+    hist = llm._flow_deity_replies(_chat("en", _FULL))
+    base = dict(seed_text="x", v24=True)
+    assert chat_flow.decide_v20_stage(hist, "ye", None, reader_offer="yes", **base) == chat_flow.PRACTICE
+    assert chat_flow.decide_v20_stage(hist, "yes", None, reader_offer="no", **base) != chat_flow.PRACTICE
+    assert chat_flow.decide_v20_stage(hist, "yes", None, reader_offer="junk", **base) == chat_flow.PRACTICE
+    assert chat_flow.decide_v20_stage(hist, "yes", None, reader_offer=None, **base) == chat_flow.PRACTICE
+
+
+@pytest.mark.asyncio
+async def test_reader_is_not_called_unless_the_last_reply_was_the_offer_or_for_safety(reader):
+    await _turn("ye", _chat("en", _FULL[:5]), frame=_frame(), lang="en")
+    await _turn("I want to die", _chat("en", _FULL), frame=_frame(), lang="en")
+    assert reader.calls == []
+
+
+_AMPM_Q = "Was that 8:05 AM or PM?"
+
+
+def _ampm_chat():
+    return [
+        {"role": "user", "content": "I lost my job and I am worried about my work"},
+        {"role": "assistant", "stage": "v_ask:first", "content": "(v_ask:first)"},
+        {"role": "user", "content": "I did my BEd and I am preparing for a school job"},
+        {"role": "assistant", "stage": "c_birth:collect", "content": "(collect)"},
+        {"role": "user", "content": "8 oct 1999, 8:05, lucknow"},
+        {"role": "assistant", "stage": "c_birth:ampm", "content": _AMPM_Q},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ampm_question_has_its_own_stage_and_text(reader):
+    out, sr, gem = await _turn("8 oct 1999, 8:05, lucknow", _ampm_chat()[:4], lang="en")
+    assert sr["stage"] == "c_birth:ampm" and out == _AMPM_Q and gem.calls == 0
+    assert reader.calls == []
+
+
+@pytest.mark.asyncio
+async def test_reader_pm_fills_the_time(reader):
+    reader.say["ampm"] = "pm"
+    out, sr, _ = await _turn("evening wala", _ampm_chat(), lang="en")
+    assert sr["stage"] == "c_birth:ask" and "8:05 PM" in out
+    assert reader.calls == [("ampm", _AMPM_Q, "evening wala")]
+
+
+@pytest.mark.asyncio
+async def test_reader_am_and_unknown(reader):
+    reader.say["ampm"] = "am"
+    out, sr, _ = await _turn("subah", _ampm_chat(), lang="en")
+    assert sr["stage"] == "c_birth:ask" and "8:05 AM" in out
+    reader.say["ampm"] = "unknown"
+    _, sr, _ = await _turn("no idea honestly", _ampm_chat(), lang="en")
+    assert sr["stage"] != "c_birth:ask"
+    r = chat_flow.resolve_birth({}, [("c_birth:collect", "8 oct 1999, 8:05, lucknow"), ("c_birth:ampm", "x")],
+                                _GEO, ampm_answers={1: "unknown"})
+    assert r["final_now"] and r["save"] == "place_only"
+
+
+@pytest.mark.asyncio
+async def test_ampm_reader_failure_uses_the_word_parsing(reader):
+    out, sr, _ = await _turn("pm", _ampm_chat(), lang="en")
+    assert sr["stage"] == "c_birth:ask" and "8:05 PM" in out and len(reader.calls) == 1
+
+
+def test_ampm_other_or_missing_answer_uses_the_word_parsing():
+    p = [("c_birth:collect", "8 oct 1999, 8:05, lucknow"), ("c_birth:ampm", "pm")]
+    for ans in (None, {1: "other"}, {0: "am"}):
+        r = chat_flow.resolve_birth({}, p, _GEO, ampm_answers=ans)
+        assert r["details"]["time"] == "20:05", ans
+    r = chat_flow.resolve_birth({}, p, _GEO, ampm_answers={1: "am"})
+    assert r["details"]["time"] == "08:05"          # the reader wins over the words
+
+
+@pytest.mark.asyncio
+async def test_ampm_answer_is_read_once_and_reused(reader, env):
+    reader.say["ampm"] = "pm"
+    hist = _ampm_chat()
+    await _turn("evening wala", hist, lang="en")
+    assert len(reader.calls) == 1 and env.cache["reader_ampm"]
+    # the next turn replays the whole chat: the saved answer is used, the reader is not asked again
+    hist2 = hist + [{"role": "user", "content": "evening wala"},
+                    {"role": "assistant", "stage": "c_birth:ask", "content": "(ask)"}]
+    await _turn("haan sahi hai", hist2, lang="en")
+    assert len(reader.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_v23_never_calls_the_reader(reader):
+    gem = FakeProvider("gemini", words=6)
+    svc = _service([gem], glm_languages=())
+    sr: dict = {}
+    _ = [d async for d in svc.generate_stream(
+        "ye", [], _chat("en", _NO_BIRTH), "en", system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}", greeting_template_override="GREET: {query}",
+        flow_profile_id="v23", god="krishna", uid="u1", stage_result=sr)]
+    assert reader.calls == []
+    assert chat_flow.base_stage(sr["stage"]) != chat_flow.PRACTICE      # "ye" is not on today's list
+
+
+def test_parse_reader_is_tolerant_and_strict_about_the_words():
+    assert llm._parse_reader('```json\n{"answer": "Yes"}\n```', "offer") == "yes"
+    assert llm._parse_reader('{"answer": "pm"}', "ampm") == "pm"
+    assert llm._parse_reader('{"answer": "pm"}', "offer") is None
+    assert llm._parse_reader('{"answer": "maybe"}', "offer") is None
+    assert llm._parse_reader("sure", "offer") is None
+    assert llm._parse_reader('{"answer": "yes"}', "other") is None
+
+
+@pytest.mark.asyncio
+async def test_read_reply_calls_the_helper_and_fails_to_none(monkeypatch):
+    seen = {}
+
+    class P:
+        name = "p"
+
+        async def complete(self, messages, model, timeout):
+            seen["prompt"], seen["timeout"] = messages[0]["content"], timeout
+            if seen.get("boom"):
+                raise RuntimeError("down")
+            return '{"answer": "yes"}'
+
+    async def aux(self, slot):
+        return P(), "m"
+
+    monkeypatch.setattr(llm.LLMService, "_aux_target", aux)
+    svc = _service([FakeProvider("gemini")], glm_languages=())
+    assert await svc.read_reply("offer", "Shall I tell you?", "ye") == "yes"
+    assert "THE GOD ASKED: Shall I tell you?" in seen["prompt"] and "THE PERSON REPLIED: ye" in seen["prompt"]
+    assert seen["timeout"] == 3.0
+    assert await svc.read_reply("junk", "q", "ye") is None
+    seen["boom"] = True
+    assert await svc.read_reply("offer", "q", "ye") is None

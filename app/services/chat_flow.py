@@ -661,22 +661,31 @@ BIRTH_FOLLOWUP_CAP = 2
 BIRTH_LONG_ANSWER_WORDS = 11    # a message this long is the user talking about their problem
 
 
-def birth_pairs(history: list[dict], query: str) -> list[tuple[str, str]]:
-    """Each c_birth reply in the chat with the user's answer to it (the last one is `query`)."""
-    pairs: list[tuple[str, str]] = []
-    pending: str | None = None
+def _birth_triples(history: list[dict], query: str) -> list[tuple[str, str, str]]:
+    pairs: list[tuple[str, str, str]] = []
+    pending: tuple[str, str] | None = None
     for m in history or []:
         if m.get("role") == "user":
             if pending is not None:
-                pairs.append((pending, m.get("content") or ""))
+                pairs.append((pending[0], m.get("content") or "", pending[1]))
                 pending = None
         elif base_stage(m.get("stage")) == C_BIRTH:
             if pending is not None:
-                pairs.append((pending, ""))
-            pending = m.get("stage")
+                pairs.append((pending[0], "", pending[1]))
+            pending = (m.get("stage"), m.get("content") or "")
     if pending is not None:
-        pairs.append((pending, query or ""))
+        pairs.append((pending[0], query or "", pending[1]))
     return pairs
+
+
+def birth_pairs(history: list[dict], query: str) -> list[tuple[str, str]]:
+    """Each c_birth reply in the chat with the user's answer to it (the last one is `query`)."""
+    return [(st, ans) for st, ans, _q in _birth_triples(history, query)]
+
+
+def birth_questions(history: list[dict], query: str) -> list[str]:
+    """The god's text of each c_birth reply, in the same order as birth_pairs (Aryaman 2026-10-29)."""
+    return [q for _st, _ans, q in _birth_triples(history, query)]
 
 
 def birth_candidate_places(pairs: list[tuple[str, str]]) -> list[str]:
@@ -766,7 +775,8 @@ def _birth_apply(d: dict, cand: dict, geo: dict, part: dict | None = None) -> tu
     return changed, failed
 
 
-def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = None) -> dict:
+def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = None,
+                  ampm_answers: dict[int, str] | None = None) -> dict:
     """The birth-detail state of this chat, replayed from the recorded c_birth replies and the
     user's answers (so no hidden state is kept between turns). Pure code, no network.
 
@@ -778,6 +788,8 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
       final_now  the details were settled by the answer in THIS message (code saves them now)
       save       "confirmed" or "place_only" when final_now, else None
       asked_now  the first reply is `collect`: the cache must remember that we asked
+    ampm_answers: pair index -> "am" / "pm" / "unknown" / "other", what the V24 reader made of the
+    answer to the AM/PM question (Aryaman 2026-10-29). Missing or "other": today's word parsing.
     """
     geo = geo or {}
     d = {k: base.get(k) for k in ("date", "time", "time_known", "place", "lat", "lon")}
@@ -793,6 +805,13 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
         last = i == len(pairs) - 1
         kind = stage_suffix(stage)
         cand = astro_text.parse_birth(ans)
+        read = (ampm_answers or {}).get(i) if kind == "ampm" else None
+        if read in ("am", "pm"):                     # the reader's answer replaces the word list
+            cand = {"day_part": read}
+        elif read == "unknown":
+            cand = {"unknown_time": True}
+        else:
+            read = None
         has_cand = bool(cand)
         nxt = None
         meaningful = False
@@ -815,11 +834,14 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             meaningful = bool(cand.get("date") or cand.get("day_month") or cand.get("year")
                               or cand.get("time") or cand.get("place_text"))
             known_before = bool(d.get("place"))     # place known: "pata nahi" now means the time
-            if astro_text.says_skip(ans) or (not meaningful and astro_text.says_unknown(ans) and not known_before):
+            if not read and (astro_text.says_skip(ans)
+                             or (not meaningful and astro_text.says_unknown(ans) and not known_before)):
                 return res                           # skipped: asked once, never again
-            if not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
+            if not read and not has_cand and len(_words(ans)) >= BIRTH_LONG_ANSWER_WORDS:
                 return res                           # a long message is their problem, not an answer
-            if (kind == "need" and astro_text.birth_missing(d) == ["time"] and not cand.get("time")
+            if read:
+                pass                                 # the reader said am / pm / unknown: cand is set
+            elif (kind == "need" and astro_text.birth_missing(d) == ["time"] and not cand.get("time")
                     and not cand.get("time_ampm") and (astro_text.says_unknown(ans) or len(_words(ans)) <= 4)):
                 cand = {"unknown_time": True}        # asked only for the time: "dont knwo", "no", "nahi"
             elif d.get("ampm_pending") and not cand.get("day_part") and astro_text.says_unknown(ans):
@@ -838,14 +860,14 @@ def resolve_birth(base: dict, pairs: list[tuple[str, str]], geo: dict | None = N
             # the first time full details are shown, plain "Is this right?"; after that "right now?"
             nxt = "recheck" if any(stage_suffix(st) in ("ask", "recheck") for st, _a in pairs[:i + 1]) else "ask"
         elif d.get("ampm_pending"):
-            nxt = "need"                             # ask AM or PM before anything else
+            nxt = "ampm"                             # ask AM or PM before anything else (own kind, 2026-10-29)
         elif kind in ("ask", "recheck") or _birth_complete(d):
             nxt = "fix"                              # they are correcting full details: "type the right one"
         else:                                        # collect / fix / need / unread: ask for what is left
             got_any = changed or part or d.get("date") or d.get("time") or d.get("place")
             nxt = "need" if got_any else "unread"
 
-        if i + 1 > BIRTH_FOLLOWUP_CAP and nxt in ("fix", "recheck", "need", "unread"):
+        if i + 1 > BIRTH_FOLLOWUP_CAP and nxt in ("fix", "recheck", "need", "ampm", "unread"):
             return res                               # two correction rounds used: on to the verse
     res["next"] = nxt
     return res
@@ -1108,6 +1130,7 @@ def decide_v20_stage(
     user_msgs: list[str] | None = None,
     v24: bool = False,
     birth: dict | None = None,
+    reader_offer: str | None = None,
 ) -> str:
     """The ONE step for the next reply. V21 (Aryaman 2026-10-09: two testers felt the
     "So <problem>. Is that right?" check was parroting): no check step — once the
@@ -1118,7 +1141,8 @@ def decide_v20_stage(
     v21 = v21 or v22                    # V22 = V21 + the V22 changes
     stage = _decide_v20_core(deity_replies, query, card, seed_text, v21=v21, v22=v22,
                              ask_cap=ask_cap, wants_verse=wants_verse,
-                             v23=v23, user_msgs=user_msgs, v24=v24, birth=birth)
+                             v23=v23, user_msgs=user_msgs, v24=v24, birth=birth,
+                             reader_offer=reader_offer)
     if v21 and base_stage(stage) == C_CONFIRM:
         return C_VERSE
     return stage
@@ -1137,6 +1161,7 @@ def _decide_v20_core(
     user_msgs: list[str] | None = None,
     v24: bool = False,
     birth: dict | None = None,
+    reader_offer: str | None = None,
 ) -> str:
     """The ONE step for the next reply under V20. First match wins.
     v21: the V21 profile's fixes (offer replies, name typos); V20 is unchanged.
@@ -1181,7 +1206,8 @@ def _decide_v20_core(
             offers = sum(base_stage(s) == C_TALK_OFFER and not stage_suffix(s).endswith("x")
                          for s in stages)
             if last_base == C_TALK_OFFER:
-                kind = v21_offer_reply(query)
+                # V24 reader (Aryaman 2026-10-29): its read of the reply, else the word lists
+                kind = reader_offer if reader_offer in ("yes", "no", "unsure", "other") else v21_offer_reply(query)
                 last_stage = next((s for s in reversed(stages) if s), "")
                 if kind == "yes":
                     return PRACTICE

@@ -2388,6 +2388,48 @@ Never invent names, places, events or feelings. Leave out anything about self-ha
 """
 
 
+# V24 reader (Aryaman 2026-10-29): a small AI says what ONE reply means, at two moments only (the reply
+# to the practice offer, and the reply to the AM/PM question). Code still picks the step.
+_V24_READER_PROMPT = """You read one short reply from a person chatting with their god. You do not answer them. You only say what their reply means.
+Read typos, Hinglish, Hindi and very short replies the way a person would: "ye", "yess pls", "haan ji batao", "ok tell", "raat ko", "shaam wala".
+
+THE GOD ASKED: {god_question}
+THE PERSON REPLIED: {reply}
+
+If the god offered to tell them something to do:
+- "yes" if they accept or want to hear it
+- "no" if they refuse
+- "unsure" if they are not sure
+- "other" if they talk about something else
+
+If the god asked whether a time was AM or PM:
+- "am" if they mean the morning or after midnight (night after 12 is AM)
+- "pm" if they mean the afternoon, evening or night before 12
+- "unknown" if they do not know
+- "other" if they talk about something else
+
+Answer with JSON only: {"answer": "..."}
+"""
+_V24_READER_ANSWERS = {
+    "offer": frozenset({"yes", "no", "unsure", "other"}),
+    "ampm": frozenset({"am", "pm", "unknown", "other"}),
+}
+
+
+def _parse_reader(raw: str, kind: str) -> str | None:
+    """The reader's one word, or None. Tolerates a ```json fence or words around the JSON."""
+    m = re.search(r"\{.*?\}", raw or "", re.DOTALL)
+    if not m:
+        return None
+    try:
+        data = json.loads(m.group(0))
+    except (ValueError, TypeError):
+        return None
+    ans = data.get("answer") if isinstance(data, dict) else None
+    ans = ans.strip().lower() if isinstance(ans, str) else None
+    return ans if ans in _V24_READER_ANSWERS.get(kind, ()) else None
+
+
 def _parse_card(raw: str) -> dict | None:
     m = re.search(r"\{.*\}", raw or "", re.DOTALL)
     if not m:
@@ -2995,6 +3037,35 @@ class LLMService:
         )
         return card
 
+    async def read_reply(self, kind: str, god_question: str, reply: str) -> str | None:
+        """V24 reader: what a short reply MEANS. kind "offer" -> yes / no / unsure / other (reply to the
+        practice offer); "ampm" -> am / pm / unknown / other (reply to the AM/PM question). Cheap helper
+        model (the "memory" slot), short timeout. None on any failure: the caller then uses today's word
+        lists for that one message. Never logs the user's text. (Aryaman 2026-10-29)"""
+        if kind not in _V24_READER_ANSWERS or not (reply or "").strip():
+            return None
+        try:
+            provider, model = await self._aux_target("memory")
+        except Exception:  # noqa: BLE001
+            return None
+        if provider is None:
+            return None
+        prompt = (_V24_READER_PROMPT.replace("{god_question}", (god_question or "")[:600])
+                  .replace("{reply}", reply.strip()[:300]))
+        t0 = time.monotonic()
+        answer: str | None = None
+        try:
+            raw = await asyncio.wait_for(
+                provider.complete(messages=[{"role": "user", "content": prompt}], model=model, timeout=3.0),
+                timeout=3.5,
+            )
+            answer = _parse_reader(raw, kind)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("v24_reader_failed", kind=kind, error=type(exc).__name__)
+        logger.info("v24_reader", kind=kind, answer=answer,
+                    ms=round((time.monotonic() - t0) * 1000))
+        return answer
+
     async def plan_v20_turn(
         self,
         query: str,
@@ -3014,6 +3085,12 @@ class LLMService:
         plan: dict = {"profile": base, "card": None}
         if base in _V24_PROFILES and uid and not chat_flow.is_safety_signal(query):
             plan["birth"] = await self._plan_birth(query, history, uid, birth_frame)
+        if base in _V24_PROFILES and not chat_flow.is_safety_signal(query):
+            # V24 reader (Aryaman 2026-10-29): only when god's last reply was the practice offer
+            replies = [r for r in _flow_deity_replies(history) if r.get("stage") != chat_flow.ACK]
+            last = next((r for r in reversed(replies) if r.get("stage")), None)
+            if last and chat_flow.base_stage(last["stage"]) == chat_flow.C_TALK_OFFER:
+                plan["reader_offer"] = await self.read_reply("offer", last.get("content") or "", query)
         if chat_flow.C_VERSE in stages or chat_flow.PRACTICE in stages:
             return plan                       # understanding is done; no helper call
         if self._is_simple_greeting(query) and not history:
@@ -3046,13 +3123,39 @@ class LLMService:
                 g = geo.get(base["place"].strip().lower())
                 if g:
                     base["lat"], base["lon"] = g["lat"], g["lon"]
-            res = chat_flow.resolve_birth(base, pairs, geo)
+            ampm = await self._read_ampm(db, uid, cache, pairs, chat_flow.birth_questions(history, query))
+            res = chat_flow.resolve_birth(base, pairs, geo, ampm_answers=ampm)
             res["cache"] = cache
             res["from_frame"] = bool(frame)
             return res
         except Exception as exc:  # noqa: BLE001 — never block a turn on the astro feature
             logger.warning("astro_plan_failed", error=type(exc).__name__)
             return None
+
+    async def _read_ampm(self, db, uid: str, cache: dict, pairs: list[tuple[str, str]],
+                         questions: list[str]) -> dict[int, str]:
+        """V24 reader (Aryaman 2026-10-29): pair index -> am / pm / unknown / other for each answer to the
+        AM/PM question. The birth check replays the whole chat every turn, so an answer is read once and
+        kept in the rag-engine astro cache ("reader_ampm", keyed by the reply text) and reused after."""
+        out: dict[int, str] = {}
+        saved = dict(cache.get("reader_ampm") or {})
+        fresh = False
+        for i, (stage, ans) in enumerate(pairs):
+            if chat_flow.stage_suffix(stage) != "ampm" or not (ans or "").strip():
+                continue
+            key = hashlib.sha1(ans.encode("utf-8")).hexdigest()[:16]
+            got = saved.get(key)
+            if got not in _V24_READER_ANSWERS["ampm"]:
+                q = questions[i] if i < len(questions) and questions[i] else "Was that time AM or PM?"
+                got = await self.read_reply("ampm", q, ans)
+                if got:
+                    saved[key] = got
+                    fresh = True
+            if got:
+                out[i] = got
+        if fresh:
+            await astro._merge_write(db, uid, {"reader_ampm": saved})
+        return out
 
     async def _v24_save_birth(self, birth: dict, uid: str, step: str | None) -> None:
         """Side effects of this turn's c_birth state, in rag-engine's own Firestore only."""
@@ -3107,6 +3210,7 @@ class LLMService:
             ask_cap=chat_flow.V22_ASK_CAP, wants_verse=_wants_scripture_content(query, history),
             v23=True, user_msgs=user_msgs,
             v24=v20_plan.get("profile") in _V24_PROFILES, birth=v20_plan.get("birth"),
+            reader_offer=v20_plan.get("reader_offer"),
         )
 
     def retrieval_skip_reason(self, query: str, history: list[dict],
@@ -3712,7 +3816,7 @@ class LLMService:
                     deity_replies, query, v20_plan.get("card"),
                     seed_text=(user_msgs[0] if user_msgs else query), v21=v21_flow,
                     v22=v22_flow, ask_cap=v22_ask_cap, wants_verse=v22_flow and wants_scripture,
-                    v23=v23_flow, user_msgs=user_msgs,
+                    v23=v23_flow, user_msgs=user_msgs, reader_offer=(v20_plan or {}).get("reader_offer"),
                 )
             elif companion_flow:
                 stage_used = chat_flow.decide_companion_stage(deity_replies, query)
