@@ -1216,8 +1216,8 @@ def test_a_full_time_is_never_charted_the_no_time_way():
 # ── V24 polish from the panel test (Aryaman 2026-10-27) ────────────────────────────────────────
 @pytest.mark.parametrize("line, want", [
     ("I told Arjun —", "I told Arjun:"),
-    ("You will not carry this alone — I am standing beside you.", "You will not carry this alone, I am standing beside you."),
-    ("a heart—a home", "a heart, a home"),
+    ("You will not carry this alone — I am standing beside you.", "You will not carry this alone. I am standing beside you."),
+    ("a heart—a home", "a heart. A home"),
     ("> — Bhagavad Gita 18.66", "> — Bhagavad Gita 18.66"),      # the source line keeps its dash
     ("No dash here.", "No dash here."),
 ])
@@ -1263,3 +1263,28 @@ def test_a_time_alone_after_the_time_question_still_asks_am_or_pm():
     assert r["next"] == "need" and astro_text.birth_text("need", "en", "", r["details"]) == "Was that 8:05 AM or PM?"
     r = chat_flow.resolve_birth({}, p + [("c_birth:need", "am")], _GEO)
     assert r["next"] == "ask" and r["details"]["time"] == "08:05"
+
+
+# ── V24 early replies (Aryaman 2026-10-29): the code says only the step, the prompt says how ───
+_OLD_STYLE = ("not alone", "show them the way", "choice of two", "Ask when it happened",
+              "easy to answer in a few words", "Do not repeat their feelings back")
+
+
+@pytest.mark.asyncio
+async def test_v24_early_replies_get_only_the_step_from_code(env):
+    # His panel chat: "just sad. I dont have money" (the first reply, as Gemini receives it).
+    _, sr, gem = await _turn("just sad. I dont have money", [], lang="en")
+    assert chat_flow.base_stage(sr["stage"]) == chat_flow.V_ASK and gem.calls == 1
+    sent = gem.last_messages[-1]["content"]
+    assert "Follow EARLY IN THE CHAT" in sent
+    assert not any(x in sent for x in _OLD_STYLE), sent
+    # The later early questions ("since when", "who", "what") get the same step-only note.
+    card = {"what": "no money", "summary": "sad, no money"}
+    for box in ("when", "who", "what", "invite"):
+        note = llm._v20_note(f"v_ask:{box}", card, v22=True, v23=True, god_id="krishna", v24=True)
+        assert "Follow EARLY IN THE CHAT" in note and not any(x in note for x in _OLD_STYLE), box
+
+
+def test_v23_early_notes_are_unchanged():
+    note = llm._v23_note(chat_flow.V_ASK, chat_flow.V_ASK_FIRST, None, "krishna", False)
+    assert "you are here, they are not alone and you will show them the way" in note

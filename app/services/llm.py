@@ -2197,6 +2197,12 @@ _V24_STARS_NOTE = (
 )
 
 
+# V24 early replies (Aryaman 2026-10-29): the code says only which step this is. How the god
+# speaks (feel it, assurance, "how did this happen?", answer "when?" first) lives in the prompt's
+# EARLY IN THE CHAT section, so it can be read and changed in the panel. The old notes forced
+# "you are not alone, I will show you the way", "ask when it happened" and "a choice of two".
+_V24_EARLY_NOTE = "\n\n[UNDERSTAND THEIR PROBLEM: no verse, no practice yet. Follow EARLY IN THE CHAT.]"
+
 # V24 "make it your own" (Aryaman 2026-10-27): the two replies came out alike (both ended "Will you
 # try … today?" and both said "what is not in your hands is in mine"). Each now has its own job and
 # its own kind of closing question.
@@ -2215,17 +2221,21 @@ _V24_TALK_EXTRA = (
 )
 
 _LONG_DASH_END = re.compile(r"\s*[—–]\s*$")
-_LONG_DASH_MID = re.compile(r"\s*—\s*|\s+–\s+")
+_LONG_DASH_MID = re.compile(r"\s*(?:—|\s–)\s*(\S)")
 
 
 def _v24_no_long_dash(line: str) -> str:
     """V24 (Aryaman 2026-10-27): no long dash in what the god says. "I told Arjun —" ends with ":"
-    and a dash inside a sentence becomes a comma. Verse block lines ("> — Bhagavad Gita 18.66") keep
+    and a dash inside a sentence ends the sentence. Verse block lines ("> — Bhagavad Gita 18.66") keep
     theirs: the citation checks and the verse-number strip find the source line by that dash."""
     if ("—" not in line and "–" not in line) or line.lstrip().startswith(">"):
         return line
     line = _LONG_DASH_END.sub(":", line)
-    return _LONG_DASH_MID.sub(", ", line)
+
+    def _break(m: re.Match) -> str:              # "alone — I am" -> "alone. I am" (Aryaman 2026-10-29)
+        before = line[:m.start()].rstrip()
+        return (" " if before[-1:] in ".!?,;:" else ". ") + m.group(1).upper()
+    return _LONG_DASH_MID.sub(_break, line)
 
 
 def _v24_system_prompt(system_prompt: str) -> str:
@@ -2240,6 +2250,8 @@ def _v24_system_prompt(system_prompt: str) -> str:
 def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
               goal_known: bool, v24: bool = False) -> str | None:
     """V23's own text for the steps it changed; None = the V22 note stands."""
+    if base == chat_flow.V_ASK and v24:
+        return _v20_card_line(card) + _V24_EARLY_NOTE
     if base == chat_flow.V_ASK and suf in (chat_flow.V_ASK_FIRST, chat_flow.V_ASK_NODATES):
         if suf == chat_flow.V_ASK_NODATES:
             from app.services import v23_lines  # noqa: PLC0415
@@ -3829,7 +3841,8 @@ class LLMService:
                     "Never a second practice on your own.]",
                     "Never a second practice on your own. No new verse.]")
             if (ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN)
-                    and not (v24_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE)):
+                    and not (v24_flow and chat_flow.base_stage(stage_used) in (chat_flow.PRACTICE,
+                                                                               chat_flow.V_ASK))):
                 augmented_query += _V22_ASK_NOTE if v22_flow else _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(
