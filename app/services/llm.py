@@ -2203,22 +2203,12 @@ _V24_STARS_NOTE = (
 # "you are not alone, I will show you the way", "ask when it happened" and "a choice of two".
 _V24_EARLY_NOTE = "\n\n[UNDERSTAND THEIR PROBLEM: no verse, no practice yet. Follow EARLY IN THE CHAT.]"
 
-# V24 "make it your own" (Aryaman 2026-10-27): the two replies came out alike (both ended "Will you
-# try … today?" and both said "what is not in your hands is in mine"). Each now has its own job and
-# its own kind of closing question.
-_V24_TALK = {
-    "step": ("give ONE small inward step for this week, from your word, tied to what they told you. "
-             "Tell them once, in new words, that you will not leave them alone. End with ONE question "
-             "asking whether they will do this step."),
-    "control": ("do NOT give another step and do NOT ask whether they will do or try anything. Show "
-                "them, through your word, which part of this is in their hands and which part is in "
-                "yours. End with ONE question asking what they will place in your hands."),
-}
-_V24_TALK_EXTRA = (
-    " Do not repeat any sentence, promise or question from your earlier replies, in any wording. "
-    "Advice is inward only: their own heart, strength, duty or faith in you. Never anything to do or "
-    "say toward another person, and the closing question never names another person."
-)
+# V24 "make it your own" (Aryaman 2026-10-29): the two replies after the verse explain the verse for
+# their life; no advice, no step, no task (the practice is the only thing to do). That voice lives in
+# the prompt's AFTER YOUR VERSE section. The code says only which of the two replies this is.
+_V24_TALK_ORDER = {"step": "1", "control": "2"}
+_V24_TALK_NOTE = ("\n\n[YOUR WORD IS GIVEN: make it your own, reply {n} of 2. No new verse, no practice. "
+                  "Follow AFTER YOUR VERSE.]")
 
 _LONG_DASH_END = re.compile(r"\s*[—–]\s*$")
 _LONG_DASH_MID = re.compile(r"\s*(?:—|\s–)\s*(\S)")
@@ -2262,10 +2252,7 @@ def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
     if base == chat_flow.C_VERSE:
         return _V23_VERSE_GOAL_KNOWN if goal_known else _V23_VERSE_GOAL_UNKNOWN
     if base == chat_flow.V_TALK and v24:
-        talk = _V24_TALK.get(suf, _V24_TALK["step"])
-        return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + talk
-                + " If they asked something, answer it first; if they shared something new and heavy, "
-                "stay with that instead. No new verse, no practice." + _V24_TALK_EXTRA + "]")
+        return _V24_TALK_NOTE.format(n=_V24_TALK_ORDER.get(suf, "1"))
     if base == chat_flow.V_TALK:
         talk = _V22_TALK.get(suf, _V22_TALK["step"])
         return ("\n\n[YOUR WORD IS GIVEN — now make it theirs: " + talk
@@ -3842,7 +3829,8 @@ class LLMService:
                     "Never a second practice on your own. No new verse.]")
             if (ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN)
                     and not (v24_flow and chat_flow.base_stage(stage_used) in (chat_flow.PRACTICE,
-                                                                               chat_flow.V_ASK))):
+                                                                               chat_flow.V_ASK,
+                                                                               chat_flow.V_TALK))):
                 augmented_query += _V22_ASK_NOTE if v22_flow else _ASK_NOTE
         elif stage_used is not None:
             augmented_query += _STAGE_DIRECTIVES[stage_used].replace(

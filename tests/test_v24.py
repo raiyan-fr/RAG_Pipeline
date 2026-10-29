@@ -1225,13 +1225,15 @@ def test_v24_no_long_dash(line, want):
     assert llm._v24_no_long_dash(line) == want
 
 
-def test_v24_make_it_your_own_replies_have_different_jobs_and_questions():
+def test_v24_make_it_your_own_notes_say_only_the_step():
+    # Aryaman 2026-10-29: after the verse, no advice, step or task; the voice is in the prompt.
     step = llm._v23_note(chat_flow.V_TALK, "step", None, "krishna", True, v24=True)
     control = llm._v23_note(chat_flow.V_TALK, "control", None, "krishna", True, v24=True)
-    assert "whether they will do this step" in step and "in their hands" not in step
-    assert "do NOT ask whether they will do or try anything" in control
-    assert "what they will place in your hands" in control
-    assert "Do not repeat any sentence, promise or question" in step and "Do not repeat" in control
+    assert "reply 1 of 2" in step and "reply 2 of 2" in control
+    for note in (step, control):
+        assert "Follow AFTER YOUR VERSE" in note
+        assert not any(x in note.lower() for x in ("step for this week", "will do", "place in your hands",
+                                                   "advice is inward", "in their hands"))
     assert llm._v23_note(chat_flow.V_TALK, "step", None, "krishna", True) != step      # V23 unchanged
 
 
@@ -1288,3 +1290,14 @@ async def test_v24_early_replies_get_only_the_step_from_code(env):
 def test_v23_early_notes_are_unchanged():
     note = llm._v23_note(chat_flow.V_ASK, chat_flow.V_ASK_FIRST, None, "krishna", False)
     assert "you are here, they are not alone and you will show them the way" in note
+
+
+@pytest.mark.asyncio
+async def test_v24_make_it_your_own_reply_as_gemini_receives_it(env):
+    # His panel chat after the verse: "I want to stop figthing".
+    hist = _chat("en", _FULL[:3])
+    _, sr, gem = await _turn("I want to stop figthing", hist, lang="en")
+    assert sr["stage"] == "v_talk:step" and gem.calls == 1
+    sent = gem.last_messages[-1]["content"]
+    assert "Follow AFTER YOUR VERSE" in sent
+    assert not any(x in sent for x in ("step for this week", "whether they will do", "easy to answer in a few words"))
