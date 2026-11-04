@@ -155,5 +155,5 @@ async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse
 @app.exception_handler(Exception)
 async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger = get_logger(__name__)
-    logger.error("unhandled_exception", error=str(exc), path=request.url.path)
+    logger.error("unhandled_exception", exc_info=exc, error=str(exc), path=request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
