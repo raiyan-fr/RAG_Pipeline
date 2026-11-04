@@ -744,6 +744,47 @@ def test_the_endpoint_runs_the_reader_before_the_reply_once_and_tags_the_reply(m
     assert assistant["issue_id"] == rec["issue_id"] and assistant["stage"] == chat_flow.R_OPEN
 
 
+def test_the_return_open_signal_makes_the_god_speak_first_on_a_return(monkeypatch):
+    monkeypatch.setenv("ISSUE_MEMORY_ENABLED", "true")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    rec = old_issue()
+    db, hist, llm_ = seeded(rec), WSHistoryIssue(), V25LLM()
+    with ws_app(hist, llm_, db) as app:
+        frames = ws_say(app, query="__return_open__")
+    assert llm_.read_calls == 0                                                   # nothing to read yet
+    assert any(f["type"] == "token" for f in frames)
+    assert [m["role"] for m in hist.messages] == ["assistant"]                    # the signal is never stored
+    assert hist.messages[0]["stage"] == chat_flow.R_OPEN and hist.messages[0]["issue_id"] == rec["issue_id"]
+
+
+def test_the_return_open_signal_is_silent_without_a_return(monkeypatch):
+    monkeypatch.setenv("ISSUE_MEMORY_ENABLED", "true")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    # no record at all, and the switch off: only "done", nothing stored, no model call
+    db, hist, llm_ = seeded(), WSHistoryIssue(), V25LLM()
+    with ws_app(hist, llm_, db) as app:
+        frames = ws_say(app, query="__return_open__")
+    assert [f["type"] for f in frames] == ["done"] and hist.messages == []
+    db, hist, llm_ = seeded(old_issue()), WSHistoryIssue(), V25LLM(active=False)
+    with ws_app(hist, llm_, db) as app:
+        frames = ws_say(app, query="__return_open__")
+    assert [f["type"] for f in frames] == ["done"] and hist.messages == []
+
+
+def test_may_open_needs_the_opening_step_and_a_full_gap():
+    from datetime import timedelta
+    rec = {"last_activity_at": NOW - timedelta(hours=7)}
+    good = {"mode": "return", "stage": chat_flow.R_OPEN, "issue": rec}
+    assert return_flow.may_open(good, NOW) is True
+    assert return_flow.may_open(None, NOW) is False
+    assert return_flow.may_open({**good, "mode": "first"}, NOW) is False
+    assert return_flow.may_open({**good, "stage": chat_flow.C_VERSE}, NOW) is False
+    recent = {**good, "issue": {"last_activity_at": NOW - timedelta(hours=2)}}
+    assert return_flow.may_open(recent, NOW) is False
+
+
 def test_the_endpoint_gives_the_verse_step_one_unused_passage_from_a_problem_based_search(monkeypatch):
     monkeypatch.setenv("ISSUE_MEMORY_ENABLED", "true")
     from app.config import get_settings

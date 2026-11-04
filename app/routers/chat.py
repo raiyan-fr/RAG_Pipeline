@@ -79,6 +79,10 @@ _MEMORY_WAIT_S = 3.5
 
 # V22: the app sends this when a chat opens, so the god speaks first.
 OPEN_SIGNAL = "__open__"
+# The app sends this when a chat opens and the god should speak first ONLY if this is a return
+# (return_flow.may_open). Otherwise nothing is said, nothing is saved, only "done" comes back,
+# so a first chat stays exactly as it is and the app keeps its own welcome bubble.
+RETURN_OPEN_SIGNAL = "__return_open__"
 
 
 async def _record_safety_event(
@@ -190,7 +194,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # sends OPEN_SIGNAL instead of a user message. The god answers with its
                 # locked greeting (greeting bank); the signal itself is never stored as a
                 # user message. Profiles before V22 just see a plain "namaste".
-                opening = query == OPEN_SIGNAL
+                return_open = query == RETURN_OPEN_SIGNAL
+                opening = return_open or query == OPEN_SIGNAL
                 if opening:
                     query = "namaste"
                 session_id = data.get("session_id", "").strip()
@@ -361,6 +366,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         )
                 except Exception as exc:  # noqa: BLE001 — never block a turn on planning
                     logger.warning("v25_plan_failed", error=type(exc).__name__)
+                if return_open and not return_flow.may_open(ret):
+                    await websocket.send_text(WSDoneMessage().model_dump_json())
+                    continue
                 if ret and history and uid and god:
                     # The return chat has its memory in the prompt on every turn of the visit.
                     devotee_note, devotee_last_seen, devotee_lang = await devotee_memory.get_memory_record(

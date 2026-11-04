@@ -178,6 +178,16 @@ def _tagged_flow(history: list[dict], issue_id: str) -> tuple[list[dict], list[s
     return replies, users
 
 
+def may_open(plan: dict | None, now: datetime | None = None) -> bool:
+    """May the god speak first when a chat opens? Only on a return: the return flow has this
+    problem at its opening step and the person has been away for a full visit gap. Switch off,
+    no record, a sensitive chat or a failure all come here as plan=None: the god stays silent."""
+    if not plan or plan.get("mode") != "return" or plan.get("stage") != chat_flow.R_OPEN:
+        return False
+    last = (plan.get("issue") or {}).get("last_activity_at")
+    return (now or datetime.now(timezone.utc)) - di._aware(last) >= di.RETURN_GAP
+
+
 async def plan_turn(db, uid: str, god: str, session_id: str, history: list[dict], query: str,
                     read_fn, *, opening: bool = False, now: datetime | None = None) -> dict | None:
     """The plan for one turn under v25, or None = nothing to change: no records, or
