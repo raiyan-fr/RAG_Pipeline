@@ -1,8 +1,11 @@
 name: CI Tests — RAG Engine
 
 on:
+  # deploy.yml runs this workflow itself and waits for it, so `deployment` is
+  # skipped here to avoid running everything twice.
+  workflow_call:
   push:
-    branches: ["**"]
+    branches-ignore: [deployment]
     tags-ignore:
       - "v*"
   pull_request:
