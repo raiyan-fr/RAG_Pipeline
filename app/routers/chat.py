@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.config import get_settings
 from app.dependencies import (
     get_chat_history_service,
     get_firestore_client,
@@ -55,7 +56,9 @@ from app.models.schemas import (
     WSSuggestionsMessage,
     WSTokenMessage,
 )
-from app.services import astro_text, chat_settings_service, devotee_memory, devotee_profile, safety
+from app.services import (
+    astro_text, chat_settings_service, devotee_issues, devotee_memory, devotee_profile, safety,
+)
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
     _sanitize_response_citations,
@@ -487,8 +490,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # a role-order flip on reconstruction.
                 if not opening:
                     await history_svc.add_message(session_id, "user", query)
+                # The ids of the sources sent with this reply, saved only when there were
+                # some (V25 problem memory records which passage a verse came from).
+                source_ids = [c.chunk_id for c in chunks]
                 await history_svc.add_message(
-                    session_id, "assistant", answer, stage=stage_result.get("stage")
+                    session_id, "assistant", answer, stage=stage_result.get("stage"),
+                    **({"source_ids": source_ids} if source_ids else {}),
                 )
 
                 # Background: refresh THIS deity's memory of the devotee (problems,
@@ -527,6 +534,17 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         memory_tasks.append(asyncio.create_task(devotee_profile.update_facts(
                             db, uid, god, convo, llm_svc.summarize_memory_note,
                             devotee_memory._today_ist().isoformat(),
+                        )))
+                    # V25 Phase A, SILENT: problem records (devotee_issues). Nothing reads
+                    # them yet, so no reply, stage or greeting depends on this. It runs
+                    # here, after the reply and the history write, so it cannot delay a
+                    # reply; any failure is logged and does nothing. Kill switch:
+                    # settings.issue_memory_enabled.
+                    if get_settings().issue_memory_enabled:
+                        memory_tasks.append(asyncio.create_task(devotee_issues.process_turn(
+                            db, uid, god, session_id, history, query, answer,
+                            stage_result.get("stage"), source_ids,
+                            getattr(llm_svc, "read_issue_message", None), opening=opening,
                         )))
 
                 # Suggested follow-up queries — bounded so a hung call never

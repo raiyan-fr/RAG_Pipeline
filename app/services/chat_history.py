@@ -4,12 +4,17 @@
 #
 # Firestore path: chat_sessions/{session_id}/messages/{auto_id}
 # Each message doc: { role: "user"|"assistant", content: str, timestamp: datetime,
-#                      stage: str|None }
+#                      stage: str|None, source_ids?: [str] }
 # "stage" (assistant messages only) records which chat_flow stage
 # (understand/wisdom/listen/practice) produced that reply, so the next turn's
 # chat_flow.decide_stage() can read it directly instead of re-parsing the
 # reply text for a verse. None on user messages and on rows written before
 # this field existed — decide_stage() falls back to verse detection for those.
+#
+# "source_ids" (assistant messages only, optional): the chunk ids of the scripture
+# sources sent with that reply. Written ONLY when there were sources, so rows
+# without it (every older row, and every reply that had none) stay valid. V25
+# problem memory reads it to record which passage a verse came from.
 #
 # get_history(session_id): returns the last max_history_turns*2 messages, ordered by timestamp.
 # add_message(session_id, role, content): appends a new message doc (auto-ID).
@@ -65,23 +70,26 @@ class ChatHistoryService:
             return []
 
     async def add_message(
-        self, session_id: str, role: str, content: str, stage: str | None = None
+        self, session_id: str, role: str, content: str, stage: str | None = None,
+        source_ids: list[str] | None = None,
     ) -> None:
         """Append a message to the session history. `stage` is the chat_flow
         stage that produced this reply (assistant messages only; see module
-        docstring)."""
+        docstring). `source_ids` (optional) are the ids of the sources sent with
+        this reply; the field is only stored when there are some."""
         try:
             msgs_ref = (
                 self._session_ref(session_id).collection("messages")
             )
-            await msgs_ref.add(
-                {
-                    "role": role,
-                    "content": content,
-                    "timestamp": datetime.utcnow(),
-                    "stage": stage,
-                }
-            )
+            doc = {
+                "role": role,
+                "content": content,
+                "timestamp": datetime.utcnow(),
+                "stage": stage,
+            }
+            if source_ids:
+                doc["source_ids"] = list(source_ids)
+            await msgs_ref.add(doc)
         except Exception as exc:
             logger.error(
                 "history_write_failed",

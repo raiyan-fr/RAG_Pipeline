@@ -24,6 +24,7 @@
 """Per-(devotee, deity) cross-session memory: store, retrieve, summarise."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from google.cloud.firestore_v1 import AsyncClient
@@ -38,6 +39,10 @@ logger = get_logger(__name__)
 MEMORY_MAX_CHARS = 1200
 
 _COLLECTION = "devotee_memory"
+# V25 problem records and their silent run log live in the same database. Named
+# here (not imported from devotee_issues, which imports this module) so account
+# deletion can clear them with the note.
+_ISSUE_COLLECTIONS = ("devotee_issues", "devotee_issue_labels")
 
 
 def _doc_id(uid: str, god: str) -> str:
@@ -86,23 +91,36 @@ async def set_memory(db: AsyncClient, uid: str, god: str, memory: str, lang: str
 
 async def delete_memory(db: AsyncClient, uid: str, god: str | None = None) -> None:
     """Account-deletion cleanup. With a god, delete that one note; without,
-    delete every deity's note for this devotee. MUST be wired into the
-    account-deletion path, because this DB is not the one the server erases."""
+    delete every deity's note for this devotee. The V25 problem records
+    (`devotee_issues`) and their run log (`devotee_issue_labels`) go with it, for
+    the same scope. MUST be wired into the account-deletion path, because this DB
+    is not the one the server erases."""
     if not uid:
         return
+    god_key = (god or "").strip().lower()
     try:
         if god:
             await _ref(db, uid, god).delete()
-            return
-        # All deities for this uid. Match on the uid field every note carries
-        # (set_memory): Firestore rejects a __name__ range given as plain strings
-        # ("400 __key__ filter value must be a Key"), and the except below
-        # swallowed that, so account deletion silently removed nothing.
-        stream = db.collection(_COLLECTION).where(filter=FieldFilter("uid", "==", uid)).stream()
-        async for doc in stream:
-            await doc.reference.delete()
+        else:
+            # All deities for this uid. Match on the uid field every note carries
+            # (set_memory): Firestore rejects a __name__ range given as plain strings
+            # ("400 __key__ filter value must be a Key"), and the except below
+            # swallowed that, so account deletion silently removed nothing.
+            stream = db.collection(_COLLECTION).where(filter=FieldFilter("uid", "==", uid)).stream()
+            async for doc in stream:
+                await doc.reference.delete()
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_memory_delete_failed", uid=uid, god=god, error=str(exc))
+    # Each collection on its own, so one failure never leaves the others behind.
+    for name in _ISSUE_COLLECTIONS:
+        try:
+            query = db.collection(name).where(filter=FieldFilter("uid", "==", uid))
+            if god_key:
+                query = query.where(filter=FieldFilter("god", "==", god_key))
+            async for doc in query.stream():
+                await doc.reference.delete()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("devotee_issues_delete_failed", uid=uid, god=god, collection=name, error=str(exc))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -132,6 +150,10 @@ Rules:
 - Record ONLY what the devotee actually said or what the deity actually gave — never invent or infer.
 - Drop ONGOING items marked resolved more than 30 days before today.
 - Do NOT record anything about self-harm or a crisis — leave that out of the note entirely.
+- REMEDIES status: write "done" ONLY if the devotee said they have ALREADY done it. Agreeing to start is "not yet known, agreed to start YYYY-MM-DD".
+- A plan stays a plan: never write that the devotee started or did something unless they said it already happened.
+- REMEDIES lists only chants, pujas, practices or verses the deity gave. A wish or a hope goes in NOTES.
+- Write each fact once. If a line already says it, do not write it again. Write each section heading once.
 - Plain factual lines. No flourish, no advice, no scripture.
 - Keep it under 1000 characters; if over, shorten NOTES first, then the oldest items.
 - Return ONLY the rewritten note, nothing else.
@@ -160,6 +182,56 @@ def should_update(convo: list[dict], stage: str | None) -> bool:
     return n >= 2 and n % 2 == 0
 
 
+# ── Note clean-up (code, after the model answers) ────────────────────────────
+# The summariser sometimes repeats a section heading ("ONGOING:" twice) or writes
+# the same NOTES line several times. The prompt rules ask it not to; this makes it so.
+_SECTIONS = ("PERSON", "ONGOING", "REMEDIES", "NOTES")
+_HEADER_RE = re.compile(r"^\s*(PERSON|ONGOING|REMEDIES|NOTES)\s*:\s*(.*)$", re.IGNORECASE)
+
+
+def _norm_line(line: str) -> str:
+    return " ".join(line.lower().split())
+
+
+def tidy_note(note: str) -> str:
+    """One section per heading, in the fixed order (PERSON, ONGOING, REMEDIES,
+    NOTES); duplicate lines dropped (case-insensitive, whitespace-normalised).
+    Lines before any heading stay at the top."""
+    pre: list[str] = []
+    by_section: dict[str, list[str]] = {name: [] for name in _SECTIONS}
+    current = pre
+    for raw in (note or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = _HEADER_RE.match(line)
+        if m:
+            current = by_section[m.group(1).upper()]
+            line = m.group(2).strip()
+            if not line:
+                continue
+        current.append(line)
+
+    seen: set[str] = set()
+
+    def keep(lines: list[str]) -> list[str]:
+        out = []
+        for ln in lines:
+            key = _norm_line(ln)
+            if key not in seen:
+                seen.add(key)
+                out.append(ln)
+        return out
+
+    out_lines = keep(pre)
+    for name in _SECTIONS:
+        lines = keep(by_section[name])
+        if lines:
+            out_lines.append(f"{name}: {lines[0]}")
+            out_lines.extend(lines[1:])
+    return "\n".join(out_lines)
+
+
 async def build_note(existing: str, history: list[dict], summarize_fn, today: date) -> str:
     """Rewrite the note from this session's messages. No database — lang_eval uses
     this directly to test two visits without writing to Firestore."""
@@ -172,7 +244,7 @@ async def build_note(existing: str, history: list[dict], summarize_fn, today: da
         f"LATEST CONVERSATION:\n{transcript}\n\n"
         f"Rewrite the note now."
     )
-    note = ((await summarize_fn(MEMORY_SUMMARY_PROMPT, user_text)) or "").strip()
+    note = tidy_note(((await summarize_fn(MEMORY_SUMMARY_PROMPT, user_text)) or "").strip())
     if len(note) > MEMORY_MAX_CHARS:
         note = note[:MEMORY_MAX_CHARS].rsplit("\n", 1)[0]
     return note

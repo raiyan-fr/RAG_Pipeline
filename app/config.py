@@ -153,6 +153,15 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("VERTEX_SUGGESTIONS_MODEL"),
     )
 
+    # V25 Phase A kill switch: the silent problem-memory reader (devotee_issues).
+    # True (default) = the reader runs in the background after each reply and
+    # writes `devotee_issues`; False = it does nothing at all. It never changes
+    # a reply either way.
+    issue_memory_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("ISSUE_MEMORY_ENABLED"),
+    )
+
     @field_validator("suggestions_provider", "vertex_suggestions_model", mode="before")
     @classmethod
     def _coerce_blank_suggestions_env(cls, value: object, info) -> object:

@@ -3066,6 +3066,29 @@ class LLMService:
                     ms=round((time.monotonic() - t0) * 1000))
         return answer
 
+    async def read_issue_message(self, prompt: str) -> str | None:
+        """V25 Phase A problem reader: the raw text the helper model returns for
+        devotee_issues.ISSUE_READER_PROMPT (already filled in), or None on any
+        failure. Same helper model and short timeout as read_reply (the "memory"
+        slot). Parsing and validation are the caller's (devotee_issues.parse_reader).
+        Never logs the prompt or the reply: they hold the person's words."""
+        if not (prompt or "").strip():
+            return None
+        try:
+            provider, model = await self._aux_target("memory")
+        except Exception:  # noqa: BLE001
+            return None
+        if provider is None:
+            return None
+        try:
+            return await asyncio.wait_for(
+                provider.complete(messages=[{"role": "user", "content": prompt}], model=model, timeout=3.0),
+                timeout=3.5,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("issue_reader_call_failed", error=type(exc).__name__)
+            return None
+
     async def plan_v20_turn(
         self,
         query: str,

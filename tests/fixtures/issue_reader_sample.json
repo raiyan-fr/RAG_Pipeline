@@ -1,0 +1,4 @@
+[
+  {"language": "en", "problems": [{"id": "i1", "status": "open", "summary": "job search is wearing me down", "points": [{"id": "p1", "kind": "plan", "text": "will chant every morning before applying"}]}], "practice": {"issue": "i1", "text": "Chant Om Namah Shivaya 11 times each morning."}, "god_message": "How have things been since we last spoke?", "person_message": "My brother had an accident yesterday and I am very scared.", "expected": {"new": true}},
+  {"language": "hinglish", "problems": [{"id": "i1", "status": "open", "summary": "job search is wearing me down", "points": []}], "practice": null, "god_message": "Kaisa chal raha hai sab?", "person_message": "Interview ke baad abhi tak koi call nahi aaya, thoda tension hai.", "expected": {"new": false}}
+]
