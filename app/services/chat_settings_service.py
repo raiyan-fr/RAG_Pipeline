@@ -12,8 +12,8 @@
 #
 # Firestore location:
 #   runtime_config/chat_settings   — one doc, shape:
-#     { "test": {rag_enabled, show_verse_numbers},
-#       "live": {rag_enabled, show_verse_numbers},
+#     { "test": {rag_enabled, show_verse_numbers, return_chat_enabled},
+#       "live": {rag_enabled, show_verse_numbers, return_chat_enabled},
 #       updated_at, updated_by }
 #
 # Flags (per scope):
@@ -23,6 +23,9 @@
 #       field cleanly switches the whole pipeline for that scope.
 #   show_verse_numbers (bool, default True) — False → strip the chapter.verse
 #       number from citation lines before display.
+#   return_chat_enabled (bool, default OFF for live, ON for test) — a returning
+#       person gets the return chat (return_flow.py) on whichever profile is live.
+#       Works on every profile that runs the V23 flow; older profiles ignore it.
 #
 # resolve_*(db, scope) — selectors called on each chat turn, cached in-process for
 #   _CACHE_TTL_SECONDS; any write busts the cache. Fails safe to defaults on any
@@ -45,7 +48,9 @@ RUNTIME_COLLECTION = "runtime_config"
 SETTINGS_DOC = "chat_settings"
 
 SCOPES = ("test", "live")
-_DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True}
+_DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False}
+# The panel preview tries the return chat before real users do.
+_SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
 # Short TTL: changes rarely (manual panel action) but is read on every chat turn.
 _CACHE_TTL_SECONDS = 5.0
@@ -65,7 +70,7 @@ def _iso(val: Any) -> Optional[str]:
     return str(val)
 
 
-def _coerce_scope(raw: Any, legacy: Optional[dict] = None) -> dict[str, bool]:
+def _coerce_scope(raw: Any, legacy: Optional[dict] = None, scope: Optional[str] = None) -> dict[str, bool]:
     """Normalise one scope's stored map into the full flag set, filling defaults.
     `legacy` supplies pre-scope flat fields (older doc shape) as a fallback."""
     raw = raw if isinstance(raw, dict) else {}
@@ -77,7 +82,7 @@ def _coerce_scope(raw: Any, legacy: Optional[dict] = None) -> dict[str, bool]:
         elif key in legacy:  # migrate a flat legacy field into this scope
             out[key] = bool(legacy[key])
         else:
-            out[key] = default
+            out[key] = _SCOPE_DEFAULTS.get(scope or "", {}).get(key, default)
     return out
 
 
@@ -89,8 +94,8 @@ async def get_settings(db: AsyncClient) -> dict[str, Any]:
     # controlling real users; the test scope just starts at defaults.
     legacy = {k: data[k] for k in _DEFAULTS if k in data}
     return {
-        "test": _coerce_scope(data.get("test")),
-        "live": _coerce_scope(data.get("live"), legacy=legacy),
+        "test": _coerce_scope(data.get("test"), scope="test"),
+        "live": _coerce_scope(data.get("live"), legacy=legacy, scope="live"),
         "updated_at": _iso(data.get("updated_at")),
         "updated_by": data.get("updated_by"),
     }
@@ -102,6 +107,7 @@ async def update_settings(
     *,
     rag_enabled: Optional[bool] = None,
     show_verse_numbers: Optional[bool] = None,
+    return_chat_enabled: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -116,6 +122,8 @@ async def update_settings(
         doc_data[scope]["rag_enabled"] = bool(rag_enabled)
     if show_verse_numbers is not None:
         doc_data[scope]["show_verse_numbers"] = bool(show_verse_numbers)
+    if return_chat_enabled is not None:
+        doc_data[scope]["return_chat_enabled"] = bool(return_chat_enabled)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -126,6 +134,7 @@ async def update_settings(
         scope=scope,
         rag_enabled=rag_enabled,
         show_verse_numbers=show_verse_numbers,
+        return_chat_enabled=return_chat_enabled,
         by=by,
     )
     return await get_settings(db)
@@ -139,7 +148,7 @@ async def resolve_settings(db: AsyncClient, scope: str) -> dict[str, bool]:
     if _cache["value"] is None or now >= _cache["expires_at"]:
         try:
             s = await get_settings(db)
-            value = {sc: _coerce_scope(s.get(sc)) for sc in SCOPES}
+            value = {sc: _coerce_scope(s.get(sc), scope=sc) for sc in SCOPES}
         except Exception as exc:  # noqa: BLE001
             logger.warning("chat_settings_resolve_failed_using_defaults", error=str(exc))
             value = {sc: dict(_DEFAULTS) for sc in SCOPES}
@@ -155,3 +164,8 @@ async def resolve_rag_enabled(db: AsyncClient, scope: str = "live") -> bool:
 
 async def resolve_show_verse_numbers(db: AsyncClient, scope: str = "live") -> bool:
     return (await resolve_settings(db, scope))["show_verse_numbers"]
+
+
+async def resolve_return_chat_enabled(db: AsyncClient, scope: str = "live") -> bool:
+    """The return chat switch for a scope. A settings failure leaves it off."""
+    return (await resolve_settings(db, scope))["return_chat_enabled"]

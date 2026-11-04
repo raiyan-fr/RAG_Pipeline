@@ -301,17 +301,6 @@ PROFILES = {
         augmented=V20_AUGMENTED_TEMPLATE,
         greeting=V20_GREETING_TEMPLATE,
     ),
-    # v21 to v24 are not defined in this file: they are copies made in the admin panel. v25 is the same, so
-    # this entry is only a placeholder that holds the id and the description. Do not run it for real: copy v23
-    # in the panel to make the v25 prompt text, then keep this description.
-    "v25": _profile_record(
-        name="V25 (V23 + return chat)", type_="base", users="all",
-        desc="V25 (Aryaman 2026-11-04) = V23 exactly for a first chat. When the person comes back to a problem the god already knows (records in devotee_issues, Phase A), a small reader runs BEFORE the reply and code picks the step: ask how things are, a new verse each visit, ask how their practice is going, invite them back, then keep helping. A new problem goes back to the first-chat flow. Code: llm._V25_PROFILES, return_flow.py, chat_flow.decide_return_stage. INACTIVE; the prompt text is a placeholder, copy v23 in the panel.",
-        active=False,
-        system_prompt=V20_SYSTEM_PROMPT,
-        augmented=V20_AUGMENTED_TEMPLATE,
-        greeting=V20_GREETING_TEMPLATE,
-    ),
 }
 
 

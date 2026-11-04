@@ -146,7 +146,7 @@ def test_v23_has_its_own_god_file_copies_and_v22_keeps_its_own():
 
 def test_v23_profile_sets():
     assert "v23" in llm._V22_PROFILES and "v23" in llm._V21_PROFILES and "v23" in llm._V20_PROFILES
-    assert llm._V23_PROFILES == frozenset({"v23", "v25"})
+    assert llm._V23_PROFILES == frozenset({"v23"})
     assert "v23" not in {"v22", "v22-3q"}
 
 

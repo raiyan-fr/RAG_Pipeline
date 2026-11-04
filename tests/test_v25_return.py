@@ -1,4 +1,4 @@
-"""V25 Phase B: the return chat (profile v25, OFF until Aryaman switches it on).
+"""The return chat, on every V23-flow profile, OFF for users until the live switch is on.
 
 Mocks and an in-memory fake Firestore only: nothing here touches Firestore, Google or a model.
 Covers decide_return_stage row by row (and that different answers give different paths), what a
@@ -265,7 +265,7 @@ async def test_a_new_problem_at_the_start_runs_the_first_chat_flow_and_leaves_th
     p = await plan(db, reader, [], "my father is in hospital, I am scared")
     assert p["mode"] == "first" and p["issue_id"] != old["issue_id"] and p["flow_replies"] == []
     svc = _service([FakeProvider("gemini")])
-    stage = svc.v23_stage("my father is in hospital, I am scared", [], {"profile": "v25", "card": None, "ret": p})
+    stage = svc.v23_stage("my father is in hospital, I am scared", [], {"profile": "v23", "card": None, "ret": p})
     assert chat_flow.base_stage(stage) == chat_flow.V_ASK                       # the first-chat formula, from the top
     await di.process_turn(db, UID, GOD, "s2", [], "my father is in hospital, I am scared", "reply", stage, [],
                           reader, now=NOW, pre_read=p["pre_read"], target_id=p["issue_id"])
@@ -288,13 +288,13 @@ async def test_a_new_problem_mid_chat_gets_its_own_verse_and_practice_flow_even_
     p = await plan(db, reader, h, "also my sister's wedding needs money, I cannot arrange it", now=NOW + timedelta(minutes=10))
     assert p["mode"] == "first" and p["flow_replies"] == []
     svc = _service([FakeProvider("gemini")])
-    ctx = {"profile": "v25", "card": None, "ret": p}
+    ctx = {"profile": "v23", "card": None, "ret": p}
     first = svc.v23_stage("also my sister's wedding needs money", h, ctx)
     assert chat_flow.base_stage(first) == chat_flow.V_ASK
     # walk the new problem's own replies until its verse arrives; the old problem's verse does not count
     nid, replies, users, stages = p["issue_id"], [], [], []
     for i in range(6):
-        ctx = {"profile": "v25", "card": None, "ret": {**p, "flow_replies": list(replies), "flow_user_msgs": list(users)}}
+        ctx = {"profile": "v23", "card": None, "ret": {**p, "flow_replies": list(replies), "flow_user_msgs": list(users)}}
         stage = svc.v23_stage("it is about money and I am worried sick, what can I do", h, ctx)
         stages.append(chat_flow.base_stage(stage))
         replies.append({"content": VERSE_TEXT if stage == chat_flow.C_VERSE else "words", "stage": stage})
@@ -476,7 +476,7 @@ MEMORY_NOTE = "PERSON: Raju, works at a bank; father Sunil\nONGOING: job search\
 async def return_turn(rec, history, query, reading, reply, session="s2", now=NOW, chunks_=None, **kw):
     db = seeded(rec)
     p = await plan(db, Reader(reading), history, query, session=session, now=now)
-    out, sr, prov = await run("v25", query, history, reply, ret=p, chunks_=chunks_,
+    out, sr, prov = await run("v23", query, history, reply, ret=p, chunks_=chunks_,
                               memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=2), **kw)
     return p, out, sr, prov
 
@@ -493,7 +493,7 @@ async def test_flow_and_problem_help_a_whole_return_visit_for_one_person():
         now += timedelta(minutes=2)
         p = await plan(db, Reader(reading), h, q, now=now)
         text = "A reply that ends with one question?"
-        out, sr, _ = await run("v25", q, h, VERSE_TEXT + "\nWhat do you feel?" if p["stage"] == chat_flow.C_VERSE else text, ret=p)
+        out, sr, _ = await run("v23", q, h, VERSE_TEXT + "\nWhat do you feel?" if p["stage"] == chat_flow.C_VERSE else text, ret=p)
         stages.append(sr["stage"])
         h += [{"role": "user", "content": q, "timestamp": now},
               {"role": "assistant", "content": out, "stage": sr["stage"], "issue_id": p["issue_id"], "timestamp": now}]
@@ -577,7 +577,7 @@ async def test_a_new_practice_comes_from_the_map_only_when_asked_and_names_what_
 async def test_the_three_new_steps_are_exactly_what_the_model_returned_with_nothing_added(stage, reply):
     ret = {"mode": "return", "stage": stage, "issue_id": "i1", "point": "the interview", "practice": "Chant Om",
            "given": "none", "facts": "THE PROBLEM IN HAND: job"}
-    out, sr, prov = await run("v25", "namaste", [], reply, ret=ret)
+    out, sr, prov = await run("v23", "namaste", [], reply, ret=ret)
     assert out == reply and sr["stage"] == stage
     note = prov.last_messages[-1]["content"]
     expected = {
@@ -595,7 +595,7 @@ async def test_the_three_new_steps_are_exactly_what_the_model_returned_with_noth
 async def test_no_greeting_bank_line_for_a_return_even_with_an_empty_memory_note():
     ret = {"mode": "return", "stage": chat_flow.R_OPEN, "issue_id": "i1", "point": "the interview", "practice": "",
            "given": "none", "facts": "THE PROBLEM IN HAND: job"}
-    out, sr, prov = await run("v25", "namaste", [], "How are you and the interview?", ret=ret)
+    out, sr, prov = await run("v23", "namaste", [], "How are you and the interview?", ret=ret)
     assert prov.calls == 1 and out == "How are you and the interview?"
 
 
@@ -610,7 +610,7 @@ V23_HISTORY = [{"role": "assistant", "content": "Namaste. What weighs on you?", 
 async def test_a_first_chat_under_v25_is_a_v23_chat_exactly():
     a_out, a_sr, a_prov = await run("v23", "I lost two shops", V23_HISTORY, "I hear you. What happened then?",
                                     memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=3))
-    b_out, b_sr, b_prov = await run("v25", "I lost two shops", V23_HISTORY, "I hear you. What happened then?",
+    b_out, b_sr, b_prov = await run("v23", "I lost two shops", V23_HISTORY, "I hear you. What happened then?",
                                     memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=3))
     assert a_out == b_out
     assert {k: v for k, v in a_sr.items() if k != "profile"} == {k: v for k, v in b_sr.items() if k != "profile"}
@@ -646,16 +646,24 @@ def test_the_v24_notes_are_untouched_and_the_new_notes_are_only_the_three():
 
 
 @pytest.mark.asyncio
-async def test_the_profile_flags_v25_is_built_on_v23_and_v24_never_plans_a_return():
-    assert "v25" not in llm._V24_PROFILES and "v25" in llm._V20_PROFILES and "v25" in llm._V23_FLOW_PROFILES
-    assert llm._V25_PROFILES == frozenset({"v25"}) and "v25" not in {"v24"}
+async def test_the_return_chat_follows_the_switch_on_every_v23_flow_profile(monkeypatch):
+    assert llm._RETURN_CHAT_PROFILES == frozenset({"v23", "v24"})
     svc = _service([FakeProvider("gemini")])
-    assert await svc.v25_active("v25") is True
-    assert await svc.v25_active("v24") is False and await svc.v25_active("v23") is False
-    # a v24 plan never carries a return plan, even if one is passed
-    plan_ = await svc.plan_v20_turn("hello there friend", [], uid=None, god=GOD, flow_profile_id="v24",
-                                    return_plan={"mode": "return", "stage": chat_flow.R_OPEN})
-    assert "ret" not in plan_
+    monkeypatch.setattr("app.dependencies.get_firestore_client", lambda: None)
+    async def on(_db, scope="live"):
+        return scope == "test"
+    monkeypatch.setattr("app.services.chat_settings_service.resolve_return_chat_enabled", on)
+    assert await svc.return_chat_on("v23", "test") is True and await svc.return_chat_on("v24", "test") is True
+    assert await svc.return_chat_on("v23", "live") is False                     # off for users by default
+    assert await svc.return_chat_on("v22", "test") is False                     # older flows never run it
+    # a plan on a V23-flow profile carries the return plan; an older profile never does
+    ret = {"mode": "return", "stage": chat_flow.R_OPEN}
+    for profile in ("v23", "v24"):
+        plan_ = await svc.plan_v20_turn("hello there friend", [], uid=None, god=GOD, flow_profile_id=profile,
+                                        return_plan=ret)
+        assert plan_["ret"] == ret
+    old = await svc.plan_v20_turn("hello there friend", [], uid=None, god=GOD, flow_profile_id="v22", return_plan=ret)
+    assert not old or "ret" not in old
 
 
 # ── the chat endpoint ─────────────────────────────────────────────────────────
@@ -680,7 +688,7 @@ class V25LLM:
         self.active, self.stage, self.read_calls, self.plan_kwargs, self.sent_chunks = active, stage, 0, None, None
         self.reader = Reader(raw_json(clarity="none"))
 
-    async def v25_active(self, flow_profile_id=None):
+    async def return_chat_on(self, flow_profile_id=None):
         return self.active
 
     async def read_issue_message(self, prompt):
@@ -689,7 +697,7 @@ class V25LLM:
 
     async def plan_v20_turn(self, query, history, uid=None, god=None, birth_frame=None, **kw):
         self.plan_kwargs = kw
-        return {"profile": "v25", "card": None, **({"ret": kw["return_plan"]} if kw.get("return_plan") else {})}
+        return {"profile": "v23", "card": None, **({"ret": kw["return_plan"]} if kw.get("return_plan") else {})}
 
     def retrieval_skip_reason(self, query, history, plan_):
         return None
@@ -697,7 +705,7 @@ class V25LLM:
     async def generate_stream(self, query, ctx_chunks, history, language, **kw):
         self.sent_chunks = ctx_chunks
         ret = (kw.get("v20_plan") or {}).get("ret")
-        kw["stage_result"].update({"memory": True, "stage": (ret or {}).get("stage") or "mood", "profile": "v25"})
+        kw["stage_result"].update({"memory": True, "stage": (ret or {}).get("stage") or "mood", "profile": "v23"})
         yield "How are things?"
 
     async def generate_suggestions(self, *a, **k):

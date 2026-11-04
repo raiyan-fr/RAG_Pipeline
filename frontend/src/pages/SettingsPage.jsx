@@ -32,8 +32,8 @@ export default function SettingsPage() {
   const [prodProfile, setProdProfile] = useState({ profile_id: null });
   const [festProfile, setFestProfile] = useState({ profile_id: null });
   const [chatSettings, setChatSettings] = useState({
-    test: { rag_enabled: true, show_verse_numbers: true },
-    live: { rag_enabled: true, show_verse_numbers: true },
+    test: { rag_enabled: true, show_verse_numbers: true, return_chat_enabled: true },
+    live: { rag_enabled: true, show_verse_numbers: true, return_chat_enabled: false },
   });
 
   async function loadAll() {
@@ -511,6 +511,12 @@ export default function SettingsPage() {
                      desc="Show chapter.verse on quoted verses (e.g. Bhagavad Gita 2.47)."
                      value={<Toggle on={!!chatSettings[scope].show_verse_numbers}
                                     onChange={() => toggleChatSetting(scope, "show_verse_numbers", !chatSettings[scope].show_verse_numbers)}/>}/>
+                <Row label="Return chat"
+                     desc={scope === "live"
+                       ? "Someone who comes back gets a god who remembers them, on whichever prompt is live. Off = today's chat."
+                       : "Try the return chat in this panel's preview, on any prompt from V23 up."}
+                     value={<Toggle on={!!chatSettings[scope].return_chat_enabled}
+                                    onChange={() => toggleChatSetting(scope, "return_chat_enabled", !chatSettings[scope].return_chat_enabled)}/>}/>
               </div>
             ))}
           </Section>

@@ -1574,12 +1574,12 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     preview_name = ""
     preview_base = ""
     if req.session_id:
-        from app.services.llm import _V24_PROFILES, _V25_PROFILES, _load_active_profile  # noqa: PLC0415
+        from app.services.llm import _V24_PROFILES, _load_active_profile  # noqa: PLC0415
         try:
             preview_base = (req.profile_id or (await _load_active_profile())["id"]).split("+")[0]
         except Exception:  # noqa: BLE001
             preview_base = ""
-        if preview_base in _V24_PROFILES or preview_base in _V25_PROFILES:
+        if preview_base in _V24_PROFILES or await llm_svc.return_chat_on(preview_base, "test"):
             preview_uid = f"panel-preview-{req.session_id}"
             preview_name = "Raju"
 
@@ -1686,13 +1686,12 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # is what tells you whether retrieval actually returned anything.
         chunks: list = []
         v20_plan = None
-        # V25 preview: the return chat runs here as it does on /ws/chat, on this preview chat's own
-        # test user, so a return chat can be tried with the real model before v25 is switched on.
+        # The return chat runs here as it does on /ws/chat, on this preview chat's own test user, so
+        # it can be tried with the real model (the test switch) before it is switched on for users.
         from app.services import chat_flow, devotee_issues, return_flow  # noqa: PLC0415
-        from app.services.llm import _V25_PROFILES  # noqa: PLC0415
-        v25_preview = bool(preview_uid and god and preview_base in _V25_PROFILES)
+        return_preview = bool(preview_uid and god and await llm_svc.return_chat_on(preview_base, "test"))
         ret = None
-        if v25_preview:
+        if return_preview:
             ret = await return_flow.plan_turn(get_firestore_client(), preview_uid, god, req.session_id,
                                               history, req.query, llm_svc.read_issue_message)
         try:
@@ -1841,13 +1840,13 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             # request already finds the saved context in Firestore.
             if history_svc and req.session_id:
                 await history_svc.add_message(req.session_id, "user", req.query)
-                source_ids = [c.chunk_id for c in chunks] if v25_preview else []
+                source_ids = [c.chunk_id for c in chunks] if return_preview else []
                 await history_svc.add_message(
                     req.session_id, "assistant", answer, stage=stage_result.get("stage"),
                     **({"source_ids": source_ids} if source_ids else {}),
                     **({"issue_id": ret["issue_id"]} if ret else {}),
                 )
-                if v25_preview:
+                if return_preview:
                     await devotee_issues.process_turn(
                         get_firestore_client(), preview_uid, god, req.session_id, history, req.query, answer,
                         stage_result.get("stage"), source_ids, llm_svc.read_issue_message,
@@ -2028,6 +2027,7 @@ class ChatScopeSettings(BaseModel):
     # untouched. rag_enabled is the master retrieval switch (RAG on/off in one flip).
     rag_enabled: Optional[bool] = None
     show_verse_numbers: Optional[bool] = None
+    return_chat_enabled: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2048,6 +2048,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             req.scope,
             rag_enabled=req.rag_enabled,
             show_verse_numbers=req.show_verse_numbers,
+            return_chat_enabled=req.return_chat_enabled,
             by=_actor_label(identity),
         )
     except ValueError as exc:

@@ -346,15 +346,15 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # unchanged — it still uses build_contextual_query below. None for
                 # every other prompt version (one cached profile read).
                 #
-                # V25 return chat (profile v25 only, off until switched on): BEFORE the reply, load the
+                # Return chat (the live return_chat_enabled switch, any V23-flow profile): BEFORE the reply, load the
                 # person's problem records, run the small reader (3.5 s limit, one model call) and pick the
                 # active problem and the step. None = no records, or not a return chat, or any failure:
                 # then the turn is exactly a v24 turn. The reading is handed to devotee_issues.process_turn
                 # below so the model is not called a second time.
                 ret = None
                 try:
-                    v25_active = getattr(llm_svc, "v25_active", None)
-                    if v25_active is not None and uid and god and not session_flagged and await v25_active():
+                    return_chat_on = getattr(llm_svc, "return_chat_on", None)
+                    if return_chat_on is not None and uid and god and not session_flagged and await return_chat_on():
                         ret = await return_flow.plan_turn(
                             get_firestore_client(), uid, god, session_id, history, query,
                             getattr(llm_svc, "read_issue_message", None), opening=opening,

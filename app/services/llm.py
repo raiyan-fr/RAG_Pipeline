@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,29 +818,28 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24"})
 # V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
 # prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
 # console profile. Everything else is V20 exactly.
-_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24", "v25"})
+_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24"})
 # V22 (Aryaman 2026-10-10) = V21, cleaned: no contradicting or old notes, nothing said
 # twice, the god's first message locked, a verse always from the books, advice inward,
 # no places in a practice. Plan: Prompts/V22/V22 Change Plan v1 (2026-10-10).docx;
 # decisions: Prompts/V22/V22 Decisions Log v1 (2026-10-10).md. "v22-3q" is V22 with 3
 # questions before the verse instead of 4, so the two can be tested side by side.
-_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24", "v25"})
+_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
-_V23_PROFILES = frozenset({"v23", "v25"})
+_V23_PROFILES = frozenset({"v23"})
 # V24 (Aryaman 2026-10-27) = V23 + birth-detail confirmation (c_birth), code-written chart lines on top of
 # the practice, the come-back line at its end, and the STARS AND PLANETS rule. "v23" itself is unchanged.
 _V24_PROFILES = frozenset({"v24"})
-# V25 (Aryaman 2026-11-04, Returning User Spec v4) = V23, the live base, + the return chat (return_flow.py). No astro: V24 stays separate.
-# A first chat under v25 is a v23 chat exactly; the return chat runs only when the chat has
-# problem records from before this visit. OFF until the panel profile is switched on.
-_V25_PROFILES = frozenset({"v25"})
 # Everything V23 does, V24 does: the profiles that run the V23 flow code.
 _V23_FLOW_PROFILES = _V23_PROFILES | _V24_PROFILES
+# The return chat (Aryaman 2026-11-04, Returning User Spec v4; return_flow.py) is not tied to a profile. It
+# runs on every profile with the V23 flow when chat_settings.return_chat_enabled is on for that scope.
+_RETURN_CHAT_PROFILES = _V23_FLOW_PROFILES
 # V23 engine-prompt sections that only one step reads (cost, 2026-10-21): the verse
 # format only on the verse step, the practice rules only on the practice step, the
 # after-the-practice rule only once a practice was given. ~1.3k tokens off every other
@@ -3162,11 +3161,15 @@ class LLMService:
             logger.warning("issue_reader_call_failed", error=type(exc).__name__)
             return None
 
-    async def v25_active(self, flow_profile_id: str | None = None) -> bool:
-        """True when the live (or previewed) profile is V25: the only profile that plans a return
-        chat before the reply. Everything else (v24 and older) never gets that extra work."""
+    async def return_chat_on(self, flow_profile_id: str | None = None, scope: str = "live") -> bool:
+        """True when the return chat switch is on for this scope and the live (or previewed)
+        profile runs the V23 flow. When False, no return-chat work happens at all."""
         base = (flow_profile_id or (await _load_active_profile())["id"]).split("+")[0]
-        return base in _V25_PROFILES
+        if base not in _RETURN_CHAT_PROFILES:
+            return False
+        from app.dependencies import get_firestore_client  # noqa: PLC0415
+        from app.services import chat_settings_service  # noqa: PLC0415
+        return await chat_settings_service.resolve_return_chat_enabled(get_firestore_client(), scope)
 
     async def plan_v20_turn(
         self,
@@ -3189,7 +3192,7 @@ class LLMService:
             return None
         stages = [chat_flow.base_stage(r.get("stage")) for r in _flow_deity_replies(history)]
         plan: dict = {"profile": base, "card": None}
-        if return_plan and base in _V25_PROFILES:
+        if return_plan and base in _RETURN_CHAT_PROFILES:
             plan["ret"] = return_plan
             if return_plan.get("mode") == "return":
                 return plan
@@ -3311,7 +3314,7 @@ class LLMService:
         generate_stream uses, so the two always agree. None = not V23, or a greeting /
         safety turn (no step)."""
         ret = (v20_plan or {}).get("ret")
-        if ((v20_plan or {}).get("profile") in _V25_PROFILES and ret and ret.get("mode") == "return"
+        if ((v20_plan or {}).get("profile") in _RETURN_CHAT_PROFILES and ret and ret.get("mode") == "return"
                 and ret.get("stage") and not chat_flow.is_safety_signal(query)):
             return ret["stage"]                  # V25 return chat: decided by chat_flow.decide_return_stage
         if ((v20_plan or {}).get("profile") not in _V23_FLOW_PROFILES
@@ -3637,7 +3640,7 @@ class LLMService:
         v20_plan = v20_plan or {}
         # V25: a chat with problem records from before this visit (return_flow.plan_turn). `ret` is None
         # for every other profile and for a first chat, and then nothing below differs from V24.
-        ret = v20_plan.get("ret") if base_profile_id in _V25_PROFILES else None
+        ret = v20_plan.get("ret") if base_profile_id in _RETURN_CHAT_PROFILES else None
         v25_return = bool(ret and ret.get("mode") == "return")
         # Cross-session memory (note, facts, name, date line) runs for EVERY profile:
         # memory is per (devotee, deity), so switching versions never loses it.

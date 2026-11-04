@@ -76,6 +76,7 @@ def test_panel_preview_persists_the_stage_like_the_live_chat_path():
     mock_llm = MagicMock()
     mock_llm.generate_stream = MagicMock(side_effect=_stage_gen)
     mock_llm.generate_suggestions = AsyncMock(return_value=[])
+    mock_llm.return_chat_on = AsyncMock(return_value=False)
 
     mock_history = MagicMock()
     mock_history.add_message = AsyncMock()

@@ -1,6 +1,7 @@
 # app/services/return_flow.py
 #
-# V25 Phase B, the return chat (profile "v25", OFF until Aryaman switches it on).
+# The return chat, on every V23-flow profile, OFF for users until the live switch is turned on
+# (chat_settings.return_chat_enabled).
 #
 # This module plans one turn BEFORE the reply: it loads the person's problem
 # records (devotee_issues), runs the small reader on what they just said, picks the
