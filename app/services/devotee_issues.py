@@ -105,7 +105,7 @@ Use only what the person said. Never record the god's words, blessings or promis
 
 Return ONLY one JSON object with these keys:
 
-"clarity": "clear" if you can tell which problem they mean or that they named one. "unclear" if the message could be about an old problem or a new one. "none" if they named no problem and gave no update.
+"clarity": "clear" if you can tell which problem they mean or that they named one. "unclear" only if you cannot tell whether the message is about an old problem or a new one, and then leave items empty. "none" if they named no problem and gave no update.
 
 "items": a list of at most 2 things, each {"ref": "...", "kind": "..."}.
 - ref is the id of a problem on record, or "new".
@@ -113,20 +113,20 @@ Return ONLY one JSON object with these keys:
 - kind "new": a different person, event or situation that needs different help. ref must be "new". Also give "summary" (at most 8 plain words, no names), "topic" (one of: love or partner, marriage, job or exams, family, money debt or business, health or fertility, devotion, grief, other) and "sensitivity" ("grief" only if it is about a death, otherwise "normal").
 - kind "resolved_claim": they say that problem on record is over or solved.
 
-"points": a list of at most 3 specific things they just shared, each {"ref": "<problem id or new>", "kind": "...", "text": "at most 12 words, close to their own words", "date": "YYYY-MM-DD or null"}.
+"points": a list of at most 3 specific things about their life worth asking about later, each {"ref": "<problem id or new>", "kind": "...", "text": "at most 12 words, close to their own words", "date": "YYYY-MM-DD or null"}. Thanks, greetings, replies to the god and requests to the god are not points.
 - situation: what is going on.
 - feeling: how they said they feel.
 - plan: something they said they will do. A plan stays a plan until they say it happened.
-- event: something with a date. Turn relative days into a real date using TODAY.
+- event: something with a date. Turn relative days into a real date using TODAY: a weekday means the next time that day comes.
 - worry: what they fear or carry.
 - person: someone involved and who they are to them.
 - change: what has changed since last time.
 
-"answered_points": ids of points on record that this message now answers. Otherwise an empty list.
+"answered_points": ids of points on record whose outcome this message tells. An event is answered only when they say how it went. Otherwise an empty list.
 
 "things": "better", "same", "worse" if they said how things are going. Otherwise "unknown".
 
-"feeling_now": how they say they feel now, in at most 6 words, or "".
+"feeling_now": how they say they feel now, in their own words, at most 6 words, or "".
 
 "did_practice": "yes" only if they said they already did the active practice. "partly" if they said they did some of it. "no" if they said they did not. Otherwise "unknown". Agreeing to do it later is "unknown".
 
@@ -169,7 +169,7 @@ def build_reader_prompt(
 ) -> str:
     return (
         ISSUE_READER_PROMPT
-        .replace("{today}", today.isoformat())
+        .replace("{today}", f"{today:%A}, {today.isoformat()}")     # the weekday, so "Friday" lands on the right date
         .replace("{problems}", format_problems(issues))
         .replace("{practice}", format_practice(issues))
         .replace("{god_message}", _defang((god_message or "").strip()[:600]) or "(none)")
@@ -252,6 +252,10 @@ def parse_reader(raw, known_issue_ids, known_point_ids) -> dict | None:
             })
         elif ref in issue_ids:
             items.append({"ref": ref, "kind": kind})
+    # A named new problem is not "unclear". Real run (2026-11-04): "my father was taken to hospital"
+    # came back as a new item with clarity "unclear", and the problem was lost.
+    if any(it["kind"] == "new" for it in items):
+        clarity = "clear"
 
     points: list[dict] = []
     raw_points = data.get("points")

@@ -1574,12 +1574,12 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     preview_name = ""
     preview_base = ""
     if req.session_id:
-        from app.services.llm import _V24_PROFILES, _load_active_profile  # noqa: PLC0415
+        from app.services.llm import _V24_PROFILES, _V25_PROFILES, _load_active_profile  # noqa: PLC0415
         try:
             preview_base = (req.profile_id or (await _load_active_profile())["id"]).split("+")[0]
         except Exception:  # noqa: BLE001
             preview_base = ""
-        if preview_base in _V24_PROFILES:
+        if preview_base in _V24_PROFILES or preview_base in _V25_PROFILES:
             preview_uid = f"panel-preview-{req.session_id}"
             preview_name = "Raju"
 

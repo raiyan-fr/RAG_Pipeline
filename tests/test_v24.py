@@ -1092,8 +1092,8 @@ def test_no_book_search_on_c_birth_and_other_profiles_unchanged():
 
 
 def test_profile_sets():
-    # V25 (return chat) runs everything V24 does, so it is in _V24_PROFILES too
-    assert llm._V24_PROFILES == frozenset({"v24", "v25"}) and llm._V23_PROFILES == frozenset({"v23"})
+    # V25 (return chat) is built on V23, the live base, so it has no astro
+    assert llm._V24_PROFILES == frozenset({"v24"}) and llm._V23_PROFILES == frozenset({"v23", "v25"})
     for s in (llm._MOOD_FLOW_PROFILES, llm._ASK_FLOW_PROFILES, llm._LIGHT_FLOW_PROFILES, llm._V17_PROFILES,
               llm._V20_PROFILES, llm._V21_PROFILES, llm._V22_PROFILES, llm._V23_FLOW_PROFILES):
         assert "v24" in s and "v23" in s

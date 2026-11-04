@@ -581,7 +581,7 @@ async def test_the_three_new_steps_are_exactly_what_the_model_returned_with_noth
     assert out == reply and sr["stage"] == stage
     note = prov.last_messages[-1]["content"]
     expected = {
-        chat_flow.R_OPEN: "[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: the interview. "
+        chat_flow.R_OPEN: "[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: the interview. Also let them know they can talk about something else instead. "
                           "One question. No verse, no practice.]",
         chat_flow.R_PRACTICE_ASK: "[ASK HOW THIS PRACTICE IS GOING: Chant Om. No new practice.]",
         chat_flow.R_INVITE: "[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: the interview, so they stay steady and "
@@ -601,16 +601,16 @@ async def test_no_greeting_bank_line_for_a_return_even_with_an_empty_memory_note
 
 # ── v24 and v25 first chats are unchanged ─────────────────────────────────────
 
-V24_HISTORY = [{"role": "assistant", "content": "Namaste. What weighs on you?", "stage": "greeting"},
+V23_HISTORY = [{"role": "assistant", "content": "Namaste. What weighs on you?", "stage": "greeting"},
                {"role": "user", "content": "My business is failing and I owe money"},
                {"role": "assistant", "content": "Tell me more.", "stage": "v_ask:first"}]
 
 
 @pytest.mark.asyncio
-async def test_a_first_chat_under_v25_is_a_v24_chat_exactly():
-    a_out, a_sr, a_prov = await run("v24", "I lost two shops", V24_HISTORY, "I hear you. What happened then?",
+async def test_a_first_chat_under_v25_is_a_v23_chat_exactly():
+    a_out, a_sr, a_prov = await run("v23", "I lost two shops", V23_HISTORY, "I hear you. What happened then?",
                                     memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=3))
-    b_out, b_sr, b_prov = await run("v25", "I lost two shops", V24_HISTORY, "I hear you. What happened then?",
+    b_out, b_sr, b_prov = await run("v25", "I lost two shops", V23_HISTORY, "I hear you. What happened then?",
                                     memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=3))
     assert a_out == b_out
     assert {k: v for k, v in a_sr.items() if k != "profile"} == {k: v for k, v in b_sr.items() if k != "profile"}
@@ -646,8 +646,8 @@ def test_the_v24_notes_are_untouched_and_the_new_notes_are_only_the_three():
 
 
 @pytest.mark.asyncio
-async def test_the_profile_flags_v25_is_a_v24_everywhere_and_v24_never_plans_a_return():
-    assert "v25" in llm._V24_PROFILES and "v25" in llm._V20_PROFILES and "v25" in llm._V23_FLOW_PROFILES
+async def test_the_profile_flags_v25_is_built_on_v23_and_v24_never_plans_a_return():
+    assert "v25" not in llm._V24_PROFILES and "v25" in llm._V20_PROFILES and "v25" in llm._V23_FLOW_PROFILES
     assert llm._V25_PROFILES == frozenset({"v25"}) and "v25" not in {"v24"}
     svc = _service([FakeProvider("gemini")])
     assert await svc.v25_active("v25") is True

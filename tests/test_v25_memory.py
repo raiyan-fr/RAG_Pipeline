@@ -172,7 +172,8 @@ def test_parser_drops_bad_enums():
         points=[{"ref": "i1", "kind": "mood", "text": "hello", "date": None}],
     )
     r = di.parse_reader(raw, ["i1"], [])
-    assert r["clarity"] == "none" and r["things"] == "unknown" and r["did_practice"] == "unknown"
+    assert r["clarity"] == "clear" and r["things"] == "unknown" and r["did_practice"] == "unknown"  # a valid new item
+    assert di.parse_reader(raw_json(clarity="maybe"), [], [])["clarity"] == "none"
     assert r["asks_for_practice"] is False                         # only a real true counts
     assert r["items"] == [{"ref": "new", "kind": "new", "summary": "x y", "topic": "other",
                            "sensitivity": "normal"}]
@@ -235,7 +236,7 @@ def test_prompt_is_verbatim_and_fills_placeholders_with_replace():
     rec["points"].append({"id": "p1", "kind": "plan", "text": "will apply", "answered": False})
     rec["points"].append({"id": "p2", "kind": "plan", "text": "done already", "answered": True})
     out = di.build_reader_prompt([rec], "How are you?", "I {problems} feel {fine}", TODAY)
-    assert "{today}" not in out and "TODAY: 2026-11-04" in out
+    assert "{today}" not in out and "TODAY: Wednesday, 2026-11-04" in out
     assert f"{rec['issue_id']} | open | job worry\n  p1 | plan | will apply" in out
     assert "done already" not in out                               # only unanswered points are listed
     assert "ACTIVE PRACTICE: none" in out
@@ -720,7 +721,7 @@ async def test_reader_failure_writes_nothing_and_creates_no_problem():
 @pytest.mark.asyncio
 async def test_a_reading_with_no_clear_problem_creates_none():
     db = FakeDB()
-    await turn(db, Reader(raw_json(clarity="unclear", items=[new_item("maybe new")])), _hist(1), "second")
+    await turn(db, Reader(raw_json(clarity="unclear", items=[])), _hist(1), "second")
     assert db.docs("devotee_issues") == []
 
 
@@ -1067,3 +1068,22 @@ def test_eval_script_scoring_and_sample_file():
         assert "ISSUE" not in ev.prompt_for(c, TODAY) and c["person_message"] in ev.prompt_for(c, TODAY)
     new_raw = raw_json(items=[{"ref": "new", "kind": "new", "summary": "brother accident"}])
     assert ev.read_new(cases[0], new_raw) is True and ev.read_new(cases[0], "junk") is None
+
+
+def test_new_item_marked_unclear_is_still_new():
+    # Real run, 2026-11-04: a new hospital problem came back with clarity "unclear" and was lost.
+    raw = json.dumps({
+        "clarity": "unclear",
+        "items": [{"ref": "new", "kind": "new", "summary": "father in hospital", "topic": "family",
+                   "sensitivity": "normal"}],
+    })
+    reading = di.parse_reader(raw, [], [])
+    assert reading["clarity"] == "clear"
+    assert reading["items"][0]["kind"] == "new"
+
+
+def test_reader_prompt_gives_the_weekday():
+    # Real run, 2026-11-04: "Friday" was dated a day late without the weekday in the prompt.
+    from datetime import date
+    prompt = di.build_reader_prompt([], "", "hello", date(2026, 11, 4))
+    assert "TODAY: Wednesday, 2026-11-04" in prompt

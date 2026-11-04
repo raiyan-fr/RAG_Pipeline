@@ -831,12 +831,12 @@ _V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24", "v25"})
 _V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24", "v25"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
-_V23_PROFILES = frozenset({"v23"})
+_V23_PROFILES = frozenset({"v23", "v25"})
 # V24 (Aryaman 2026-10-27) = V23 + birth-detail confirmation (c_birth), code-written chart lines on top of
 # the practice, the come-back line at its end, and the STARS AND PLANETS rule. "v23" itself is unchanged.
-_V24_PROFILES = frozenset({"v24", "v25"})
-# V25 (Aryaman 2026-11-04, Returning User Spec v4) = V24 + the return chat (return_flow.py). It is in every set
-# V24 is in, so a first chat under v25 is a v24 chat exactly; the return chat runs only when the chat has
+_V24_PROFILES = frozenset({"v24"})
+# V25 (Aryaman 2026-11-04, Returning User Spec v4) = V23, the live base, + the return chat (return_flow.py). No astro: V24 stays separate.
+# A first chat under v25 is a v23 chat exactly; the return chat runs only when the chat has
 # problem records from before this visit. OFF until the panel profile is switched on.
 _V25_PROFILES = frozenset({"v25"})
 # Everything V23 does, V24 does: the profiles that run the V23 flow code.
@@ -2219,7 +2219,8 @@ _V24_TALK_NOTE = ("\n\n[YOUR WORD IS GIVEN: make it your own, reply {n} of 2. No
 # step and facts from the record: no wording, tone, stock promise or question type. How the god says it
 # is the panel prompt's and the god file's. Code writes no sentence on these steps.
 _V25_OPEN_NOTE = ("\n\n[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: "
-                  "{point}. One question. No verse, no practice.]")
+                  "{point}. Also let them know they can talk about something else instead. One question. "
+                  "No verse, no practice.]")
 _V25_PRACTICE_ASK_NOTE = "\n\n[ASK HOW THIS PRACTICE IS GOING: {practice}. No new practice.]"
 _V25_INVITE_NOTE = ("\n\n[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: {point}, so they stay steady and "
                     "you can help them. No new practice.]")
