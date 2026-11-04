@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from google.api_core import exceptions as gexc
 
 from app.services import chat_flow, devotee_issues as di, devotee_memory
 
@@ -30,6 +31,7 @@ UID, GOD = "u1", "krishna"
 class FakeSnap:
     def __init__(self, ref, data):
         self.reference, self._d, self.exists, self.id = ref, data, data is not None, ref.id
+        self.update_time = ref.db.ver.get(ref.path)
 
     def to_dict(self):
         return copy.deepcopy(self._d) if self._d is not None else {}
@@ -47,6 +49,21 @@ class FakeRef:
             self.db.store[self.path].update(copy.deepcopy(data))
         else:
             self.db.store[self.path] = copy.deepcopy(data)
+        self.db.bump(self.path)
+
+    async def create(self, data):
+        if self.path in self.db.store:
+            raise gexc.AlreadyExists("exists")
+        await self.set(data)
+
+    async def update(self, data, option=None):
+        """Firestore update: the document must exist; with last_update_time it must be unchanged."""
+        if self.path not in self.db.store:
+            raise gexc.NotFound("missing")
+        if option is not None and self.db.ver.get(self.path) != option[1]:
+            raise gexc.FailedPrecondition("changed")
+        self.db.store[self.path].update(copy.deepcopy(data))
+        self.db.bump(self.path)
 
     async def delete(self):
         self.db.store.pop(self.path, None)
@@ -82,6 +99,14 @@ class FakeDB:
     def __init__(self):
         self.store: dict[str, dict] = {}
         self.seq = count(1)
+        self.ver: dict[str, int] = {}
+        self._clock = count(1)
+
+    def bump(self, path):
+        self.ver[path] = next(self._clock)
+
+    def write_option(self, last_update_time=None):
+        return ("last_update_time", last_update_time)
 
     def collection(self, name):
         return FakeQuery(self, name)
@@ -587,7 +612,9 @@ async def turn(db, reader, history, query, answer="reply", stage="mood", session
 
 
 def seed(db, rec):
-    db.store[f"devotee_issues/{di.doc_id(rec['uid'], rec['god'], rec['issue_id'])}"] = copy.deepcopy(rec)
+    path = f"devotee_issues/{di.doc_id(rec['uid'], rec['god'], rec['issue_id'])}"
+    db.store[path] = copy.deepcopy(rec)
+    db.bump(path)
 
 
 NEW_JOB = raw_json(items=[{"ref": "new", "kind": "new", "summary": "lost job, searching", "topic": "job or exams",

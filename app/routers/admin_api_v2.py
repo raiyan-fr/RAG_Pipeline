@@ -1572,6 +1572,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     # old user with no saved birth details. Other profiles get no uid, exactly as before.
     preview_uid: str | None = None
     preview_name = ""
+    preview_base = ""
     if req.session_id:
         from app.services.llm import _V24_PROFILES, _load_active_profile  # noqa: PLC0415
         try:
@@ -1685,13 +1686,23 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # is what tells you whether retrieval actually returned anything.
         chunks: list = []
         v20_plan = None
+        # V25 preview: the return chat runs here as it does on /ws/chat, on this preview chat's own
+        # test user, so a return chat can be tried with the real model before v25 is switched on.
+        from app.services import chat_flow, devotee_issues, return_flow  # noqa: PLC0415
+        from app.services.llm import _V25_PROFILES  # noqa: PLC0415
+        v25_preview = bool(preview_uid and god and preview_base in _V25_PROFILES)
+        ret = None
+        if v25_preview:
+            ret = await return_flow.plan_turn(get_firestore_client(), preview_uid, god, req.session_id,
+                                              history, req.query, llm_svc.read_issue_message)
         try:
             if await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="test"):
                 from app.services.retrieval import build_contextual_query  # noqa: PLC0415
                 # V20 preview: plan the turn (problem card) as the live /ws/chat path does.
                 try:
                     v20_plan = await llm_svc.plan_v20_turn(
-                        req.query, history, uid=preview_uid, flow_profile_id=req.profile_id or None)
+                        req.query, history, uid=preview_uid, flow_profile_id=req.profile_id or None,
+                        **({"return_plan": ret} if ret else {}))
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("prompt_test_v20_plan_failed", error=str(exc))
                 # Same skip rule as live /ws/chat: preview must retrieve exactly when live does.
@@ -1700,8 +1711,13 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     logger.info("prompt_test_retrieval_skipped_v23_not_verse", god=god,
                                 stage=skip_reason)
                 else:
-                    retrieval_query = build_contextual_query(req.query, history)
+                    ret_verse = bool(ret and ret.get("mode") == "return"
+                                     and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
+                    retrieval_query = (return_flow.verse_query(ret.get("summary"), req.query) if ret_verse
+                                       else build_contextual_query(req.query, history))
                     chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
+                    if ret_verse:
+                        chunks, _reused = return_flow.pick_verse(chunks, ret["issue"])
                     logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
             else:
                 logger.info("prompt_test_retrieval_skipped_rag_disabled", god=god)
@@ -1825,9 +1841,18 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             # request already finds the saved context in Firestore.
             if history_svc and req.session_id:
                 await history_svc.add_message(req.session_id, "user", req.query)
+                source_ids = [c.chunk_id for c in chunks] if v25_preview else []
                 await history_svc.add_message(
-                    req.session_id, "assistant", answer, stage=stage_result.get("stage")
+                    req.session_id, "assistant", answer, stage=stage_result.get("stage"),
+                    **({"source_ids": source_ids} if source_ids else {}),
+                    **({"issue_id": ret["issue_id"]} if ret else {}),
                 )
+                if v25_preview:
+                    await devotee_issues.process_turn(
+                        get_firestore_client(), preview_uid, god, req.session_id, history, req.query, answer,
+                        stage_result.get("stage"), source_ids, llm_svc.read_issue_message,
+                        **({"pre_read": ret["pre_read"], "target_id": ret["issue_id"]} if ret else {}),
+                    )
 
             # In voice mode, detect the actual language of the AI response
             # (which mirrors what Gemini chose) and emit it so the frontend

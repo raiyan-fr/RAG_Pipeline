@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,23 +818,27 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
 # prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
 # console profile. Everything else is V20 exactly.
-_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24"})
+_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24", "v25"})
 # V22 (Aryaman 2026-10-10) = V21, cleaned: no contradicting or old notes, nothing said
 # twice, the god's first message locked, a verse always from the books, advice inward,
 # no places in a practice. Plan: Prompts/V22/V22 Change Plan v1 (2026-10-10).docx;
 # decisions: Prompts/V22/V22 Decisions Log v1 (2026-10-10).md. "v22-3q" is V22 with 3
 # questions before the verse instead of 4, so the two can be tested side by side.
-_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24"})
+_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24", "v25"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
 _V23_PROFILES = frozenset({"v23"})
 # V24 (Aryaman 2026-10-27) = V23 + birth-detail confirmation (c_birth), code-written chart lines on top of
 # the practice, the come-back line at its end, and the STARS AND PLANETS rule. "v23" itself is unchanged.
-_V24_PROFILES = frozenset({"v24"})
+_V24_PROFILES = frozenset({"v24", "v25"})
+# V25 (Aryaman 2026-11-04, Returning User Spec v4) = V24 + the return chat (return_flow.py). It is in every set
+# V24 is in, so a first chat under v25 is a v24 chat exactly; the return chat runs only when the chat has
+# problem records from before this visit. OFF until the panel profile is switched on.
+_V25_PROFILES = frozenset({"v25"})
 # Everything V23 does, V24 does: the profiles that run the V23 flow code.
 _V23_FLOW_PROFILES = _V23_PROFILES | _V24_PROFILES
 # V23 engine-prompt sections that only one step reads (cost, 2026-10-21): the verse
@@ -2210,6 +2214,70 @@ _V24_TALK_ORDER = {"step": "1", "control": "2"}
 _V24_TALK_NOTE = ("\n\n[YOUR WORD IS GIVEN: make it your own, reply {n} of 2. No new verse, no practice. "
                   "Follow AFTER YOUR VERSE.]")
 
+# ── V25 return-chat notes (Aryaman 2026-11-04) ─────────────────────────────────
+# Three new steps; every other step in a return chat is one that already exists. A note carries only the
+# step and facts from the record: no wording, tone, stock promise or question type. How the god says it
+# is the panel prompt's and the god file's. Code writes no sentence on these steps.
+_V25_OPEN_NOTE = ("\n\n[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: "
+                  "{point}. One question. No verse, no practice.]")
+_V25_PRACTICE_ASK_NOTE = "\n\n[ASK HOW THIS PRACTICE IS GOING: {practice}. No new practice.]"
+_V25_INVITE_NOTE = ("\n\n[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: {point}, so they stay steady and "
+                    "you can help them. No new practice.]")
+# On PRACTICE in a return chat (they asked): the Practice Map, with its fuller forms, is the ladder.
+_V25_ANOTHER_PRACTICE_NOTE = ("\n\n[THEY ASKED FOR ANOTHER PRACTICE. Take it from your Practice Map. Already given, "
+                              "do not repeat: {given}.]")
+_V25_NOTES = {
+    chat_flow.R_OPEN: _V25_OPEN_NOTE,
+    chat_flow.R_PRACTICE_ASK: _V25_PRACTICE_ASK_NOTE,
+    chat_flow.R_INVITE: _V25_INVITE_NOTE,
+}
+
+
+def _v25_note(base: str | None, ret: dict | None) -> str | None:
+    """The note for a V25 return step; None = not one of the three new steps."""
+    template = _V25_NOTES.get(base or "")
+    if template is None or not ret:
+        return None
+    return (template.replace("{point}", ret.get("point") or "how things have been")
+            .replace("{practice}", ret.get("practice") or "the practice you gave them"))
+
+
+def _last_spoke_line(last_seen: "_dt.datetime | None", now: "_dt.datetime") -> str:
+    if last_seen is None:
+        return ""
+    days = (now.astimezone(_IST).date() - last_seen.astimezone(_IST).date()).days
+    return ("You last spoke with them earlier today.\n" if days <= 0
+            else "You last spoke with them yesterday.\n" if days == 1
+            else f"You last spoke with them {days} days ago.\n")
+
+
+def _note_sections(memory: str, names: tuple[str, ...]) -> str:
+    """The lines of the named sections (PERSON, NOTES) of a memory note, headings kept."""
+    out, keep = [], False
+    for line in (memory or "").splitlines():
+        m = re.match(r"^\s*(PERSON|ONGOING|REMEDIES|NOTES)\s*:", line, re.IGNORECASE)
+        if m:
+            keep = m.group(1).upper() in names
+        if keep and line.strip():
+            out.append(line.strip())
+    return "\n".join(out)
+
+
+def _v25_memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datetime", facts: str) -> str:
+    """V25 return chat, every turn of the visit, in place of _memory_block: when they last spoke, who
+    they are (PERSON, NOTES of the memory note), and the facts of the problem in hand from its record
+    (summary, what is not yet followed up, the practice, last progress). Facts only: no instruction
+    about what to open with, and none of the old same-problem rule."""
+    body = _note_sections(memory, ("PERSON", "NOTES"))
+    return (
+        "\n\nWHAT YOU REMEMBER ABOUT THIS DEVOTEE\n"
+        "This is your own memory of past conversations with them. Use it the way you "
+        "remember a friend's life. NEVER say you have notes or a memory, and never "
+        "invent anything not written here.\n"
+        f"{_last_spoke_line(last_seen, now)}{body}\n{facts}\n"
+    )
+
+
 _LONG_DASH_END = re.compile(r"\s*[—–]\s*$")
 _LONG_DASH_MID = re.compile(r"\s*(?:—|\s–)\s*(\S)")
 
@@ -2282,9 +2350,13 @@ def _v20_choice_rule(card: dict | None) -> str:
 
 
 def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = False,
-              god_id: str | None = None, goal_known: bool = False, v24: bool = False) -> str:
+              god_id: str | None = None, goal_known: bool = False, v24: bool = False,
+              ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
+    note = _v25_note(base, ret)
+    if note is not None:                       # V25 return chat: one of its three new steps
+        return note
     summary = (card or {}).get("summary") or ""
     if v23:
         note = _v23_note(base, suf, card, god_id, goal_known, v24)
@@ -3089,6 +3161,12 @@ class LLMService:
             logger.warning("issue_reader_call_failed", error=type(exc).__name__)
             return None
 
+    async def v25_active(self, flow_profile_id: str | None = None) -> bool:
+        """True when the live (or previewed) profile is V25: the only profile that plans a return
+        chat before the reply. Everything else (v24 and older) never gets that extra work."""
+        base = (flow_profile_id or (await _load_active_profile())["id"]).split("+")[0]
+        return base in _V25_PROFILES
+
     async def plan_v20_turn(
         self,
         query: str,
@@ -3097,15 +3175,23 @@ class LLMService:
         god: str | None = None,
         flow_profile_id: str | None = None,
         birth_frame: dict | None = None,
+        return_plan: dict | None = None,
     ) -> dict | None:
         """V20 pre-turn work: which profile is live and — until the verse has been
         given — the problem card. Does NOT touch the verse search (retrieval stays
-        build_contextual_query). None when the live (or previewed) profile is not V20."""
+        build_contextual_query). None when the live (or previewed) profile is not V20.
+        return_plan (V25 only, return_flow.plan_turn): rides along as plan["ret"]; for an
+        older problem (mode "return") there is no card, birth check or offer reader, because
+        none of those first-chat steps run."""
         base = (flow_profile_id or (await _load_active_profile())["id"]).split("+")[0]
         if base not in _V20_PROFILES:
             return None
         stages = [chat_flow.base_stage(r.get("stage")) for r in _flow_deity_replies(history)]
         plan: dict = {"profile": base, "card": None}
+        if return_plan and base in _V25_PROFILES:
+            plan["ret"] = return_plan
+            if return_plan.get("mode") == "return":
+                return plan
         if base in _V24_PROFILES and uid and not chat_flow.is_safety_signal(query):
             plan["birth"] = await self._plan_birth(query, history, uid, birth_frame)
         if base in _V24_PROFILES and not chat_flow.is_safety_signal(query):
@@ -3223,12 +3309,20 @@ class LLMService:
         only the practice step reads the Practice Map. Pure code, the same decision
         generate_stream uses, so the two always agree. None = not V23, or a greeting /
         safety turn (no step)."""
+        ret = (v20_plan or {}).get("ret")
+        if ((v20_plan or {}).get("profile") in _V25_PROFILES and ret and ret.get("mode") == "return"
+                and ret.get("stage") and not chat_flow.is_safety_signal(query)):
+            return ret["stage"]                  # V25 return chat: decided by chat_flow.decide_return_stage
         if ((v20_plan or {}).get("profile") not in _V23_FLOW_PROFILES
                 or self._is_simple_greeting(query) or chat_flow.is_safety_signal(query)):
             return None
         user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
+        replies = _flow_deity_replies(history)
+        if ret and ret.get("mode") == "first":
+            # V25: a new problem in a return chat runs the first-chat flow on THAT problem's replies only.
+            replies, user_msgs = ret.get("flow_replies") or [], ret.get("flow_user_msgs") or []
         return chat_flow.decide_v20_stage(
-            _flow_deity_replies(history), query, v20_plan.get("card"),
+            replies, query, v20_plan.get("card"),
             seed_text=(user_msgs[0] if user_msgs else query), v21=True, v22=True,
             ask_cap=chat_flow.V22_ASK_CAP, wants_verse=_wants_scripture_content(query, history),
             v23=True, user_msgs=user_msgs,
@@ -3540,6 +3634,10 @@ class LLMService:
             v20_plan = await self.plan_v20_turn(query, history, uid, god, flow_profile_id=base_profile_id,
                                                 birth_frame=birth_frame)
         v20_plan = v20_plan or {}
+        # V25: a chat with problem records from before this visit (return_flow.plan_turn). `ret` is None
+        # for every other profile and for a first chat, and then nothing below differs from V24.
+        ret = v20_plan.get("ret") if base_profile_id in _V25_PROFILES else None
+        v25_return = bool(ret and ret.get("mode") == "return")
         # Cross-session memory (note, facts, name, date line) runs for EVERY profile:
         # memory is per (devotee, deity), so switching versions never loses it.
         memory_flow = True
@@ -3575,7 +3673,9 @@ class LLMService:
 
         context_text = self._build_context(context_chunks)
         is_first_turn = len(history) == 0
-        is_greeting_only = self._is_simple_greeting(query)
+        # V25 return chat: "namaste" (or the god-speaks-first signal) is the person's way in, and the
+        # reply is the return step, so it is not the plain-greeting turn.
+        is_greeting_only = self._is_simple_greeting(query) and not v25_return
         # Turns V15 never adds a question to: the greeting asks its own, the crisis
         # protocol asks the safety question, and OPEN here = a session flagged unsafe.
         ask_turn = ask_flow and not is_greeting_only and not chat_flow.is_safety_signal(query)
@@ -3628,6 +3728,7 @@ class LLMService:
                                                   or chat_flow.is_when_question(query or "")))
                            and not chat_flow.is_safety_signal(query))
         if (v20_flow and not history and greeting_bank.has_bank(persona.id) and not v22_returning
+                and not ret
                 and (_is_v20_bare_greeting(query, self._is_simple_greeting(query)) or v22_first_hello)):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
@@ -3724,7 +3825,13 @@ class LLMService:
         if memory_flow:
             _now = _dt.datetime.now(_dt.timezone.utc)
             system_prompt += "\n\n" + _date_line(_now)
-            if memory and memory.strip():
+            if ret:
+                # V25 return chat, every turn of the visit: facts from the problem record plus PERSON and
+                # NOTES, in place of _memory_block (no "if their first message..." rule, no same-problem rule).
+                system_prompt += _v25_memory_block(memory, memory_last_seen, _now, ret.get("facts") or "")
+                logger.info("v25_memory_used", uid=uid, god=god, mode=ret.get("mode"),
+                            stage=chat_flow.base_stage(v23_full))
+            elif memory and memory.strip():
                 system_prompt += _memory_block(memory, memory_last_seen, _now)
                 if v22_flow:
                     system_prompt += _V22_SAME_PROBLEM_NOTE
@@ -3939,8 +4046,13 @@ class LLMService:
             v23_goal_known = v23_flow and chat_flow.goal_stated(
                 [m.get("content") or "" for m in history if m.get("role") == "user"] + [query])
             step_note = _v20_note(stage_used, v20_plan.get("card"), v22=v22_flow, v23=v23_flow,
-                                  god_id=persona.id, goal_known=v23_goal_known, v24=v24_flow).replace(
+                                  god_id=persona.id, goal_known=v23_goal_known,
+                                  # V25 return practice: the V23 note, where the god asks them to come back himself
+                                  v24=v24_flow and not (v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE),
+                                  ret=ret if v25_return else None).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
+            if v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
+                step_note += _V25_ANOTHER_PRACTICE_NOTE.replace("{given}", ret.get("given") or "none")
             if (v21_flow and persona.id == "khatoo_shyam"
                     and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
                 step_note = _v21_khatu_verse_note(step_note)
@@ -4005,7 +4117,7 @@ class LLMService:
         # the 12-word cap must be restated last, or it came back as 23 words.
         # A long first message is a problem being shared even when no PROBLEM_WORDS hit
         # (RG-H157: the word list misses plenty), so only a short one counts as a hello.
-        first_msg = v17_flow and not history
+        first_msg = v17_flow and not history and not v25_return
         first_hello = (first_msg and len((query or "").split()) <= 5
                        and not chat_flow.PROBLEM_WORDS.search(query or ""))
         greeting_note = (_RETURN_GREETING_NOTE if memory_flow and (memory or "").strip()
@@ -4193,7 +4305,8 @@ class LLMService:
             return line + end
 
         served: dict = {}
-        v24_practice = v24_flow and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
+        # V25 return chat: no code-written lines on a practice (Aryaman 2026-11-04, no hardcoding on what to say).
+        v24_practice = v24_flow and not v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
         tu_form = _DEITY_PRONOUN.get(persona.id, "tum") == "tu"
         try:
             if v24_practice and ((birth.get("confirmed") and astro.chartable(birth.get("details")))
@@ -4451,7 +4564,7 @@ class LLMService:
                     else stage_used, chat_lang, emitted_text)
                 if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER)
                 and not (v20_flow and chat_flow.base_stage(stage_used) in _V20_CODE_ASKS)
-                and not v24_practice else ""
+                and not v24_practice and not v25_return else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q

@@ -57,7 +57,8 @@ from app.models.schemas import (
     WSTokenMessage,
 )
 from app.services import (
-    astro_text, chat_settings_service, devotee_issues, devotee_memory, devotee_profile, safety,
+    astro_text, chat_flow, chat_settings_service, devotee_issues, devotee_memory, devotee_profile,
+    return_flow, safety,
 )
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
@@ -344,10 +345,33 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # V20: plan the turn (the problem card). Verse search is
                 # unchanged — it still uses build_contextual_query below. None for
                 # every other prompt version (one cached profile read).
+                #
+                # V25 return chat (profile v25 only, off until switched on): BEFORE the reply, load the
+                # person's problem records, run the small reader (3.5 s limit, one model call) and pick the
+                # active problem and the step. None = no records, or not a return chat, or any failure:
+                # then the turn is exactly a v24 turn. The reading is handed to devotee_issues.process_turn
+                # below so the model is not called a second time.
+                ret = None
+                try:
+                    v25_active = getattr(llm_svc, "v25_active", None)
+                    if v25_active is not None and uid and god and not session_flagged and await v25_active():
+                        ret = await return_flow.plan_turn(
+                            get_firestore_client(), uid, god, session_id, history, query,
+                            getattr(llm_svc, "read_issue_message", None), opening=opening,
+                        )
+                except Exception as exc:  # noqa: BLE001 — never block a turn on planning
+                    logger.warning("v25_plan_failed", error=type(exc).__name__)
+                if ret and history and uid and god:
+                    # The return chat has its memory in the prompt on every turn of the visit.
+                    devotee_note, devotee_last_seen, devotee_lang = await devotee_memory.get_memory_record(
+                        get_firestore_client(), uid, god
+                    )
                 v20_plan = None
                 try:
-                    v20_plan = await llm_svc.plan_v20_turn(query, history, uid=uid, god=god,
-                                                         birth_frame=birth_frame or None)
+                    v20_plan = await llm_svc.plan_v20_turn(
+                        query, history, uid=uid, god=god, birth_frame=birth_frame or None,
+                        **({"return_plan": ret} if ret else {}),
+                    )
                 except Exception as exc:  # noqa: BLE001 — never block a turn on planning
                     logger.warning("v20_plan_failed", error=str(exc))
                 chunks: list = []
@@ -362,8 +386,19 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         logger.info("ws_retrieval_skipped_v23_not_verse", session_id=session_id,
                                     stage=skip_reason)
                     elif rag_enabled:
-                        retrieval_query = build_contextual_query(query, history)
+                        # V25 return chat, verse step: a new session has no context, so the search is the
+                        # problem plus the latest message; passages already given on this problem are
+                        # removed and only the top remaining one is context and source (if none remain, the
+                        # one given longest ago, used again).
+                        ret_verse = bool(ret and ret.get("mode") == "return"
+                                         and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
+                        retrieval_query = (return_flow.verse_query(ret.get("summary"), query) if ret_verse
+                                           else build_contextual_query(query, history))
                         chunks = await retrieval_svc.retrieve(retrieval_query, god=god)
+                        if ret_verse:
+                            chunks, reused = return_flow.pick_verse(chunks, ret["issue"])
+                            if reused:
+                                logger.info("return_verse_reused", session_id=session_id)
                         logger.info(
                             "ws_retrieval_done",
                             session_id=session_id,
@@ -496,6 +531,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 await history_svc.add_message(
                     session_id, "assistant", answer, stage=stage_result.get("stage"),
                     **({"source_ids": source_ids} if source_ids else {}),
+                    **({"issue_id": ret["issue_id"]} if ret else {}),
                 )
 
                 # Background: refresh THIS deity's memory of the devotee (problems,
@@ -545,6 +581,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                             db, uid, god, session_id, history, query, answer,
                             stage_result.get("stage"), source_ids,
                             getattr(llm_svc, "read_issue_message", None), opening=opening,
+                            **({"pre_read": ret["pre_read"], "target_id": ret["issue_id"]} if ret else {}),
                         )))
 
                 # Suggested follow-up queries — bounded so a hung call never

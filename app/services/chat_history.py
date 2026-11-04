@@ -16,6 +16,10 @@
 # without it (every older row, and every reply that had none) stay valid. V25
 # problem memory reads it to record which passage a verse came from.
 #
+# "issue_id" (assistant messages only, optional): the V25 problem this reply was about
+# (devotee_issues). Written ONLY under profile v25 in a chat that has problem records, so
+# old rows stay valid. The return chat counts verses and steps per problem with it.
+#
 # get_history(session_id): returns the last max_history_turns*2 messages, ordered by timestamp.
 # add_message(session_id, role, content): appends a new message doc (auto-ID).
 # clear_session(session_id): deletes all messages for a session.
@@ -71,12 +75,13 @@ class ChatHistoryService:
 
     async def add_message(
         self, session_id: str, role: str, content: str, stage: str | None = None,
-        source_ids: list[str] | None = None,
+        source_ids: list[str] | None = None, issue_id: str | None = None,
     ) -> None:
         """Append a message to the session history. `stage` is the chat_flow
         stage that produced this reply (assistant messages only; see module
         docstring). `source_ids` (optional) are the ids of the sources sent with
-        this reply; the field is only stored when there are some."""
+        this reply; the field is only stored when there are some. `issue_id` (optional)
+        is the problem this reply belongs to; also stored only when given."""
         try:
             msgs_ref = (
                 self._session_ref(session_id).collection("messages")
@@ -89,6 +94,8 @@ class ChatHistoryService:
             }
             if source_ids:
                 doc["source_ids"] = list(source_ids)
+            if issue_id:
+                doc["issue_id"] = issue_id
             await msgs_ref.add(doc)
         except Exception as exc:
             logger.error(

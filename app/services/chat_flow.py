@@ -1424,3 +1424,62 @@ def v20_name_question(card: dict | None, v21: bool = False, v22: bool = False) -
     if any(w in _SENIOR for w in words):
         return "callname"
     return None                                       # family only: never ask
+
+
+# ── V25 return chat (profile v25, off; Returning User Spec v4) ───────────────
+# A person comes back to a problem the god already knows. Code picks ONE step per
+# reply from what has happened in this visit; the note for the step (llm.py) carries
+# only the step and facts from the record, never wording, tone or a promise. Three
+# new steps; every other row reuses a step that already exists (the verse, the
+# practice, the keep-helping moves). Two people who say different things get
+# different paths; nothing here is a script.
+R_OPEN = "r_open"                    # ask how things are and how they feel, about one remembered point
+R_PRACTICE_ASK = "r_practice_ask"    # ask how the practice they were given is going
+R_INVITE = "r_invite"                # ask them to come back tomorrow and tell the god about one point
+_R_VERSE_RETRY_AFTER = 2             # replies after a verse step that showed no verse, then one retry
+
+
+def decide_return_stage(
+    visit_replies: list[dict],
+    query: str,
+    reading: dict | None,
+    *,
+    session_flagged: bool = False,
+    has_practice: bool = False,
+    practice_mentioned: bool = False,
+    seed: str = "",
+) -> str:
+    """The ONE step for the next reply in a return chat. First match wins. Pure.
+
+    visit_replies: the god's replies on this problem in this visit (stage + text), oldest
+    first. reading: the validated reader output for this message (devotee_issues.parse_reader),
+    or None when it failed or did not run, in which case nothing it could have said counts.
+    has_practice: the problem has an active practice. practice_mentioned: they spoke of it
+    already this visit. The god never offers a practice here: PRACTICE comes only when the
+    reader says they asked, and the offer steps (C_TALK_OFFER) are never returned."""
+    if session_flagged:
+        return OPEN
+    if v20_is_goodbye(query):
+        return C_CLOSE
+    reading = reading or {}
+    if reading.get("asks_for_practice"):
+        return PRACTICE
+    replies = [r for r in visit_replies if r.get("stage") != ACK]
+    bases = [base_stage(r.get("stage")) for r in replies]
+    heard = (reading.get("things", "unknown") != "unknown" or bool(reading.get("feeling_now"))
+             or reading.get("did_practice", "unknown") != "unknown")
+    if not replies and not heard:
+        return R_OPEN                      # first reply of the visit: ask how things are
+    # A new verse every visit, early. It counts only if a verse actually appeared; one retry later.
+    tries = [i for i, b in enumerate(bases) if b == C_VERSE]
+    landed = any(_has_verse(r.get("content") or "") for r in replies)
+    if not landed and (not tries or (
+            len(tries) == 1 and len(replies) - 1 - tries[0] >= _R_VERSE_RETRY_AFTER
+            and not is_acknowledgment(query))):
+        return C_VERSE
+    if has_practice and not practice_mentioned and R_PRACTICE_ASK not in bases and PRACTICE not in bases:
+        return R_PRACTICE_ASK
+    if R_INVITE not in bases:
+        return R_INVITE
+    moves = v20_rotation(V22_STAY_MOVES, seed)
+    return f"{V_STAY}:{moves[sum(b == V_STAY for b in bases) % len(moves)]}"

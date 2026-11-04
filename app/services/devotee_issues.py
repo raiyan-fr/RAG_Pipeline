@@ -33,6 +33,7 @@ import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+from google.api_core import exceptions as gexc
 from google.cloud.firestore_v1 import AsyncClient
 from google.cloud.firestore_v1.base_query import FieldFilter
 
@@ -326,11 +327,12 @@ def doc_id(uid: str, god: str, issue_id: str) -> str:
     return f"{devotee_memory._doc_id(uid, god)}__{issue_id}"
 
 
-def new_issue(uid: str, god: str, summary: str, topic: str, sensitivity: str, now: datetime) -> dict:
+def new_issue(uid: str, god: str, summary: str, topic: str, sensitivity: str, now: datetime,
+              issue_id: str | None = None) -> dict:
     return {
         "uid": uid,
         "god": (god or "unknown").strip().lower(),
-        "issue_id": "i" + uuid.uuid4().hex[:7],
+        "issue_id": issue_id or "i" + uuid.uuid4().hex[:7],
         "summary": summary,
         "topic": topic if topic in TOPICS else "other",
         "sensitivity": sensitivity if sensitivity in SENSITIVITIES else "normal",
@@ -488,6 +490,7 @@ def merge_reading(issues: list[dict], reading: dict, uid: str, god: str, session
     created = 0
     dropped = 0
     new_issue_rec: dict | None = None
+    item_ids: list[str | None] = []   # the record each reading item landed on (None = skipped)
 
     def touch(issue: dict) -> None:
         _touch(issue, session_id, now)
@@ -499,21 +502,28 @@ def merge_reading(issues: list[dict], reading: dict, uid: str, god: str, session
         for it in reading["items"]:
             if it["kind"] == "new":
                 key = _norm_text(it["summary"])
-                same_summary = next((i for i in issues if i["god"] == god and i["status"] != STATUS_SOLVED
-                                     and _norm_text(i["summary"]) == key), None)
+                # V25: the return chat gives a new problem its id BEFORE the reply (so the reply can be
+                # tagged with it); a replayed merge (after a save conflict) finds the record by that id.
+                same_summary = by_id.get(it.get("issue_id")) or next(
+                    (i for i in issues if i["god"] == god and i["status"] != STATUS_SOLVED
+                     and _norm_text(i["summary"]) == key), None)
                 if same_summary is not None:
                     rec = same_summary                   # the same problem read twice: no duplicate
                 else:
-                    rec = new_issue(uid, god, it["summary"], it["topic"], it["sensitivity"], now)
+                    rec = new_issue(uid, god, it["summary"], it["topic"], it["sensitivity"], now,
+                                    issue_id=it.get("issue_id"))
                     issues.append(rec)
                     by_id[rec["issue_id"]] = rec
                     created += 1
                 touch(rec)
                 new_issue_rec = new_issue_rec or rec
+                item_ids.append(rec["issue_id"])
             else:
                 rec = by_id.get(it["ref"])
                 if rec is None:
+                    item_ids.append(None)
                     continue
+                item_ids.append(rec["issue_id"])
                 touch(rec)
                 if it["kind"] == "resolved_claim":
                     rec["resolved_claim_at"] = now       # stored only: Phase A never sets solved
@@ -546,7 +556,7 @@ def merge_reading(issues: list[dict], reading: dict, uid: str, god: str, session
         rec = by_id.get(iid) or next(i for i in issues if i["issue_id"] == iid)
         rec["next_point_id"] = compute_next_point(rec, today)
     return {"changed": changed, "created": created, "dropped_points": dropped,
-            "target": target["issue_id"] if target else None}
+            "target": target["issue_id"] if target else None, "item_issue_ids": item_ids}
 
 
 # ── Facts the code records itself ────────────────────────────────────────────
@@ -681,7 +691,13 @@ def label_summary(reading: dict) -> dict:
 # Firestore
 # ─────────────────────────────────────────────────────────────────────────────
 
+class SaveConflict(Exception):
+    """A record changed (or appeared) between the load and the save: another turn wrote it first."""
+
+
 async def load_issues(db: AsyncClient, uid: str, god: str) -> list[dict]:
+    """The records for one devotee + god. Each carries `_ut`, the document's update time
+    when loaded, which _save uses as a precondition (it is never stored)."""
     god = (god or "unknown").strip().lower()
     query = (
         db.collection(ISSUES_COLLECTION)
@@ -692,14 +708,26 @@ async def load_issues(db: AsyncClient, uid: str, god: str) -> list[dict]:
     async for doc in query.stream():
         d = doc.to_dict() or {}
         if d.get("issue_id"):
-            out.append(_ensure_shape(d))
+            d = _ensure_shape(d)
+            d["_ut"] = getattr(doc, "update_time", None)
+            out.append(d)
     return out
 
 
 async def _save(db: AsyncClient, issue: dict) -> None:
-    await db.collection(ISSUES_COLLECTION).document(
-        doc_id(issue["uid"], issue["god"], issue["issue_id"])
-    ).set(issue)
+    """Write one record only if nobody wrote it since it was loaded (two turns of one
+    person, a second tab, can run at once and would otherwise overwrite each other).
+    A loaded record is updated with its update time as a precondition; a new record is
+    created, which fails if it already exists. Raises SaveConflict on either failure."""
+    ref = db.collection(ISSUES_COLLECTION).document(doc_id(issue["uid"], issue["god"], issue["issue_id"]))
+    data = {k: v for k, v in issue.items() if k != "_ut"}
+    try:
+        if issue.get("_ut") is None:
+            await ref.create(data)
+        else:
+            await ref.update(data, option=db.write_option(last_update_time=issue["_ut"]))
+    except (gexc.FailedPrecondition, gexc.AlreadyExists, gexc.Aborted, gexc.NotFound) as exc:
+        raise SaveConflict(type(exc).__name__) from exc
 
 
 async def process_turn(
@@ -716,13 +744,23 @@ async def process_turn(
     *,
     opening: bool = False,
     now: datetime | None = None,
+    pre_read: dict | None = None,
+    target_id: str | None = None,
 ) -> None:
-    """The whole silent pass for one turn, run in the background after the reply and
-    the history write. Never raises and never changes anything the person sees.
+    """The whole pass for one turn, run in the background after the reply and the
+    history write. Never raises and never changes anything the person sees.
 
     read_fn(prompt) -> raw reader text or None (LLMService.read_issue_message). With
     no read_fn nothing is read, though recorded facts still attach.
-    """
+
+    V25 return chat: pre_read={"reading": ..., "ms": ...} is the reading already made
+    BEFORE the reply (return_flow.plan_turn), so the model is not called a second time;
+    target_id is the problem the reply was about, which the recorded facts attach to.
+
+    Two turns at once: every save carries a precondition (see _save). On a conflict the
+    records are loaded again and the same reading is applied to them, once; the merge is
+    safe to replay (points are de-duplicated, progress and counts are once per session,
+    a new record is found again by its id)."""
     if not (uid and god and session_id) or opening:
         return
     try:
@@ -732,52 +770,66 @@ async def process_turn(
         god = god.strip().lower()
         now = now or datetime.now(timezone.utc)
         today = devotee_memory._today_ist()
-        issues = await load_issues(db, uid, god)
-
-        is_return, gap_in_session = detect_return(issues, session_id, now)
-        first_of_visit = gap_in_session or not any(m.get("role") == "user" for m in history)
-        reply_for_flow = astro_text.strip_chart_block(answer)
-        convo = history + [{"role": "user", "content": query},
-                           {"role": "assistant", "content": reply_for_flow}]
-        messages = messages_to_read(is_return, first_of_visit, history, query, stage, convo)
-
-        changed: set[str] = set()
-        by_id = lambda iid: next(i for i in issues if i["issue_id"] == iid)  # noqa: E731
-        reading = None
-        ms = None
-        if messages and read_fn is not None:
-            god_msg = next((m.get("content") or "" for m in reversed(history)
-                            if m.get("role") == "assistant"), "")
-            prompt = build_reader_prompt(
-                issues, astro_text.strip_chart_block(god_msg),
-                "\n".join(m.strip()[:500] for m in messages), today,
-            )
-            t0 = time.monotonic()
-            raw = await read_fn(prompt)
-            ms = round((time.monotonic() - t0) * 1000)
-            known_points = [p["id"] for i in issues for p in i["points"] if not p.get("answered")]
-            reading = parse_reader(raw, [i["issue_id"] for i in issues], known_points)
-            if reading is None:
-                logger.warning("issue_reader_unparsed", session_id=session_id, ms=ms, got_text=bool(raw))
-            else:
+        reading, ms, read_done = None, None, False
+        if pre_read is not None:
+            reading, ms, read_done = pre_read.get("reading"), pre_read.get("ms"), True
+        for attempt in (1, 2):
+            issues = await load_issues(db, uid, god)
+            is_return, gap_in_session = detect_return(issues, session_id, now)
+            first_of_visit = gap_in_session or not any(m.get("role") == "user" for m in history)
+            reply_for_flow = astro_text.strip_chart_block(answer)
+            convo = history + [{"role": "user", "content": query},
+                               {"role": "assistant", "content": reply_for_flow}]
+            changed: set[str] = set()
+            by_id = lambda iid: next(i for i in issues if i["issue_id"] == iid)  # noqa: E731
+            if not read_done:
+                read_done = True
+                messages = messages_to_read(is_return, first_of_visit, history, query, stage, convo)
+                if messages and read_fn is not None:
+                    god_msg = next((m.get("content") or "" for m in reversed(history)
+                                    if m.get("role") == "assistant"), "")
+                    prompt = build_reader_prompt(
+                        issues, astro_text.strip_chart_block(god_msg),
+                        "\n".join(m.strip()[:500] for m in messages), today,
+                    )
+                    t0 = time.monotonic()
+                    raw = await read_fn(prompt)
+                    ms = round((time.monotonic() - t0) * 1000)
+                    known_points = [p["id"] for i in issues for p in i["points"] if not p.get("answered")]
+                    reading = parse_reader(raw, [i["issue_id"] for i in issues], known_points)
+                    if reading is None:
+                        logger.warning("issue_reader_unparsed", session_id=session_id, ms=ms,
+                                       got_text=bool(raw))
+            if reading is not None:
                 result = merge_reading(issues, reading, uid, god, session_id, now, today)
                 changed |= result["changed"]
                 if result["dropped_points"]:
                     logger.info("issue_points_dropped_full", session_id=session_id,
                                 dropped=result["dropped_points"])
 
-        # Recorded facts: attached to the problem this session is labelled with. With no
-        # labelled problem yet they wait; a later read in this session attaches them.
-        target = session_issue(issues, session_id)
-        if target is not None:
-            replies = [m for m in history if m.get("role") == "assistant"]
-            replies.append({"role": "assistant", "content": reply_for_flow, "stage": stage,
-                            "source_ids": list(source_ids or [])})
-            if apply_facts(target, session_id, replies, today):
-                changed.add(target["issue_id"])
+            # Recorded facts: attached to the problem this session is labelled with (or, in the V25
+            # return chat, the problem the reply was about). With no labelled problem yet they wait;
+            # a later read in this session attaches them.
+            target = (next((i for i in issues if i["issue_id"] == target_id), None) if target_id
+                      else session_issue(issues, session_id))
+            if target is not None:
+                replies = [m for m in history if m.get("role") == "assistant"
+                           and (not target_id or m.get("issue_id") in (None, target_id))]
+                replies.append({"role": "assistant", "content": reply_for_flow, "stage": stage,
+                                "source_ids": list(source_ids or [])})
+                if apply_facts(target, session_id, replies, today):
+                    changed.add(target["issue_id"])
 
-        for iid in changed:
-            await _save(db, by_id(iid))
+            try:
+                for iid in changed:
+                    await _save(db, by_id(iid))
+            except SaveConflict as exc:
+                if attempt == 2:
+                    logger.warning("issue_save_conflict_gave_up", session_id=session_id, error=str(exc))
+                    return
+                logger.info("issue_save_conflict_retry", session_id=session_id, error=str(exc))
+                continue
+            break
         if reading is not None:
             await db.collection(LABELS_COLLECTION).add({
                 "uid": uid, "god": god, "session_id": session_id, "created_at": now,
