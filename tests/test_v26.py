@@ -63,12 +63,12 @@ def test_next_slot_skips_what_is_known_and_what_was_asked():
     assert chat_flow.v26_next_slot(_CARD) == "who"
     assert chat_flow.v26_next_slot({**_CARD, "who": "boyfriend"}) == "when"
     assert chat_flow.v26_next_slot(_CARD, ["v_ask:who"]) == "when"
-    assert chat_flow.v26_next_slot(_CARD, ["v_ask:when.who", "v_talk:when"]) == "where"
+    assert chat_flow.v26_next_slot(_CARD, ["v_ask:when.who", "v_talk:when"]) == chat_flow.V26_MORE
     assert chat_flow.v26_next_slot(None) == "what"
 
 
-def test_when_the_card_is_full_it_asks_what_happened_next():
-    full = {"what": "x", "who": "y", "when": "z", "where": "q"}
+def test_when_the_card_is_full_it_asks_the_next_thing_that_matters():
+    full = {"what": "x", "who": "y", "when": "z"}
     assert chat_flow.v26_next_slot(full) == chat_flow.V26_MORE
 
 
@@ -110,6 +110,49 @@ def test_after_the_offer_a_when_stays_on_the_talk_step():
     assert chat_flow.base_stage(stage) == chat_flow.V_WAIT and chat_flow.v26_parts(stage)[0] == "when"
 
 
+# ── a word in the message is not a request ────────────────────────────────────
+_AFTER_VERSE = [_reply("v_ask:who"), _VERSE]
+
+
+def test_saying_they_do_puja_is_not_asking_for_a_practice():
+    q = "Main roz puja karta hun fir bhi aisa kyu ho raha hai"
+    assert chat_flow.base_stage(_v23(_AFTER_VERSE, q)) == chat_flow.PRACTICE     # what V23's word list does
+    stage = _stage(_AFTER_VERSE, q, asks="why_me")
+    assert chat_flow.base_stage(stage) == chat_flow.V_TALK and chat_flow.v26_parts(stage)[0] == "why_me"
+
+
+def test_a_real_ask_for_a_practice_still_gets_it():
+    assert _stage(_AFTER_VERSE, "koi upay batao", asks="practice") == chat_flow.PRACTICE
+    assert _stage(_AFTER_VERSE, "ab main kya karun iske liye", asks="practice") == chat_flow.PRACTICE
+
+
+def test_when_the_reader_fails_the_word_list_still_decides():
+    assert _stage(_AFTER_VERSE, "koi upay batao", asks=None) == chat_flow.PRACTICE
+
+
+def test_a_yes_to_the_offer_is_not_touched_by_the_reader():
+    hist = [*_AFTER_VERSE, _reply("v_talk:when"), _reply("v_talk:more"), _reply("c_talk_offer:0")]
+    assert _stage(hist, "haan puja batao", asks="other", reader_offer="yes") == chat_flow.PRACTICE
+
+
+# ── coming back ───────────────────────────────────────────────────────────────
+def test_the_return_opening_hands_over_the_problem_and_the_practice():
+    ret = {"summary": "Lost job, hiding it from family", "point": "interview on Monday", "practice": "Chant 108 times"}
+    note = llm._v26_return_note(chat_flow.R_OPEN, ret)
+    for fact in ("Lost job, hiding it from family", "interview on Monday", "Chant 108 times", "ASSURANCE: no"):
+        assert fact in note
+    assert "Ask how" not in note     # the prompt owns how it is said
+
+
+def test_the_return_opening_says_none_when_no_practice_was_given():
+    note = llm._v26_return_note(chat_flow.R_OPEN, {"summary": "x", "point": "", "practice": ""})
+    assert "THE PRACTICE YOU GAVE: none" in note and "FOLLOW UP: x" in note
+
+
+def test_other_return_steps_keep_their_notes():
+    assert llm._v26_return_note(chat_flow.R_INVITE, {"summary": "x"}) is None
+
+
 # ── notes say the step, the prompt owns the voice ─────────────────────────────
 def test_the_note_names_the_step_only():
     note = llm._v26_note(f"{chat_flow.V_TALK}:when.who", _CARD, assure=False)
@@ -128,7 +171,8 @@ def test_the_verse_note_keeps_the_format_and_drops_the_promise():
 
 def test_the_practice_note_stops_for_the_come_back_line():
     note = llm._v26_note(chat_flow.PRACTICE, _CARD, assure=False)
-    assert note == llm._V24_PRACTICE_NOTE and "Then STOP" in note
+    assert note.startswith(llm._V24_PRACTICE_NOTE) and "Then STOP" in note
+    assert "language of this chat" in note
 
 
 def test_the_offer_and_goodbye_keep_their_notes():

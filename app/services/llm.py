@@ -2359,9 +2359,25 @@ _V26_FIND_OUT = {
     "who": "who is involved",
     "when": "when it happened",
     "where": "where this is happening",
-    chat_flow.V26_MORE: "what happened next",
+    chat_flow.V26_MORE: "the next thing that matters in their situation: who, when, what or where",
 }
 _V26_ASKED = {"when": "WHEN", "why_person": "WHY, ABOUT ANOTHER PERSON", "why_me": "WHY THIS IS HAPPENING TO THEM"}
+
+
+# Real chats and the panel test: the Practice Map's English came through in Hinglish and Hindi chats.
+_V26_PRACTICE_LANG = ("\n\n[Write the practice in the language of this chat, every word of it. Only the mantra "
+                      "itself stays in its own script.]")
+_V26_RETURN_OPEN = ("\n\n[STEP: THEY HAVE COME BACK. ASSURANCE: no. THE PROBLEM: {summary}. THE LAST THING TO "
+                    "FOLLOW UP: {point}. THE PRACTICE YOU GAVE: {practice}. No verse, no practice.]")
+
+
+def _v26_return_note(base: str | None, ret: dict | None) -> str | None:
+    """The first reply of a return visit: the code hands over what to follow up. The prompt owns the voice."""
+    if base != chat_flow.R_OPEN or not ret:
+        return None
+    return (_V26_RETURN_OPEN.replace("{summary}", ret.get("summary") or "what they told you last time")
+            .replace("{point}", ret.get("point") or ret.get("summary") or "how things have been")
+            .replace("{practice}", ret.get("practice") or "none"))
 
 
 def _v26_card_line(card: dict | None) -> str:
@@ -2379,7 +2395,7 @@ def _v26_note(stage: str, card: dict | None, assure: bool) -> str | None:
                 "YOUR WORD. ASSURANCE: yes. Your closing question finds out: "
                 + _V26_FIND_OUT[slot] + ".]")
     if base == chat_flow.PRACTICE:
-        return _V24_PRACTICE_NOTE
+        return _V24_PRACTICE_NOTE + _V26_PRACTICE_LANG
     name = _V26_STEP_NAMES.get(base)
     if name is None:
         return None
@@ -2572,12 +2588,13 @@ THE PERSON WROTE: {reply}
 - "when" if they ask when something will happen, or whether it will happen at all ("will he come back", "shaadi hogi kya")
 - "why_person" if they ask why another person did or feels something
 - "why_me" if they ask why this is happening to them
-- "other" for anything else
+- "practice" if they ask for something to do: an upay, a mantra, a puja, a remedy
+- "other" for anything else. Saying they already do puja is not asking for one.
 
 Answer with JSON only: {"answer": "..."}
 """
 _V24_READER_ANSWERS = {
-    "asks": frozenset({"when", "why_person", "why_me", "other"}),
+    "asks": frozenset({"when", "why_person", "why_me", "practice", "other"}),
     "offer": frozenset({"yes", "no", "unsure", "other"}),
     "ampm": frozenset({"am", "pm", "unknown", "other"}),
 }
@@ -3320,7 +3337,11 @@ class LLMService:
         last = next((r for r in reversed(replies) if r.get("stage")), None)
         last_text = (last or {}).get("content") or ""
         at_offer = bool(last) and chat_flow.base_stage(last["stage"]) == chat_flow.C_TALK_OFFER
-        user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"] + [query]
+        user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"]
+        ret = plan.get("ret") or {}
+        if ret.get("mode") == "first":          # a new problem in a return chat: its card is that problem's alone
+            user_msgs = list(ret.get("flow_user_msgs") or [])
+        user_msgs = [*user_msgs, query]
         card, asks, offer = await asyncio.gather(
             self.extract_problem_card(user_msgs, prompt=V26_CARD_PROMPT),
             self.read_reply("asks", last_text, query),
@@ -4185,8 +4206,14 @@ class LLMService:
                                   v24=v24_flow and not (v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE),
                                   ret=ret if v25_return else None).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
-            if v26_flow and not v25_return:
-                v26_step_note = _v26_note(stage_used, v20_plan.get("card"), _v26_assure(stage_used, deity_replies))
+            if v26_flow:
+                v26_base = chat_flow.base_stage(stage_used)
+                if v25_return and v26_base in (chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE,
+                                               chat_flow.PRACTICE):
+                    # The return chat's own steps, and its practice, where the god asks them to come back himself.
+                    v26_step_note = _v26_return_note(v26_base, ret)
+                else:
+                    v26_step_note = _v26_note(stage_used, v20_plan.get("card"), _v26_assure(stage_used, deity_replies))
                 if v26_step_note is not None:
                     step_note = v26_step_note
             if v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:

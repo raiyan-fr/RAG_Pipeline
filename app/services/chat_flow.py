@@ -1311,8 +1311,9 @@ def _decide_v20_core(
 # The order of the chat is V23's, untouched. On a talking step the code also picks the next thing to
 # find out (from what the card has not got) and marks a "when" or "why" question. Both ride in the step's
 # suffix ("v_talk:when.who"), so every count in the V23 flow keeps working on the base step.
-V26_SLOTS = ("what", "who", "when", "where")
-V26_MORE = "more"                 # nothing left on the card: ask what happened next
+V26_SLOTS = ("what", "who", "when", "where")      # what the card holds
+V26_ASK_SLOTS = ("what", "who", "when")           # what the code asks for: "where" came out irrelevant in the panel test
+V26_MORE = "more"                 # nothing left to ask for: the next thing that matters in their situation
 V26_TALK_STEPS = (V_ASK, V_TALK, V_WAIT, V_NOTALK, V_STAY, V_PLAN)
 V26_ASKS = ("when", "why_person", "why_me")
 
@@ -1322,7 +1323,7 @@ def v26_next_slot(card: dict | None, stages: list[str] | None = None) -> str:
     asked: set[str] = set()
     for st in stages or []:
         asked.update(stage_suffix(st).split("."))
-    for slot in V26_SLOTS:
+    for slot in V26_ASK_SLOTS:
         if not ((card or {}).get(slot) or "").strip() and slot not in asked:
             return slot
     return V26_MORE
@@ -1345,12 +1346,30 @@ def decide_v26_stage(deity_replies: list[dict], query: str, card: dict | None, s
                              wants_verse=wants_verse, v23=True, user_msgs=user_msgs,
                              reader_offer=reader_offer)
     base = base_stage(stage)
+    # The word list hears "puja" in "I do puja daily, why is this happening?" as asking for a practice.
+    # When the reader answered and says it is not one, the chat stays where it is. An answer to the offer
+    # is not touched: that is read separately.
+    last = next((base_stage(r.get("stage")) for r in reversed(deity_replies) if r.get("stage") not in (None, "", ACK)), None)
+    if asks not in (None, "practice") and last != C_TALK_OFFER:
+        talked = [base_stage(r.get("stage")) for r in deity_replies]
+        if base == PRACTICE:
+            base = V_WAIT if C_TALK_OFFER in talked else V_TALK
+        elif base == C_FIND_ASK_FIRST:
+            base = V_ASK
     if base not in V26_TALK_STEPS:
         return stage
     stages = [r.get("stage") or "" for r in deity_replies if r.get("stage") != ACK]
     bases = [base_stage(s) for s in stages]
     if asks is None and is_when_question(query):
         asks = "when"
+    if asks == "practice" and base in (V_TALK, V_WAIT):
+        return PRACTICE                    # the reader caught an ask the word list did not
+    return _v26_mark(base, asks, card, stages, seed_text, bases)
+
+
+def _v26_mark(base: str, asks: str | None, card: dict | None, stages: list[str], seed_text: str,
+              bases: list) -> str:
+    """The talking step with its question and any when / why mark."""
     if asks == "when" and base == V_TALK and C_TALK_OFFER not in bases \
             and any(v26_parts(s)[0] == "when" for s in stages):
         # The second "when" after the verse: no second "no date" answer, the practice offer comes.
