@@ -795,20 +795,20 @@ from app.services import chat_flow  # noqa: E402  (deterministic stage machine)
 # Base profiles that run the V14 mood flow instead of the fixed arc. Keyed by
 # profile id (not a Firestore field) so an admin-panel edit of the profile can
 # never silently drop it. Rollback = point production back at v13.
-_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_MOOD_FLOW_PROFILES = frozenset({"v14", "v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # V15 = v14 + every reply ends on ONE question (CEO, 2026-10-02): the closing
 # question keeps the devotee talking. Drops v14's "never two in a row" note and
 # appends a fallback question when the model forgets. v14 itself is unchanged.
 # V17/companion back on it (2026-10-07): "ask when it helps" let the practice end
 # on a full stop and the chat died there — ending on a question is a must.
-_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_ASK_FLOW_PROFILES = frozenset({"v15", "v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # V16 = v15 made light to read: a per-turn length ceiling restated last. Still
 # asks on every reply (above).
-_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_LIGHT_FLOW_PROFILES = frozenset({"v16", "v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # V17 = v16 + the eval fixes: verse moment, ask-when-it-helps, repetition guards,
 # a practical step after the verse. Each is gated on this set so v16 stays as shipped.
 # "companion" runs V17 since 2026-10-06 (RG-H154); the scripted flow moved to v18.
-_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_V17_PROFILES = frozenset({"v17", "companion", "v20", "v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # Companion flow: find → confirm → verse → talk (offers the practice) → practice
 # → open. Driven by chat_flow.decide_companion_stage; see _COMPANION_DIRECTIVES.
 # Profile v18 = the scripted companion engine (it ran as "companion" until 2026-10-06).
@@ -818,17 +818,17 @@ _COMPANION_PROFILES = frozenset({"v18"})
 # problem (what / who / what they want) → "So …" + "Is that right?" → verse → make
 # it theirs ×2 → offer → practice → plan → keep talking, or keep talking on a no.
 # Code picks the step (chat_flow.decide_v20_stage); _v20_note says what it must do.
-_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24"})
+_V20_PROFILES = frozenset({"v20", "v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # V21 (Aryaman 2026-10-09) = V20 + only the approved contradiction fixes from the
 # prompt health check: C4 (code decides the verse), C9, C11 here; C12, C14 in the
 # console profile. Everything else is V20 exactly.
-_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24"})
+_V21_PROFILES = frozenset({"v21", "v22", "v22-3q", "v23", "v24", "v26"})
 # V22 (Aryaman 2026-10-10) = V21, cleaned: no contradicting or old notes, nothing said
 # twice, the god's first message locked, a verse always from the books, advice inward,
 # no places in a practice. Plan: Prompts/V22/V22 Change Plan v1 (2026-10-10).docx;
 # decisions: Prompts/V22/V22 Decisions Log v1 (2026-10-10).md. "v22-3q" is V22 with 3
 # questions before the verse instead of 4, so the two can be tested side by side.
-_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24"})
+_V22_PROFILES = frozenset({"v22", "v22-3q", "v23", "v24", "v26"})
 # V23 (Aryaman 2026-10-13) = V22 + the verse on god reply 2. It is also in every older set above,
 # so everything V22 does, V23 does; only the V23 branches below differ. "v22" itself is unchanged.
 _V23_PROFILES = frozenset({"v23"})
@@ -836,7 +836,10 @@ _V23_PROFILES = frozenset({"v23"})
 # the practice, the come-back line at its end, and the STARS AND PLANETS rule. "v23" itself is unchanged.
 _V24_PROFILES = frozenset({"v24"})
 # Everything V23 does, V24 does: the profiles that run the V23 flow code.
-_V23_FLOW_PROFILES = _V23_PROFILES | _V24_PROFILES
+# V26 "V23 Voice" (Aryaman 2026-11-05): V23's flow with the server leading the voice. Off until it is
+# the live base. Astro is not part of it. `v23` itself is not touched.
+_V26_PROFILES = frozenset({"v26"})
+_V23_FLOW_PROFILES = _V23_PROFILES | _V24_PROFILES | _V26_PROFILES
 # The return chat (Aryaman 2026-11-04, Returning User Spec v4; return_flow.py) is not tied to a profile. It
 # runs on every profile with the V23 flow when chat_settings.return_chat_enabled is on for that scope.
 _RETURN_CHAT_PROFILES = _V23_FLOW_PROFILES
@@ -849,6 +852,13 @@ _V23_STEP_SECTIONS = (
     ("RULE 6 — HOW TO WRITE A VERSE", "RULE 7 —", "verse"),
     ("AFTER THE PRACTICE", "SPECIAL CASE —", "after_practice"),
     ("THE PRACTICE (only on the turn the code marks as the practice)", "RULE 9 —", "practice"),
+)
+
+
+# V26: the "when" and "why" prompt sections reach Gemini only on a turn the code marked.
+_V26_STEP_SECTIONS = (
+    ("THEY ASKED WHEN", "THEY ASKED WHY", "when"),
+    ("THEY ASKED WHY", "END OF ASKED SECTIONS", "why"),
 )
 
 
@@ -2331,6 +2341,65 @@ def _v23_note(base: str | None, suf: str, card: dict | None, god_id: str | None,
     return None
 
 
+# ── V26 notes (Aryaman 2026-11-05) ────────────────────────────────────────────
+# Code = step, prompt = voice: these name the step and what the code decided, and nothing about how it
+# should sound. The verse format and the practice are unchanged from V23 / the come-back practice.
+_V26_VERSE_FORMAT = _V23_VERSE_HEAD.split("Then speak as the god")[0]
+assert _V26_VERSE_FORMAT != _V23_VERSE_HEAD
+_V26_STEP_NAMES = {
+    chat_flow.V_ASK: "UNDERSTAND. No verse, no practice.",
+    chat_flow.V_TALK: "AFTER YOUR WORD. No new verse, no advice, no practice.",
+    chat_flow.V_WAIT: "THEY ANSWERED THE OFFER WITH SOMETHING ELSE. No new verse, no practice.",
+    chat_flow.V_NOTALK: "THEY DO NOT WANT A PRACTICE NOW. No new verse, no practice.",
+    chat_flow.V_STAY: "AFTER THE PRACTICE, THEIR PROBLEM. No new verse, no second practice.",
+    chat_flow.V_PLAN: "THE PRACTICE IS GIVEN, MAKE IT REAL. No new verse, no second practice.",
+}
+_V26_FIND_OUT = {
+    "what": "what actually happened",
+    "who": "who is involved",
+    "when": "when it happened",
+    "where": "where this is happening",
+    chat_flow.V26_MORE: "what happened next",
+}
+_V26_ASKED = {"when": "WHEN", "why_person": "WHY, ABOUT ANOTHER PERSON", "why_me": "WHY THIS IS HAPPENING TO THEM"}
+
+
+def _v26_card_line(card: dict | None) -> str:
+    parts = [f"{k}: {card[k]}" for k in chat_flow.V26_SLOTS if ((card or {}).get(k) or "").strip()]
+    return ("\n\n[WHAT THEY HAVE TOLD YOU: " + "; ".join(parts) + "]") if parts else ""
+
+
+def _v26_note(stage: str, card: dict | None, assure: bool) -> str | None:
+    """The step note on V26, or None for a step that keeps its existing note (the offer, the goodbye)."""
+    base = chat_flow.base_stage(stage)
+    if base == chat_flow.C_VERSE:
+        slot = chat_flow.v26_next_slot(card)
+        return (_v26_card_line(card) + _V26_VERSE_FORMAT + "A verse is REQUIRED in this reply: if no "
+                "passage fits perfectly, quote the one that fits their problem most closely. Then STEP: "
+                "YOUR WORD. ASSURANCE: yes. Your closing question finds out: "
+                + _V26_FIND_OUT[slot] + ".]")
+    if base == chat_flow.PRACTICE:
+        return _V24_PRACTICE_NOTE
+    name = _V26_STEP_NAMES.get(base)
+    if name is None:
+        return None
+    asked, slot = chat_flow.v26_parts(stage)
+    line = f"\n\n[STEP: {name} ASSURANCE: {'yes' if assure else 'no'}."
+    if asked in _V26_ASKED:
+        line += f" THEY ASKED: {_V26_ASKED[asked]}."
+    if slot in _V26_FIND_OUT:
+        line += f" Your closing question finds out: {_V26_FIND_OUT[slot]}."
+    return _v26_card_line(card) + line + "]"
+
+
+def _v26_assure(stage: str, deity_replies: list[dict]) -> bool:
+    """Assurance only on the first understand reply and the first reply after the verse."""
+    base = chat_flow.base_stage(stage)
+    if base not in (chat_flow.V_ASK, chat_flow.V_TALK):
+        return False
+    return not any(chat_flow.base_stage(r.get("stage")) == base for r in deity_replies)
+
+
 def _v20_card_line(card: dict | None) -> str:
     """What the god knows so far — so it never re-asks a filled box."""
     if not card:
@@ -2460,6 +2529,17 @@ Never invent names, places, events or feelings. Leave out anything about self-ha
 """
 
 
+# V26 (Aryaman 2026-11-05): the same card with "where", kept up to date after the verse too.
+V26_CARD_PROMPT = PROBLEM_CARD_PROMPT.replace(
+    '{"what": "", "who": "", "when": "", "summary": ""}',
+    '{"what": "", "who": "", "when": "", "where": "", "summary": ""}',
+).replace(
+    "summary: if what is filled",
+    'where: the place it is happening, ONLY if they said it ("at home", "my office", "in Pune"). Empty if not said.\n'
+    "summary: if what is filled",
+)
+assert V26_CARD_PROMPT != PROBLEM_CARD_PROMPT
+
 # V24 reader (Aryaman 2026-10-29): a small AI says what ONE reply means, at two moments only (the reply
 # to the practice offer, and the reply to the AM/PM question). Code still picks the step.
 _V24_READER_PROMPT = """You read one short reply from a person chatting with their god. You do not answer them. You only say what their reply means.
@@ -2482,7 +2562,22 @@ If the god asked whether a time was AM or PM:
 
 Answer with JSON only: {"answer": "..."}
 """
+# V26: what the person is asking. It reports only; code decides what happens next.
+_V26_ASKS_PROMPT = """You read one message from a person chatting with their god. You do not answer them. You only say what they are asking.
+Read typos, Hinglish, Hindi and very short messages the way a person would: "kb hoga", "wapas aayega kya", "aisa kyu ho rha h".
+
+THE GOD SAID: {god_question}
+THE PERSON WROTE: {reply}
+
+- "when" if they ask when something will happen, or whether it will happen at all ("will he come back", "shaadi hogi kya")
+- "why_person" if they ask why another person did or feels something
+- "why_me" if they ask why this is happening to them
+- "other" for anything else
+
+Answer with JSON only: {"answer": "..."}
+"""
 _V24_READER_ANSWERS = {
+    "asks": frozenset({"when", "why_person", "why_me", "other"}),
     "offer": frozenset({"yes", "no", "unsure", "other"}),
     "ampm": frozenset({"am", "pm", "unknown", "other"}),
 }
@@ -2513,6 +2608,8 @@ def _parse_card(raw: str) -> dict | None:
     if not isinstance(data, dict):
         return None
     card = {k: str(data.get(k) or "").strip() for k in (*chat_flow.CARD_SLOTS, "summary")}
+    if str(data.get("where") or "").strip():       # V26's card only
+        card["where"] = str(data["where"]).strip()
     if not card["what"]:
         card["summary"] = ""
     return card
@@ -3075,7 +3172,7 @@ class LLMService:
             logger.warning("memory_summary_failed", error=str(exc))
             return ""
 
-    async def extract_problem_card(self, user_msgs: list[str]) -> dict | None:
+    async def extract_problem_card(self, user_msgs: list[str], prompt: str = PROBLEM_CARD_PROMPT) -> dict | None:
         """V20: fill the problem card (what happened / who / what they want) from the
         devotee's OWN words. Cheap helper model (the "memory" slot), short timeout.
         None on any failure — chat_flow.decide_v20_stage then falls back to V18's
@@ -3094,7 +3191,7 @@ class LLMService:
         try:
             raw = await asyncio.wait_for(
                 provider.complete(
-                    messages=[{"role": "user", "content": f"{PROBLEM_CARD_PROMPT}\n\n{user_text}"}],
+                    messages=[{"role": "user", "content": f"{prompt}\n\n{user_text}"}],
                     model=model, timeout=3.0,
                 ),
                 timeout=3.5,
@@ -3122,7 +3219,7 @@ class LLMService:
             return None
         if provider is None:
             return None
-        prompt = (_V24_READER_PROMPT.replace("{god_question}", (god_question or "")[:600])
+        prompt = ((_V26_ASKS_PROMPT if kind == "asks" else _V24_READER_PROMPT).replace("{god_question}", (god_question or "")[:600])
                   .replace("{reply}", reply.strip()[:300]))
         t0 = time.monotonic()
         answer: str | None = None
@@ -3196,6 +3293,8 @@ class LLMService:
             plan["ret"] = return_plan
             if return_plan.get("mode") == "return":
                 return plan
+        if base in _V26_PROFILES:
+            return await self._plan_v26_turn(plan, query, history)
         if base in _V24_PROFILES and uid and not chat_flow.is_safety_signal(query):
             plan["birth"] = await self._plan_birth(query, history, uid, birth_frame)
         if base in _V24_PROFILES and not chat_flow.is_safety_signal(query):
@@ -3210,6 +3309,24 @@ class LLMService:
             return plan                       # a bare "hi": the greeting needs no card
         user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"] + [query]
         plan["card"] = await self.extract_problem_card(user_msgs)
+        return plan
+
+    async def _plan_v26_turn(self, plan: dict, query: str, history: list[dict]) -> dict:
+        """V26: the helpers run together, so the turn waits for the slowest, never the sum. Any of them
+        failing leaves its answer out and the flow carries on."""
+        if chat_flow.is_safety_signal(query) or (self._is_simple_greeting(query) and not history):
+            return plan
+        replies = [r for r in _flow_deity_replies(history) if r.get("stage") != chat_flow.ACK]
+        last = next((r for r in reversed(replies) if r.get("stage")), None)
+        last_text = (last or {}).get("content") or ""
+        at_offer = bool(last) and chat_flow.base_stage(last["stage"]) == chat_flow.C_TALK_OFFER
+        user_msgs = [m.get("content") or "" for m in history if m.get("role") == "user"] + [query]
+        card, asks, offer = await asyncio.gather(
+            self.extract_problem_card(user_msgs, prompt=V26_CARD_PROMPT),
+            self.read_reply("asks", last_text, query),
+            self.read_reply("offer", last_text, query) if at_offer else asyncio.sleep(0, None),
+        )
+        plan.update(card=card, asks=asks, reader_offer=offer)
         return plan
 
     async def _plan_birth(self, query: str, history: list[dict], uid: str,
@@ -3325,6 +3442,12 @@ class LLMService:
         if ret and ret.get("mode") == "first":
             # V25: a new problem in a return chat runs the first-chat flow on THAT problem's replies only.
             replies, user_msgs = ret.get("flow_replies") or [], ret.get("flow_user_msgs") or []
+        if v20_plan.get("profile") in _V26_PROFILES:
+            return chat_flow.decide_v26_stage(
+                replies, query, v20_plan.get("card"),
+                seed_text=(user_msgs[0] if user_msgs else query), user_msgs=user_msgs,
+                wants_verse=_wants_scripture_content(query, history), ask_cap=chat_flow.V22_ASK_CAP,
+                reader_offer=v20_plan.get("reader_offer"), asks=v20_plan.get("asks"))
         return chat_flow.decide_v20_stage(
             replies, query, v20_plan.get("card"),
             seed_text=(user_msgs[0] if user_msgs else query), v21=True, v22=True,
@@ -3631,6 +3754,8 @@ class LLMService:
         v22_flow = base_profile_id in _V22_PROFILES
         v23_flow = base_profile_id in _V23_FLOW_PROFILES
         v24_flow = base_profile_id in _V24_PROFILES
+        v26_flow = base_profile_id in _V26_PROFILES
+        dash_flow = v24_flow or v26_flow      # the long-dash cleaner runs on both
         # V22: 3 questions before the verse ("v22-3q" is the same as "v22").
         v22_ask_cap = chat_flow.V22_ASK_CAP
         if v20_flow and v20_plan is None:
@@ -3787,6 +3912,11 @@ class LLMService:
             }
             for start, end, step in _V23_STEP_SECTIONS:
                 if not keep[step]:
+                    system_prompt = _cut_section(system_prompt, start, end)
+        if v26_flow:
+            asked = chat_flow.v26_parts(v23_full)[0]
+            for start, end, step in _V26_STEP_SECTIONS:
+                if not asked.startswith(step):
                     system_prompt = _cut_section(system_prompt, start, end)
         system_prompt = deity_block + "\n\n" + system_prompt
         if companion_flow and persona.companion_examples.strip():
@@ -4055,6 +4185,10 @@ class LLMService:
                                   v24=v24_flow and not (v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE),
                                   ret=ret if v25_return else None).replace(
                 "{offer}", _companion_fixed_line(stage_used, chat_lang))
+            if v26_flow and not v25_return:
+                v26_step_note = _v26_note(stage_used, v20_plan.get("card"), _v26_assure(stage_used, deity_replies))
+                if v26_step_note is not None:
+                    step_note = v26_step_note
             if v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
                 step_note += _V25_ANOTHER_PRACTICE_NOTE.replace("{given}", ret.get("given") or "none")
             if (v21_flow and persona.id == "khatoo_shyam"
@@ -4071,6 +4205,7 @@ class LLMService:
                     "Never a second practice on your own.]",
                     "Never a second practice on your own. No new verse.]")
             if (ask_turn and chat_flow.base_stage(stage_used) not in (*_V20_CODE_ASKS, chat_flow.OPEN)
+                    and not v26_flow
                     and not (v24_flow and chat_flow.base_stage(stage_used) in (chat_flow.PRACTICE,
                                                                                chat_flow.V_ASK,
                                                                                chat_flow.V_TALK))):
@@ -4272,7 +4407,7 @@ class LLMService:
 
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
-            if v24_flow and not (khatu_hold or verse_hold):   # held text is cleaned when it is let out
+            if dash_flow and not (khatu_hold or verse_hold):   # held text is cleaned when it is let out
                 line = _v24_no_long_dash(line)
             if khatu_hold or verse_hold:
                 v20_state["held"].append(line if final else line + "\n")
@@ -4311,6 +4446,8 @@ class LLMService:
         served: dict = {}
         # V25 return chat: no code-written lines on a practice (Aryaman 2026-11-04, no hardcoding on what to say).
         v24_practice = v24_flow and not v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
+        # V26: the same come-back line at the end of the practice, and no chart lines.
+        v26_practice = v26_flow and not v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE
         tu_form = _DEITY_PRONOUN.get(persona.id, "tum") == "tu"
         try:
             if v24_practice and ((birth.get("confirmed") and astro.chartable(birth.get("details")))
@@ -4357,7 +4494,7 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard or khatu_hold or verse_hold or v24_flow:
+                    if v20_guard or khatu_hold or verse_hold or dash_flow:
                         pass              # V20 guards (and V24's dash cleaner): hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):
@@ -4439,11 +4576,11 @@ class LLMService:
                 tail = supp_buf if not suppressing else ""
                 if tail.lstrip().lower().startswith("[system adds"):
                     tail = ""             # copied from the worked examples — never shown
-                if (v20_guard or khatu_hold or verse_hold or v24_flow) and not draining:
+                if (v20_guard or khatu_hold or verse_hold or dash_flow) and not draining:
                     tail = _v20_take(tail, final=True) if tail.strip() else ""
                 if draining:
                     tail = drain_buf + tail
-                    if v24_flow:
+                    if dash_flow:
                         tail = "\n".join(_v24_no_long_dash(x) for x in tail.split("\n"))
                 if tail.strip():
                     token_count += 1
@@ -4491,7 +4628,7 @@ class LLMService:
                 sep = "" if not emitted_text or emitted_text.endswith("\n\n") else (
                     "\n" if emitted_text.endswith("\n") else "\n\n")
                 tail = sep + "".join(v20_state["held"]).rstrip("\n")
-                if v24_flow:                     # a verse retry is not line-filtered: clean it here
+                if dash_flow:                    # a verse retry is not line-filtered: clean it here
                     tail = "\n".join(_v24_no_long_dash(x) for x in tail.split("\n"))
                 v20_state["held"] = None
                 token_count += 1
@@ -4568,7 +4705,7 @@ class LLMService:
                     else stage_used, chat_lang, emitted_text)
                 if ask_turn and stage_used not in (chat_flow.OPEN, chat_flow.OFFER)
                 and not (v20_flow and chat_flow.base_stage(stage_used) in _V20_CODE_ASKS)
-                and not v24_practice and not v25_return else ""
+                and not v24_practice and not v26_practice and not v25_return else ""
             )
             if ask_q:
                 tail = "\n\n" + ask_q
@@ -4576,7 +4713,7 @@ class LLMService:
                 emitted_text += tail
                 logger.info("v15_question_appended", stage=stage_used)
                 yield tail
-            if v24_practice:
+            if v24_practice or v26_practice:
                 # V24: every practice reply ends with the same code-written come-back line, with or
                 # without chart lines. Nothing is added after it.
                 sep = "" if not emitted_text else ("\n\n" if not emitted_text.endswith("\n") else

@@ -759,7 +759,8 @@ async def test_facts_wait_for_a_labelled_problem_then_attach_on_a_later_read():
     await turn(db, reader, hist, "my job is gone", stage="mood")
     rec = db.docs("devotee_issues")[0]
     assert rec["active_practice"]["text"] == practice
-    assert rec["verses"] == [{"date": "2026-11-04", "session_id": "s1", "source_ids": ["gita-6-5"],
+    # process_turn dates a verse by the real clock, so the test must not fix the day.
+    assert rec["verses"] == [{"date": devotee_memory._today_ist().isoformat(), "session_id": "s1", "source_ids": ["gita-6-5"],
                               "quoted": "Lift yourself."}]
 
 

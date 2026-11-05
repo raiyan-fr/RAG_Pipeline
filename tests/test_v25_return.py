@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -477,7 +477,8 @@ async def return_turn(rec, history, query, reading, reply, session="s2", now=NOW
     db = seeded(rec)
     p = await plan(db, Reader(reading), history, query, session=session, now=now)
     out, sr, prov = await run("v23", query, history, reply, ret=p, chunks_=chunks_,
-                              memory=MEMORY_NOTE, last_seen=NOW - timedelta(days=2), **kw)
+                              # the memory block counts days from the real clock
+                              memory=MEMORY_NOTE, last_seen=datetime.now(timezone.utc) - timedelta(days=2), **kw)
     return p, out, sr, prov
 
 
@@ -647,7 +648,7 @@ def test_the_v24_notes_are_untouched_and_the_new_notes_are_only_the_three():
 
 @pytest.mark.asyncio
 async def test_the_return_chat_follows_the_switch_on_every_v23_flow_profile(monkeypatch):
-    assert llm._RETURN_CHAT_PROFILES == frozenset({"v23", "v24"})
+    assert llm._RETURN_CHAT_PROFILES == frozenset({"v23", "v24", "v26"})
     svc = _service([FakeProvider("gemini")])
     monkeypatch.setattr("app.dependencies.get_firestore_client", lambda: None)
     async def on(_db, scope="live"):

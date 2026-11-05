@@ -1307,6 +1307,58 @@ def _decide_v20_core(
     return C_CONFIRM
 
 
+# ── V26, "V23 Voice" (Aryaman 2026-11-05): V23's flow, with the server leading the voice ──
+# The order of the chat is V23's, untouched. On a talking step the code also picks the next thing to
+# find out (from what the card has not got) and marks a "when" or "why" question. Both ride in the step's
+# suffix ("v_talk:when.who"), so every count in the V23 flow keeps working on the base step.
+V26_SLOTS = ("what", "who", "when", "where")
+V26_MORE = "more"                 # nothing left on the card: ask what happened next
+V26_TALK_STEPS = (V_ASK, V_TALK, V_WAIT, V_NOTALK, V_STAY, V_PLAN)
+V26_ASKS = ("when", "why_person", "why_me")
+
+
+def v26_next_slot(card: dict | None, stages: list[str] | None = None) -> str:
+    """What to find out next: the first empty box not already asked about, else what happened next."""
+    asked: set[str] = set()
+    for st in stages or []:
+        asked.update(stage_suffix(st).split("."))
+    for slot in V26_SLOTS:
+        if not ((card or {}).get(slot) or "").strip() and slot not in asked:
+            return slot
+    return V26_MORE
+
+
+def v26_parts(stage: str | None) -> tuple[str, str]:
+    """('when', 'who') from 'v_talk:when.who'; ('', 'who') from 'v_talk:who'."""
+    parts = stage_suffix(stage).split(".")
+    return (parts[0], parts[-1]) if len(parts) > 1 else ("", parts[0])
+
+
+def decide_v26_stage(deity_replies: list[dict], query: str, card: dict | None, seed_text: str,
+                     user_msgs: list[str] | None = None, wants_verse: bool = False,
+                     ask_cap: int | None = None, reader_offer: str | None = None,
+                     asks: str | None = None) -> str:
+    """V23's step, plus the question to ask and any "when" / "why" mark. A verse, an offer and a
+    practice are never replaced: the flow always moves on. asks = the reader's answer, or None when it
+    failed (then only the existing "when" word check is used, so "why" is simply not marked)."""
+    stage = decide_v20_stage(deity_replies, query, card, seed_text, v21=True, v22=True, ask_cap=ask_cap,
+                             wants_verse=wants_verse, v23=True, user_msgs=user_msgs,
+                             reader_offer=reader_offer)
+    base = base_stage(stage)
+    if base not in V26_TALK_STEPS:
+        return stage
+    stages = [r.get("stage") or "" for r in deity_replies if r.get("stage") != ACK]
+    bases = [base_stage(s) for s in stages]
+    if asks is None and is_when_question(query):
+        asks = "when"
+    if asks == "when" and base == V_TALK and C_TALK_OFFER not in bases \
+            and any(v26_parts(s)[0] == "when" for s in stages):
+        # The second "when" after the verse: no second "no date" answer, the practice offer comes.
+        return f"{C_TALK_OFFER}:{v20_offer_variant(seed_text, 0)}"
+    slot = v26_next_slot(card, stages)
+    return f"{base}:{asks}.{slot}" if asks in V26_ASKS else f"{base}:{slot}"
+
+
 # ── People: who the person is, and whether to ask their name ──────────────────
 # HARD RULES (Aryaman, 2026-10-08). The helper writes "who" in simple English;
 # Hinglish and Hindi words are listed too in case it keeps the user's word.

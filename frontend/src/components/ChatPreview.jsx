@@ -51,6 +51,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
   // Stable session ID — persists across messages so history is retained.
   // Reset to a fresh UUID whenever the user clears the chat.
   const sessionId = useRef(crypto.randomUUID());
+  // The test user behind this chat. "New visit" keeps it, so memory and the return chat can be tried.
+  const previewUser = useRef(crypto.randomUUID());
   const hindiWordsRef = useRef(HINDI_ROMAN_SEED);
 
   // Fetch deity list dynamically so newly-added custom deities appear here too.
@@ -114,6 +116,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
 
   function clearChat() {
     sessionId.current = crypto.randomUUID();
+    previewUser.current = crypto.randomUUID();
     setMsgs([]);
     setSourceCount(null);
     setSuggestions([]);
@@ -171,6 +174,14 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
 
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
 
+  // A new chat with the same test user: the same person coming back on another day.
+  function newVisit() {
+    sessionId.current = crypto.randomUUID();
+    setMsgs([]);
+    setSourceCount(null);
+    setSuggestions([]);
+  }
+
   // Clear chat when prompts change so stale results aren't confusing
   useEffect(() => { clearChat(); }, [sysTxt, augTxt, grtTxt]);
 
@@ -195,6 +206,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
         profile_id: profileId || undefined,  // picks the conversation flow (v14 = mood flow)
         god: god || undefined,
         session_id: sessionId.current,
+        preview_user: previewUser.current,
         model: testModel,             // panel-only test model — never affects production
         show_verse_numbers: showVerseNums,  // TEST-ONLY: keep verse numbers in preview
         verse_from_knowledge: verseFromKnowledge,  // TEST-ONLY: model supplies the verse #
@@ -312,7 +324,8 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
           >
             <I.Phone size={13}/>
           </button>
-          <button onClick={clearChat} title="Clear chat" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.7rem" }}>✕</button>
+          <button onClick={newVisit} title="New chat with the same test user, as if they came back on another day" style={{ background: "none", border: `1px solid ${t.textFaint}`, borderRadius: 4, color: t.accent2, cursor: "pointer", padding: "1px 6px", fontSize: "0.62rem", whiteSpace: "nowrap" }}>New visit</button>
+          <button onClick={clearChat} title="New test user, with nothing remembered" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.62rem", whiteSpace: "nowrap" }}>New test user ✕</button>
         </div>
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10, position: "relative", zIndex: 1 }}>

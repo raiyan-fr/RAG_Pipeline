@@ -356,3 +356,39 @@ def test_prompt_test_passes_previewed_profile_to_pick_the_flow():
 
     assert captured.get("flow_profile_id") == "v14"
     assert captured.get("system_prompt_override", "").endswith("V14 TEXT")
+
+
+def test_new_visit_keeps_the_test_user_and_a_bad_name_falls_back_to_the_chat():
+    """Panel "New visit": the same preview_user across chats is a returning person. Always under the
+    panel-preview- prefix, so a preview can never touch a real user."""
+    app = _make_app()
+    uids = []
+
+    async def _capture_gen(query, context_chunks, history, language, **kwargs):
+        uids.append(kwargs.get("uid"))
+        yield "ok"
+
+    mock_llm = MagicMock()
+    mock_llm.generate_stream = MagicMock(side_effect=_capture_gen)
+    mock_llm.generate_suggestions = AsyncMock(return_value=[])
+    mock_llm.return_chat_on = AsyncMock(return_value=True)
+    mock_llm.plan_v20_turn = AsyncMock(return_value=None)
+    mock_llm.retrieval_skip_reason = MagicMock(return_value=None)
+    history = MagicMock()
+    history.get_history = AsyncMock(return_value=[])
+    history.add_message = AsyncMock()
+
+    with patch("app.dependencies.get_retrieval_service", return_value=_mock_retrieval([])), \
+         patch("app.dependencies.get_llm_service", return_value=mock_llm), \
+         patch("app.dependencies.get_chat_history_service", return_value=history), \
+         patch("app.routers.admin_api_v2.get_chat_history_service", return_value=history, create=True), \
+         patch("app.services.return_flow.plan_turn", AsyncMock(return_value=None)), \
+         patch("app.services.devotee_issues.process_turn", AsyncMock()):
+        with TestClient(app) as client:
+            for session, user in (("chat-1", "tester-a"), ("chat-2", "tester-a"), ("chat-3", "../real uid"), ("chat-4", None)):
+                client.post("/admin/api/profiles/test", json={
+                    "query": "mann pareshan hai", "profile_id": "v23", "session_id": session,
+                    "preview_user": user,
+                })
+
+    assert uids == ["panel-preview-tester-a", "panel-preview-tester-a", "panel-preview-chat-3", "panel-preview-chat-4"]

@@ -1523,6 +1523,7 @@ class ProfileTestRequest(BaseModel):
     query: str
     language: str = "en"
     session_id: Optional[str] = None   # enables multi-turn history in the preview chat
+    preview_user: Optional[str] = None  # the panel's test user: the same one across chats is a returning person
     god: Optional[str] = None         # narrow retrieval to a specific deity
     profile_id: Optional[str] = None    # the profile being previewed — picks its conversation flow (v14 = mood flow)
     system_prompt_override: Optional[str] = None
@@ -1580,7 +1581,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         except Exception:  # noqa: BLE001
             preview_base = ""
         if preview_base in _V24_PROFILES or await llm_svc.return_chat_on(preview_base, "test"):
-            preview_uid = f"panel-preview-{req.session_id}"
+            # The panel's "New visit" keeps preview_user and changes session_id, so memory and the return
+            # chat can be tried in the panel. Always under the panel-preview- prefix, never a real user.
+            test_user = req.preview_user if re.fullmatch(r"[A-Za-z0-9-]{1,64}", req.preview_user or "") else req.session_id
+            preview_uid = f"panel-preview-{test_user}"
             preview_name = "Raju"
 
     # When voice_mode is active, prepend a spoken-word instruction to the
