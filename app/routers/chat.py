@@ -472,8 +472,10 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     WSSourcesMessage(sources=sources).model_dump_json()
                 )
 
-                # Done
-                await websocket.send_text(WSDoneMessage().model_dump_json())
+                # Done (with the stage, so the app can offer practice reminder times)
+                await websocket.send_text(WSDoneMessage(
+                    stage=chat_flow.base_stage(stage_result.get("stage")),
+                ).model_dump_json())
 
                 answer = "".join(full_response)
 

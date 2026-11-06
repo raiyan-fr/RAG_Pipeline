@@ -57,6 +57,8 @@ class WSSourcesMessage(BaseModel):
 
 class WSDoneMessage(BaseModel):
     type: Literal["done"] = "done"
+    # Base stage of the reply (e.g. "practice"): the app offers reminder time chips on it.
+    stage: Optional[str] = None
 
 
 class WSSuggestionsMessage(BaseModel):
