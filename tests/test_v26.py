@@ -135,6 +135,23 @@ def test_a_yes_to_the_offer_is_not_touched_by_the_reader():
     assert _stage(hist, "haan puja batao", asks="other", reader_offer="yes") == chat_flow.PRACTICE
 
 
+# ── limits on every step, the practice in the named language ──────────────────
+def test_every_talking_step_carries_the_limits():
+    for stage in ("v_ask:who", "v_talk:when", "v_wait", "v_stay", "c_verse:0"):
+        note = llm._v26_note(stage, _CARD, False)
+        assert "never give their reason" in note and "Promise no outcome" in note, stage
+
+
+def test_the_practice_names_the_chat_language():
+    assert "Hinglish (Hindi in Roman letters)" in llm._v26_note("practice", _CARD, False, lang="hi-en")
+    assert "Hindi in Devanagari" in llm._v26_note("practice", _CARD, False, lang="hi")
+    assert "Promise no outcome" in llm._v26_note("practice", _CARD, False, lang="en")
+
+
+def test_the_return_opening_carries_the_limits():
+    assert "never give their reason" in llm._v26_return_note(chat_flow.R_OPEN, {"summary": "x"})
+
+
 # ── coming back ───────────────────────────────────────────────────────────────
 def test_the_return_opening_hands_over_the_problem_and_the_practice():
     ret = {"summary": "Lost job, hiding it from family", "point": "interview on Monday", "practice": "Chant 108 times"}

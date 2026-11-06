@@ -2364,11 +2364,22 @@ _V26_FIND_OUT = {
 _V26_ASKED = {"when": "WHEN", "why_person": "WHY, ABOUT ANOTHER PERSON", "why_me": "WHY THIS IS HAPPENING TO THEM"}
 
 
-# Real chats and the panel test: the Practice Map's English came through in Hinglish and Hindi chats.
-_V26_PRACTICE_LANG = ("\n\n[Write the practice in the language of this chat, every word of it. Only the mantra "
-                      "itself stays in its own script.]")
+# Second panel test (2026-11-06): "the language of this chat" was not enough, the practice still came out in
+# English in Hinglish chats. The code names the language.
+_V26_LANG_NAMES = {"hi-en": "Hinglish (Hindi in Roman letters)", "hi": "Hindi in Devanagari", "en": "English"}
+_V26_PRACTICE_LANG = ("\n\n[Write the practice in {lang}, every word of it, even though the practice text above "
+                      "is in English. Only the mantra itself stays in its own script.]")
+# Second panel test: the god still gave other people's reasons ("usne pressure se ghabra kar doori banai") and
+# promised outcomes ("tum zaroor nikal jaogi"), though the prompt bans both. Gemini follows the note over the
+# prompt, so the limit rides on every step note, like "No verse". It is a limit, not wording.
+_V26_LIMITS = (" LIMITS: you do not know why another person did or feels anything, so never give their reason."
+               " Promise no outcome and no timing.")
 _V26_RETURN_OPEN = ("\n\n[STEP: THEY HAVE COME BACK. ASSURANCE: no. THE PROBLEM: {summary}. THE LAST THING TO "
-                    "FOLLOW UP: {point}. THE PRACTICE YOU GAVE: {practice}. No verse, no practice.]")
+                    "FOLLOW UP: {point}. THE PRACTICE YOU GAVE: {practice}. No verse, no practice." + _V26_LIMITS + "]")
+
+
+def _v26_practice_lang(lang: str | None) -> str:
+    return _V26_PRACTICE_LANG.replace("{lang}", _V26_LANG_NAMES.get(lang or "", "the language of this chat"))
 
 
 def _v26_return_note(base: str | None, ret: dict | None) -> str | None:
@@ -2385,7 +2396,7 @@ def _v26_card_line(card: dict | None) -> str:
     return ("\n\n[WHAT THEY HAVE TOLD YOU: " + "; ".join(parts) + "]") if parts else ""
 
 
-def _v26_note(stage: str, card: dict | None, assure: bool) -> str | None:
+def _v26_note(stage: str, card: dict | None, assure: bool, lang: str | None = None) -> str | None:
     """The step note on V26, or None for a step that keeps its existing note (the offer, the goodbye)."""
     base = chat_flow.base_stage(stage)
     if base == chat_flow.C_VERSE:
@@ -2393,9 +2404,9 @@ def _v26_note(stage: str, card: dict | None, assure: bool) -> str | None:
         return (_v26_card_line(card) + _V26_VERSE_FORMAT + "A verse is REQUIRED in this reply: if no "
                 "passage fits perfectly, quote the one that fits their problem most closely. Then STEP: "
                 "YOUR WORD. ASSURANCE: yes. Your closing question finds out: "
-                + _V26_FIND_OUT[slot] + ".]")
+                + _V26_FIND_OUT[slot] + "." + _V26_LIMITS + "]")
     if base == chat_flow.PRACTICE:
-        return _V24_PRACTICE_NOTE + _V26_PRACTICE_LANG
+        return _V24_PRACTICE_NOTE + _v26_practice_lang(lang) + "\n\n[" + _V26_LIMITS.strip() + "]"
     name = _V26_STEP_NAMES.get(base)
     if name is None:
         return None
@@ -2405,7 +2416,7 @@ def _v26_note(stage: str, card: dict | None, assure: bool) -> str | None:
         line += f" THEY ASKED: {_V26_ASKED[asked]}."
     if slot in _V26_FIND_OUT:
         line += f" Your closing question finds out: {_V26_FIND_OUT[slot]}."
-    return _v26_card_line(card) + line + "]"
+    return _v26_card_line(card) + line + _V26_LIMITS + "]"
 
 
 def _v26_assure(stage: str, deity_replies: list[dict]) -> bool:
@@ -4213,7 +4224,10 @@ class LLMService:
                     # The return chat's own steps, and its practice, where the god asks them to come back himself.
                     v26_step_note = _v26_return_note(v26_base, ret)
                 else:
-                    v26_step_note = _v26_note(stage_used, v20_plan.get("card"), _v26_assure(stage_used, deity_replies))
+                    v26_step_note = _v26_note(stage_used, v20_plan.get("card"), _v26_assure(stage_used, deity_replies),
+                                              lang=chat_lang)
+                if v25_return and v26_base == chat_flow.PRACTICE:   # the return practice keeps its note, plus these
+                    v26_step_note = step_note + _v26_practice_lang(chat_lang) + "\n\n[" + _V26_LIMITS.strip() + "]"
                 if v26_step_note is not None:
                     step_note = v26_step_note
             if v25_return and chat_flow.base_stage(stage_used) == chat_flow.PRACTICE:
