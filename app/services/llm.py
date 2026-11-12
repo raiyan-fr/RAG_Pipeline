@@ -2227,8 +2227,8 @@ _V24_TALK_NOTE = ("\n\n[YOUR WORD IS GIVEN: make it your own, reply {n} of 2. No
 # Three new steps; every other step in a return chat is one that already exists. A note carries only the
 # step and facts from the record: no wording, tone, stock promise or question type. How the god says it
 # is the panel prompt's and the god file's. Code writes no sentence on these steps.
-_V25_OPEN_NOTE = ("\n\n[THEY HAVE COME BACK. Remind them of what they told you last time: {point}. Ask if they "
-                  "want to tell you how that is going, or talk about something new. One question. "
+_V25_OPEN_NOTE = ("\n\n[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: "
+                  "{point}. Also let them know they can talk about something else instead. One question. "
                   "No verse, no practice.]")
 # The god's 2nd reply of a return visit (Aryaman 2026-11-12): the verse waits for reply 3.
 _V25_LISTEN_NOTE = "\n\n[RESPOND TO WHAT THEY TOLD YOU. No verse, no practice.]"

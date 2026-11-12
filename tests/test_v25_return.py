@@ -585,8 +585,8 @@ async def test_the_three_new_steps_are_exactly_what_the_model_returned_with_noth
     assert out == reply and sr["stage"] == stage
     note = prov.last_messages[-1]["content"]
     expected = {
-        chat_flow.R_OPEN: "[THEY HAVE COME BACK. Remind them of what they told you last time: the interview. Ask if they want to tell you "
-                          "how that is going, or talk about something new. One question. No verse, no practice.]",
+        chat_flow.R_OPEN: "[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: the interview. Also let them know they can talk about something else instead. "
+                          "One question. No verse, no practice.]",
         chat_flow.R_PRACTICE_ASK: "[ASK HOW THIS PRACTICE IS GOING: Chant Om. No new practice.]",
         chat_flow.R_INVITE: "[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: the interview, so they stay steady and "
                             "you can help them. No new practice.]",
