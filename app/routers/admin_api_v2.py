@@ -2800,6 +2800,8 @@ class BroadcastSendRequest(BaseModel):
     # Optional: send only to this uid's devices (safe test mode — local dev
     # shares the production Firestore token registry).
     test_uid: str = ""
+    # Audience rules [{field, op, value}], checked on the server. Empty = everyone.
+    audience: list[dict] = []
 
 
 @router.post("/notifications/broadcast")
@@ -2830,7 +2832,8 @@ async def send_notification_broadcast(req: BroadcastSendRequest, request: Reques
         async with httpx.AsyncClient(timeout=300) as client:
             resp = await client.post(
                 f"{server_url}/api/notifications/broadcast-custom",
-                json={"title": title, "body": body, "route": route, "test_uid": req.test_uid.strip()},
+                json={"title": title, "body": body, "route": route,
+                      "test_uid": req.test_uid.strip(), "audience": req.audience},
                 # NB: the server's require_admin_secret reads X-Admin-Key
                 # (its docstring says X-Admin-Secret — the code wins).
                 headers={"X-Admin-Key": secret},
@@ -2852,6 +2855,7 @@ async def send_notification_broadcast(req: BroadcastSendRequest, request: Reques
             "route": route,
             "sent": sent,
             "test_uid": req.test_uid.strip(),  # non-empty = test send, not a real broadcast
+            "audience": req.audience,
             "sent_by": identity.get("email") or identity.get("name") or "unknown",
             "sent_at": datetime.now(timezone.utc).isoformat(),
         })
@@ -2875,19 +2879,30 @@ class UserUnlimitedRequest(BaseModel):
     enabled: bool
 
 
-async def _main_server_admin_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+async def _main_server_admin_call(
+    method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 30,
+) -> dict[str, Any]:
     server_url = os.getenv("MAIN_SERVER_URL", "").rstrip("/")
     secret = os.getenv("MAIN_SERVER_ADMIN_SECRET", "")
     if not server_url or not secret:
         raise HTTPException(status_code=503, detail="Set MAIN_SERVER_URL and MAIN_SERVER_ADMIN_SECRET on the rag-engine service")
+    kw: dict[str, Any] = {"params": payload} if method == "GET" else {"json": payload}
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(f"{server_url}{path}", json=payload, headers={"X-Admin-Key": secret})
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.request(method, f"{server_url}{path}", headers={"X-Admin-Key": secret}, **kw)
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"Could not reach main server: {e}")
     if resp.status_code != 200:
         raise HTTPException(status_code=resp.status_code, detail=f"Server: {resp.text[:300]}")
     return resp.json()
+
+
+async def _main_server_admin_post(path: str, payload: dict[str, Any], timeout: float = 30) -> dict[str, Any]:
+    return await _main_server_admin_call("POST", path, payload, timeout)
+
+
+async def _main_server_admin_get(path: str, params: dict[str, Any]) -> dict[str, Any]:
+    return await _main_server_admin_call("GET", path, params)
 
 
 async def _require_super_admin(request: Request) -> dict[str, Any]:
@@ -2932,6 +2947,62 @@ async def list_notification_broadcasts(request: Request, limit: int = 20) -> dic
     )
     items = [{"id": doc.id, **(doc.to_dict() or {})} async for doc in query.stream()]
     return {"broadcasts": items}
+
+
+# ── Scheduled notifications — proxied to the MAIN server ──────────────────
+# The queue (scheduled_notifications) lives in the server's (default) DB and is
+# drained there by Cloud Scheduler every 30 min. The panel only creates, lists,
+# cancels and previews. See docs/features/18-scheduled-notifications.md.
+
+class ScheduleSendRequest(BaseModel):
+    title: str
+    body: str
+    route: str = "/app/home"
+    send_at: str              # ISO with offset, e.g. 2026-12-01T10:00:00+05:30
+    repeat: str = "none"      # none | daily | weekly
+    ends_at: str = ""
+    audience: list[dict] = []
+    test_uid: str = ""
+
+
+class AudiencePreviewBody(BaseModel):
+    audience: list[dict] = []
+
+
+@router.post("/notifications/scheduled")
+async def create_scheduled_notification(req: ScheduleSendRequest, request: Request) -> dict[str, Any]:
+    """Queue a push for later (one-off, daily or weekly). Super-admin only."""
+    identity = await _require_super_admin(request)
+    payload = req.model_dump()
+    payload["created_by"] = identity.get("email") or identity.get("name") or "unknown"
+    res = await _main_server_admin_post("/api/notifications/scheduled", payload)
+    logger.info("panel schedule_notification by=%s repeat=%s at=%s", payload["created_by"], req.repeat, req.send_at)
+    return res
+
+
+@router.get("/notifications/scheduled")
+async def list_scheduled_notifications(request: Request, status: str = "pending") -> dict[str, Any]:
+    await _require_super_admin(request)
+    return await _main_server_admin_get("/api/notifications/scheduled", {"status": status, "limit": 100})
+
+
+@router.post("/notifications/scheduled/{doc_id}/cancel")
+async def cancel_scheduled_notification(doc_id: str, request: Request) -> dict[str, Any]:
+    identity = await _require_super_admin(request)
+    # Goes into the server URL path. Seeded rows have ids like 2026-08-26T1900.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", doc_id):
+        raise HTTPException(status_code=400, detail="bad id")
+    res = await _main_server_admin_post(f"/api/notifications/scheduled/{doc_id}/cancel", {})
+    logger.info("panel cancel_scheduled by=%s id=%s", identity.get("email"), doc_id)
+    return res
+
+
+@router.post("/notifications/audience/preview")
+async def preview_notification_audience(req: AudiencePreviewBody, request: Request) -> dict[str, Any]:
+    """Count users matching the rules. Reads every user doc on the server, so only on click."""
+    await _require_super_admin(request)
+    return await _main_server_admin_post(
+        "/api/notifications/audience/preview", {"audience": req.audience}, timeout=120)
 
 
 # ── Account deletion ─────────────────────────────────────────────────────────
