@@ -1507,6 +1507,8 @@ def v20_name_question(card: dict | None, v21: bool = False, v22: bool = False) -
 R_OPEN = "r_open"                    # ask how things are and how they feel, about one remembered point
 R_PRACTICE_ASK = "r_practice_ask"    # ask how the practice they were given is going
 R_INVITE = "r_invite"                # ask them to come back tomorrow and tell the god about one point
+R_LISTEN = "r_listen"                # respond to what they told you; no verse yet (Aryaman 2026-11-12)
+_R_VERSE_FROM_REPLY = 3              # the verse comes on the god's 3rd reply of the visit, not before
 _R_VERSE_RETRY_AFTER = 2             # replies after a verse step that showed no verse, then one retry
 
 
@@ -1541,6 +1543,10 @@ def decide_return_stage(
              or reading.get("did_practice", "unknown") != "unknown")
     if not replies and not heard:
         return R_OPEN                      # first reply of the visit: ask how things are
+    # The verse waits for the god's 3rd reply of the visit (Aryaman 2026-11-12): before it, he
+    # responds to what they told him.
+    if len(replies) < _R_VERSE_FROM_REPLY - 1:
+        return R_LISTEN
     # A new verse every visit, early. It counts only if a verse actually appeared; one retry later.
     tries = [i for i, b in enumerate(bases) if b == C_VERSE]
     landed = any(_has_verse(r.get("content") or "") for r in replies)

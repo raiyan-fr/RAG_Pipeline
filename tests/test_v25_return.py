@@ -70,16 +70,17 @@ def test_row_4_no_reply_yet_this_visit_opens():
 
 def test_row_4_a_person_who_opens_with_an_update_is_not_asked_how_things_are():
     for r in (rd(things="better"), rd(feeling_now="calmer"), rd(did_practice="yes")):
-        assert decide([], "an update", r) == chat_flow.C_VERSE
+        assert decide([], "an update", r) == chat_flow.R_LISTEN               # no verse before reply 3
 
 
-def test_row_5_the_verse_comes_once_the_visit_is_under_way():
-    assert decide([rep(chat_flow.R_OPEN)], "a little better", rd(things="better")) == chat_flow.C_VERSE
+def test_row_5_the_verse_comes_on_the_third_reply_of_the_visit():
+    assert decide([rep(chat_flow.R_OPEN)], "a little better", rd(things="better")) == chat_flow.R_LISTEN
+    assert decide([rep(chat_flow.R_OPEN), rep(chat_flow.R_LISTEN)], "yes", rd(things="better")) == chat_flow.C_VERSE
 
 
 def test_row_5_a_verse_counts_only_if_it_appeared_and_gets_one_retry_later():
     no_verse = rep(chat_flow.C_VERSE, "No verse came out here.")
-    after = [rep(chat_flow.R_OPEN), no_verse]
+    after = [rep(chat_flow.R_OPEN), rep(chat_flow.R_LISTEN), no_verse]
     assert decide(after, "ok tell me") != chat_flow.C_VERSE                     # not straight away
     two_later = after + [rep(chat_flow.V_STAY + ":step"), rep(chat_flow.V_STAY + ":other")]
     assert decide(two_later, "and then") == chat_flow.C_VERSE                  # one retry
@@ -88,7 +89,7 @@ def test_row_5_a_verse_counts_only_if_it_appeared_and_gets_one_retry_later():
 
 
 def test_row_6_the_practice_question_comes_once_if_there_is_one_and_they_have_not_spoken_of_it():
-    done = [rep(chat_flow.R_OPEN), VERSE_REPLY]
+    done = [rep(chat_flow.R_OPEN), rep(chat_flow.R_LISTEN), VERSE_REPLY]
     assert decide(done, "ok", has_practice=True) == chat_flow.R_PRACTICE_ASK
     assert decide(done, "ok", has_practice=False) == chat_flow.R_INVITE
     assert decide(done, "ok", has_practice=True, practice_mentioned=True) == chat_flow.R_INVITE
@@ -99,13 +100,13 @@ def test_row_6_the_practice_question_comes_once_if_there_is_one_and_they_have_no
 
 
 def test_row_7_the_invitation_comes_once_a_visit():
-    done = [rep(chat_flow.R_OPEN), VERSE_REPLY]
+    done = [rep(chat_flow.R_OPEN), rep(chat_flow.R_LISTEN), VERSE_REPLY]
     assert decide(done, "ok") == chat_flow.R_INVITE
     assert not decide(done + [rep(chat_flow.R_INVITE)], "ok").startswith(chat_flow.R_INVITE)
 
 
 def test_row_8_everything_else_keeps_helping_with_the_existing_stay_moves():
-    done = [rep(chat_flow.R_OPEN), VERSE_REPLY, rep(chat_flow.R_INVITE)]
+    done = [rep(chat_flow.R_OPEN), rep(chat_flow.R_LISTEN), VERSE_REPLY, rep(chat_flow.R_INVITE)]
     seen = []
     replies = list(done)
     for _ in range(6):
@@ -149,9 +150,9 @@ def test_people_who_say_different_things_get_different_paths():
     asks = walk({1: rd(asks_for_practice=True)}, has_practice=True)
     paths = [tuple(p) for p in (quiet, update_first, did_it, asks)]
     assert len(set(paths)) == 4
-    assert quiet[:4] == [chat_flow.R_OPEN, chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE]
-    assert update_first[:3] == [chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE]
-    assert did_it[:2] == [chat_flow.C_VERSE, chat_flow.R_INVITE]
+    assert quiet[:5] == [chat_flow.R_OPEN, chat_flow.R_LISTEN, chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE]
+    assert update_first[:4] == [chat_flow.R_LISTEN, chat_flow.R_LISTEN, chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK]
+    assert did_it[:4] == [chat_flow.R_LISTEN, chat_flow.R_LISTEN, chat_flow.C_VERSE, chat_flow.R_INVITE]
     assert chat_flow.R_PRACTICE_ASK not in did_it                              # they already told us
     assert asks[:2] == [chat_flow.R_OPEN, chat_flow.PRACTICE]
 
@@ -498,8 +499,8 @@ async def test_flow_and_problem_help_a_whole_return_visit_for_one_person():
         stages.append(sr["stage"])
         h += [{"role": "user", "content": q, "timestamp": now},
               {"role": "assistant", "content": out, "stage": sr["stage"], "issue_id": p["issue_id"], "timestamp": now}]
-    assert stages[:4] == [chat_flow.R_OPEN, chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE]
-    assert all(chat_flow.base_stage(s) == chat_flow.V_STAY for s in stages[4:])    # keeps helping as long as they talk
+    assert stages[:5] == [chat_flow.R_OPEN, chat_flow.R_LISTEN, chat_flow.C_VERSE, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE]
+    assert all(chat_flow.base_stage(s) == chat_flow.V_STAY for s in stages[5:])    # keeps helping as long as they talk
     assert chat_flow.PRACTICE not in stages and not any("offer" in s for s in stages)
 
 
@@ -507,7 +508,9 @@ async def test_flow_and_problem_help_a_whole_return_visit_for_one_person():
 async def test_a_new_verse_every_visit_not_one_already_given():
     rec = old_issue()
     rec["verses"] = [{"date": "2026-10-20", "session_id": "old", "source_ids": ["c1"], "quoted": "q"}]
-    p, out, sr, prov = await return_turn(rec, [msg("assistant", 0, stage=chat_flow.R_OPEN, issue_id=old_issue()["issue_id"])],
+    p, out, sr, prov = await return_turn(rec, [msg("assistant", 0, stage=chat_flow.R_OPEN, issue_id=rec["issue_id"]),
+                                              msg("user", 1),
+                                              msg("assistant", 1, stage=chat_flow.R_LISTEN, issue_id=rec["issue_id"])],
                                         "a little better", SAME(rec, things="better"), VERSE_TEXT,
                                         chunks_=return_flow.pick_verse(chunks("c1", "c2"), rec)[0])
     assert sr["stage"] == chat_flow.C_VERSE
@@ -642,7 +645,7 @@ def test_the_v24_notes_are_untouched_and_the_new_notes_are_only_the_three():
     assert llm._v25_note(chat_flow.V_STAY, {"point": "x"}) is None
     assert llm._v25_note(chat_flow.C_VERSE, {"point": "x"}) is None
     assert llm._v25_note(chat_flow.PRACTICE, {"point": "x"}) is None
-    assert set(llm._V25_NOTES) == {chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE}
+    assert set(llm._V25_NOTES) == {chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE, chat_flow.R_LISTEN}
     assert llm._v20_note(chat_flow.C_VERSE, None, v22=True, v23=True, v24=True) == llm._V23_VERSE_GOAL_UNKNOWN
 
 
@@ -794,7 +797,9 @@ def test_the_endpoint_gives_the_verse_step_one_unused_passage_from_a_problem_bas
     rec["verses"] = [{"date": "2026-10-20", "session_id": "old", "source_ids": ["c1"], "quoted": "q"}]
     oid = rec["issue_id"]
     prior = [{"role": "assistant", "content": "How are things?", "stage": chat_flow.R_OPEN, "issue_id": oid},
-             {"role": "user", "content": "better"}, ]
+             {"role": "user", "content": "better"},
+             {"role": "assistant", "content": "Tell me more.", "stage": chat_flow.R_LISTEN, "issue_id": oid},
+             {"role": "user", "content": "yes"}, ]
     db, hist, llm_, retr = seeded(rec), WSHistoryIssue(prior), V25LLM(), FakeRetrieval()
     llm_.reader = Reader(SAME(rec, things="better"))
     with ws_app(hist, llm_, db) as app, patch("app.routers.chat.get_retrieval_service", return_value=retr):

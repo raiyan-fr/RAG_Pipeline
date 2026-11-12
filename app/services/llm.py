@@ -2230,6 +2230,8 @@ _V24_TALK_NOTE = ("\n\n[YOUR WORD IS GIVEN: make it your own, reply {n} of 2. No
 _V25_OPEN_NOTE = ("\n\n[THEY HAVE COME BACK. Ask how things are going with this and how they are feeling: "
                   "{point}. Also let them know they can talk about something else instead. One question. "
                   "No verse, no practice.]")
+# The god's 2nd reply of a return visit (Aryaman 2026-11-12): the verse waits for reply 3.
+_V25_LISTEN_NOTE = "\n\n[RESPOND TO WHAT THEY TOLD YOU. No verse, no practice.]"
 _V25_PRACTICE_ASK_NOTE = "\n\n[ASK HOW THIS PRACTICE IS GOING: {practice}. No new practice.]"
 _V25_INVITE_NOTE = ("\n\n[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: {point}, so they stay steady and "
                     "you can help them. No new practice.]")
@@ -2240,6 +2242,7 @@ _V25_NOTES = {
     chat_flow.R_OPEN: _V25_OPEN_NOTE,
     chat_flow.R_PRACTICE_ASK: _V25_PRACTICE_ASK_NOTE,
     chat_flow.R_INVITE: _V25_INVITE_NOTE,
+    chat_flow.R_LISTEN: _V25_LISTEN_NOTE,
 }
 
 
@@ -4220,7 +4223,7 @@ class LLMService:
             if v26_flow:
                 v26_base = chat_flow.base_stage(stage_used)
                 if v25_return and v26_base in (chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE,
-                                               chat_flow.PRACTICE):
+                                               chat_flow.R_LISTEN, chat_flow.PRACTICE):
                     # The return chat's own steps, and its practice, where the god asks them to come back himself.
                     v26_step_note = _v26_return_note(v26_base, ret)
                 else:
