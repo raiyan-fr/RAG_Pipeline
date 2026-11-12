@@ -1,4 +1,5 @@
 # Changelog — RAG engine
 
 ## Unreleased
+- Panel Notifications tab: **Send now** or **Schedule (IST)** with Once / Every day / Every week and an optional end date. Audience is everyone, a test uid, or rules on any user field (pick from the list or type any field; all rules must match), with a **Preview count** that shows how many users match and how many can get a push. A **Scheduled** card lists Upcoming / Finished / Cancelled / Missed sends with Cancel. New super-admin proxy routes forward to the main server, which owns the queue: `POST/GET /admin/api/notifications/scheduled`, `POST /admin/api/notifications/scheduled/{id}/cancel`, `POST /admin/api/notifications/audience/preview`. Manual broadcast forwards `audience` too. In-app push only. Ticket: [RG-H166], [RG-H167]
 - Logs now carry `severity`, so Cloud Logging, alerts and Error Reporting can see rag-engine errors. Before this every line was `DEFAULT`, however bad. Unhandled exceptions also log their stack trace now. Chat behaviour is unchanged.

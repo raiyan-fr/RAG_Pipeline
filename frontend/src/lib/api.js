@@ -217,8 +217,18 @@ export const api = {
   // Notification broadcasts — proxied to the MAIN server, which owns the FCM
   // device-token registry. Super-admin only. Route must start with /app/.
   // test_uid non-empty = deliver only to that uid's devices (safe test mode).
-  sendBroadcast: (title, body, route, testUid = "") => request("/admin/api/notifications/broadcast", {
-    method: "POST", body: JSON.stringify({ title, body, route, test_uid: testUid }),
+  sendBroadcast: (title, body, route, testUid = "", audience = []) => request("/admin/api/notifications/broadcast", {
+    method: "POST", body: JSON.stringify({ title, body, route, test_uid: testUid, audience }),
+  }),
+  // Scheduled sends: queue lives on the MAIN server, drained every 30 min.
+  // send_at/ends_at are ISO with offset (+05:30). repeat = none | daily | weekly.
+  scheduleNotification: (payload) => request("/admin/api/notifications/scheduled", {
+    method: "POST", body: JSON.stringify(payload),
+  }),
+  listScheduled: (status = "pending") => request(`/admin/api/notifications/scheduled?status=${encodeURIComponent(status)}`),
+  cancelScheduled: (id) => request(`/admin/api/notifications/scheduled/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  previewAudience: (audience) => request("/admin/api/notifications/audience/preview", {
+    method: "POST", body: JSON.stringify({ audience }),
   }),
   listBroadcasts: (limit = 20) => request(`/admin/api/notifications/broadcasts?limit=${limit}`),
 

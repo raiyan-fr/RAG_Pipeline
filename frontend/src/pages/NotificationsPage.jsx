@@ -1,7 +1,12 @@
 // src/pages/NotificationsPage.jsx
-// Push Notification Broadcasts — compose and send a custom FCM push to ALL app
-// users, with ready-made templates for the common cases (deity launch, puja
-// listing, festival, feature announcement, re-engagement, maintenance).
+// Push Notification Broadcasts — compose a custom FCM push, send it now or
+// schedule it (one-off / daily / weekly, IST), to everyone, one test uid, or an
+// audience picked by rules on user fields. Ready-made templates for the common
+// cases (deity launch, puja listing, festival, feature, re-engagement, maintenance).
+//
+// Scheduled sends: rag-engine → /admin/api/notifications/scheduled → MAIN
+// server queue `scheduled_notifications`, drained every 30 min by Cloud
+// Scheduler. See docs/features/18-scheduled-notifications.md.
 //
 // The send goes rag-engine → /admin/api/notifications/broadcast → MAIN server
 // /api/notifications/broadcast-custom (the server owns the device-token
@@ -67,7 +72,7 @@ const TEMPLATES = [
   },
   {
     id: "re-engagement", emoji: "🧘", name: "Re-engagement",
-    desc: "Win-back for quiet users (manual, until scheduled sends exist)",
+    desc: "Win-back for quiet users — pair with a last_active rule and a daily schedule",
     title: "⟨Deity⟩ remembers you",
     body: "It has been a while since your last darshan. Your daily free messages are waiting.",
     route: "/app/chat", chatMode: "new",
@@ -87,6 +92,40 @@ const TEMPLATES = [
     route: "/app/home",
   },
 ];
+
+// Audience rule fields. Free text is allowed too (any user-doc field; dotted
+// paths reach nested maps) — this list is just the ones we know exist.
+const FIELDS = [
+  ["preferred_language", "App language (en, hi…)"],
+  ["premium_status", "Premium (true/false)"],
+  ["subscription_status", "Subscription status"],
+  ["age_group", "Age group (18-24…)"],
+  ["created_at", "Signed up at"],
+  ["last_active", "Last active at"],
+  ["last_chat_at", "Last chat at"],
+  ["engagement.current_streak", "Current streak"],
+  ["engagement.total_app_opens", "Total app opens"],
+  ["spiritual.total_chants", "Total chants"],
+  ["referrer", "Was referred by"],
+];
+const OPS = [
+  ["eq", "is"], ["ne", "is not"], ["lt", "<"], ["gt", ">"], ["lte", "≤"], ["gte", "≥"],
+  ["in", "is one of (a, b, c)"], ["exists", "is set"], ["missing", "is not set"],
+  ["within_days", "within the last N days"], ["older_than_days", "more than N days ago"],
+];
+const NO_VALUE = new Set(["exists", "missing"]);
+const opLabel = (op) => (OPS.find(o => o[0] === op) || [op, op])[1];
+const ruleText = (r) => {
+  if (r.op === "within_days") return `${r.field} within the last ${r.value} days`;
+  if (r.op === "older_than_days") return `${r.field} more than ${r.value} days ago`;
+  return `${r.field} ${opLabel(r.op)}${NO_VALUE.has(r.op) ? "" : ` ${Array.isArray(r.value) ? r.value.join(", ") : r.value}`}`;
+};
+const audienceText = (row) => row.test_uid ? `test: ${row.test_uid}` : (row.audience?.length ? row.audience.map(ruleText).join(" AND ") : "everyone");
+// "2026-12-01T10:00" from <input type=datetime-local> is IST wall time.
+const istIso = (local) => `${local}:00+05:30`;
+const fmtIst = (iso) => iso ? new Date(iso).toLocaleString("en-IN", {
+  timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+}) : "—";
 
 export default function NotificationsPage() {
   const t = useTheme();
@@ -110,6 +149,15 @@ export default function NotificationsPage() {
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeTemplate, setActiveTemplate] = useState(null);
+  const [when, setWhen] = useState("now");          // now | later
+  const [sendAtLocal, setSendAtLocal] = useState(""); // IST, datetime-local value
+  const [repeat, setRepeat] = useState("none");      // none | daily | weekly
+  const [endsOn, setEndsOn] = useState("");          // IST date, optional
+  const [rules, setRules] = useState([]);            // [{field, op, value}]
+  const [preview, setPreview] = useState(null);      // {matched, with_devices} | "loading"
+  const [schedStatus, setSchedStatus] = useState("pending");
+  const [scheduled, setScheduled] = useState([]);
+  const [schedLoading, setSchedLoading] = useState(true);
 
   const isChatRoute = routeSel === "/app/chat";
   let route = routeSel === "custom" ? customRoute.trim() : routeSel;
@@ -118,9 +166,45 @@ export default function NotificationsPage() {
     else if (chatMode !== "last") route = `/app/chat?god=${chatMode}`;
   }
   const hasPlaceholders = /⟨[^⟩]*⟩/.test(title + body + route);
-  const valid = title.trim() && body.trim() && route.startsWith("/app/") && !hasPlaceholders;
+  const rulesOk = rules.every(r => r.field.trim() && (NO_VALUE.has(r.op) || String(r.value).trim()));
+  const valid = title.trim() && body.trim() && route.startsWith("/app/") && !hasPlaceholders
+    && rulesOk && (when === "now" || sendAtLocal);
+  const isTest = !!testUid.trim();
+  const audience = isTest ? [] : rules.map(r => ({ ...r, field: r.field.trim() }));
 
   useEffect(() => { refreshHistory(); }, []);
+  useEffect(() => { refreshScheduled(); }, [schedStatus]);
+
+  function refreshScheduled() {
+    setSchedLoading(true);
+    api.listScheduled(schedStatus)
+      .then(r => setScheduled(r.items || []))
+      .catch(err => setToast({ message: `Scheduled list unavailable: ${err.message}`, type: "error" }))
+      .finally(() => setSchedLoading(false));
+  }
+
+  async function cancelOne(row) {
+    if (!window.confirm(`Stop "${row.title}"? It will not send again.`)) return;
+    try {
+      await api.cancelScheduled(row.id);
+      setToast({ message: "Schedule cancelled", type: "success" });
+      refreshScheduled();
+    } catch (err) {
+      setToast({ message: err.message, type: "error" });
+    }
+  }
+
+  async function runPreview() {
+    setPreview("loading");
+    try {
+      setPreview(await api.previewAudience(audience));
+    } catch (err) {
+      setPreview(null);
+      setToast({ message: err.message, type: "error" });
+    }
+  }
+
+  const setRule = (i, patch) => { setRules(rs => rs.map((r, j) => j === i ? { ...r, ...patch } : r)); setPreview(null); };
 
   // Load the deity roster for the "open chat with deity" picker.
   useEffect(() => {
@@ -159,7 +243,20 @@ export default function NotificationsPage() {
   async function send() {
     setSending(true);
     try {
-      const res = await api.sendBroadcast(title.trim(), body.trim(), route, testUid.trim());
+      if (when === "later") {
+        await api.scheduleNotification({
+          title: title.trim(), body: body.trim(), route,
+          send_at: istIso(sendAtLocal), repeat,
+          ends_at: repeat !== "none" && endsOn ? `${endsOn}T23:59:59+05:30` : "",
+          audience, test_uid: testUid.trim(),
+        });
+        setToast({ message: `Scheduled for ${fmtIst(istIso(sendAtLocal))} IST${repeat !== "none" ? `, ${repeat}` : ""}`, type: "success" });
+        setConfirming(false);
+        setSchedStatus("pending");
+        refreshScheduled();
+        return;
+      }
+      const res = await api.sendBroadcast(title.trim(), body.trim(), route, testUid.trim(), audience);
       setToast({
         message: res.test
           ? `TEST send delivered to ${res.sent} device${res.sent === 1 ? "" : "s"} of that uid`
@@ -214,10 +311,10 @@ export default function NotificationsPage() {
             Notification Broadcasts
           </h2>
           <p style={{ fontSize: "0.66rem", color: t.textMuted, margin: "2px 0 0" }}>
-            Sends a push notification to EVERY registered device — there is no audience targeting yet
+            In-app push (free) — send now or schedule; everyone, a test uid, or an audience by rules
           </p>
         </div>
-        <Badge color="warning">all users</Badge>
+        <Badge color="warning">{isTest ? "test uid" : rules.length ? "audience" : "all users"}</Badge>
       </div>
 
       {/* Body — natural height, flows below the sticky header */}
@@ -290,6 +387,79 @@ export default function NotificationsPage() {
               </div>
             )}
 
+            {/* When */}
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div>
+                <div style={label}>When</div>
+                <select value={when} onChange={e => { setWhen(e.target.value); setConfirming(false); }} style={{ ...inp, width: "auto", minWidth: 160 }}>
+                  <option value="now">Send now</option>
+                  <option value="later">Schedule (IST)</option>
+                </select>
+              </div>
+              {when === "later" && (<>
+                <div>
+                  <div style={label}>Date &amp; time (IST)</div>
+                  <input type="datetime-local" value={sendAtLocal} onChange={e => setSendAtLocal(e.target.value)} style={{ ...inp, width: "auto" }} />
+                </div>
+                <div>
+                  <div style={label}>Repeat</div>
+                  <select value={repeat} onChange={e => setRepeat(e.target.value)} style={{ ...inp, width: "auto", minWidth: 140 }}>
+                    <option value="none">Once</option>
+                    <option value="daily">Every day</option>
+                    <option value="weekly">Every week</option>
+                  </select>
+                </div>
+                {repeat !== "none" && (
+                  <div>
+                    <div style={label}>Ends on (optional)</div>
+                    <input type="date" value={endsOn} onChange={e => setEndsOn(e.target.value)} style={{ ...inp, width: "auto" }} />
+                  </div>
+                )}
+              </>)}
+            </div>
+
+            {/* Audience */}
+            <div style={{ opacity: isTest ? 0.5 : 1 }}>
+              <div style={label}>
+                <span>Audience — {isTest ? "ignored while a test uid is set" : rules.length ? "users matching ALL rules" : "everyone"}</span>
+              </div>
+              <datalist id="notif-fields">
+                {FIELDS.map(([f, l]) => <option key={f} value={f}>{l}</option>)}
+              </datalist>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {rules.map((r, i) => (
+                  <div key={i} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <input list="notif-fields" value={r.field} onChange={e => setRule(i, { field: e.target.value })}
+                      placeholder="field (pick or type any)" aria-label="Field" style={{ ...inp, width: 220 }} disabled={isTest} />
+                    <select value={r.op} onChange={e => setRule(i, { op: e.target.value })} aria-label="Condition"
+                      style={{ ...inp, width: "auto", minWidth: 180 }} disabled={isTest}>
+                      {OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    {!NO_VALUE.has(r.op) && (
+                      <input value={r.value} onChange={e => setRule(i, { value: e.target.value })} aria-label="Value"
+                        placeholder={r.op.endsWith("_days") ? "days" : "value"} style={{ ...inp, width: 180 }} disabled={isTest} />
+                    )}
+                    <Btn size="xs" onClick={() => { setRules(rs => rs.filter((_, j) => j !== i)); setPreview(null); }} disabled={isTest} title="Remove rule">
+                      <I.Trash size={12}/>
+                    </Btn>
+                  </div>
+                ))}
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <Btn size="xs" disabled={isTest} onClick={() => { setRules(rs => [...rs, { field: "", op: "eq", value: "" }]); setPreview(null); }}>
+                    <I.Plus size={12}/> Add rule
+                  </Btn>
+                  <Btn size="xs" disabled={isTest || !rulesOk || preview === "loading"} onClick={runPreview}>
+                    {preview === "loading" ? "Counting…" : "Preview count"}
+                  </Btn>
+                  {preview && preview !== "loading" && (
+                    <span style={{ fontSize: "0.74rem", color: t.text }}>
+                      <b>{preview.matched}</b> users match · <b>{preview.with_devices}</b> can get a push
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div>
               <div style={label}>Test send — deliver ONLY to this uid (leave empty for real broadcast)</div>
               <input value={testUid} onChange={e => setTestUid(e.target.value)}
@@ -312,7 +482,7 @@ export default function NotificationsPage() {
             {!confirming ? (
               <div>
                 <Btn variant="primary" disabled={!valid} onClick={() => setConfirming(true)}>
-                  <I.Send size={13}/> Review &amp; send
+                  <I.Send size={13}/> {when === "later" ? "Review & schedule" : "Review & send"}
                 </Btn>
               </div>
             ) : (
@@ -325,18 +495,77 @@ export default function NotificationsPage() {
                 <div style={{ fontSize: "0.76rem", color: t.text, lineHeight: 1.5 }}>
                   {testUid.trim() ? (
                     <>TEST MODE — goes only to <code style={{ color: t.success }}>{testUid.trim()}</code>'s devices.<br/></>
+                  ) : rules.length ? (
+                    <>This goes to users where <b>{audience.map(ruleText).join(" AND ")}</b>.<br/></>
                   ) : (
-                    <>This goes to <b>every user with notifications enabled</b>, immediately.<br/></>
+                    <>This goes to <b>every user with notifications enabled</b>.<br/></>
                   )}
+                  {when === "later"
+                    ? <><b>{fmtIst(istIso(sendAtLocal))} IST</b>{repeat !== "none" ? `, then ${repeat === "daily" ? "every day" : "every week"}${endsOn ? ` until ${endsOn}` : ""}` : ""} (sent within 30 min of that time).<br/></>
+                    : <>It goes out <b>now</b>.<br/></>}
                   <span style={{ color: t.textMuted }}>Tap opens <code style={{ color: t.accent }}>{route}</code>. There is no undo.</span>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <Btn onClick={() => setConfirming(false)} disabled={sending}>Cancel</Btn>
                   <Btn variant={testUid.trim() ? "primary" : "danger"} onClick={send} disabled={sending}>
-                    {sending ? "Sending…" : testUid.trim() ? "Send test" : "Yes, send to all users"}
+                    {sending ? "Saving…" : when === "later" ? "Yes, schedule it" : testUid.trim() ? "Send test" : rules.length ? "Yes, send to this audience" : "Yes, send to all users"}
                   </Btn>
                 </div>
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scheduled */}
+        <div style={card}>
+          <div style={{ ...cardHead, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>Scheduled</span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <select value={schedStatus} onChange={e => setSchedStatus(e.target.value)} aria-label="Show"
+                style={{ ...inp, width: "auto", padding: "4px 8px", fontSize: "0.72rem" }}>
+                <option value="pending">Upcoming</option>
+                <option value="sent">Finished</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="expired">Missed</option>
+              </select>
+              <Btn size="xs" onClick={refreshScheduled}><I.Reset size={12}/> Refresh</Btn>
+            </div>
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            {schedLoading ? (
+              <div style={{ padding: 16, fontSize: "0.78rem", color: t.textMuted }}>Loading…</div>
+            ) : scheduled.length === 0 ? (
+              <div style={{ padding: 16, fontSize: "0.78rem", color: t.textMuted }}>Nothing here.</div>
+            ) : (
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem" }}>
+                <thead>
+                  <tr style={{ color: t.textFaint, textAlign: "left" }}>
+                    {[schedStatus === "pending" ? "Next send (IST)" : "Was due (IST)", "Repeat", "Title", "Audience", "Last sent", ""].map(h => (
+                      <th key={h} style={{ padding: "8px 16px", fontWeight: 600, borderBottom: `1px solid ${t.border}`, whiteSpace: "nowrap" }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {scheduled.map(row => {
+                    const last = (row.runs || [])[row.runs?.length - 1];
+                    const td = { padding: "8px 16px", borderBottom: `1px solid ${t.border}` };
+                    return (
+                      <tr key={row.id} style={{ color: t.textSoft }}>
+                        <td style={{ ...td, whiteSpace: "nowrap", color: t.textMuted }}>{fmtIst(row.send_at)}</td>
+                        <td style={td}>{row.repeat && row.repeat !== "none" ? <Badge color="muted">{row.repeat}</Badge> : "once"}</td>
+                        <td style={td} title={row.body}>{row.title}</td>
+                        <td style={{ ...td, color: t.textMuted, fontSize: "0.7rem" }}>{audienceText(row)}</td>
+                        <td style={{ ...td, whiteSpace: "nowrap", color: t.textMuted }}>
+                          {last ? <>{fmtIst(last.sent_at)} · <Badge color="success">{last.sent_count}</Badge></> : row.sent_count != null ? <Badge color="success">{row.sent_count}</Badge> : "—"}
+                        </td>
+                        <td style={td}>
+                          {row.status === "pending" && <Btn size="xs" variant="danger" onClick={() => cancelOne(row)}>Cancel</Btn>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             )}
           </div>
         </div>
