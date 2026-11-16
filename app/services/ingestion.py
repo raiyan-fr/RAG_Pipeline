@@ -50,6 +50,40 @@ class IngestionService:
         self._retrieval_svc = retrieval_svc
         self._chunker = ScriptureChunker(chunk_size, chunk_overlap)
 
+    async def ingest_units(self, units: list[dict[str, Any]], dry_run: bool = False) -> list[str]:
+        """Verse-level ingest: one chunk per verse, ID fixed by book:chapter:verse so a
+        re-ingest overwrites instead of duplicating (random IDs + 512-token blocks were
+        what made a few multi-verse "hub" chunks win every search)."""
+        units = [u for u in units if not u.get("never_quote")]  # e.g. self-harm passages: never retrievable
+        ids = [f"{u['book']}:{u['chapter']}:{u['verse']}" for u in units]
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        if dupes:  # two verses on one ID would silently overwrite each other
+            raise ValueError(f"duplicate verse references: {dupes[:10]}")
+        if dry_run:  # no write and no paid embedding call
+            return ids
+        # Users bring everyday problems, so match on the meaning (+ title and reference),
+        # never on the archaic Sanskrit/Awadhi.
+        embeddings = await self._embedding_svc.embed_batch(
+            [f"{u['title']} {u['chapter']}.{u['verse']}: {u['hi']}\n{u['en']}" for u in units]
+        )
+        for u, cid, emb in zip(units, ids, embeddings):
+            await self._retrieval_svc.store_chunk(DocumentChunk(
+                chunk_id=cid, doc_id=u["book"], embedding=emb, language="mul", scripture=u["book"],
+                text="\n".join(u[k] for k in ("original", "hi", "en") if u.get(k)),
+                god=u["god"], chunk_index=0, char_start=0, char_end=0,
+                metadata={k: v for k, v in u.items() if k not in ("original", "hi", "en")},
+            ))
+        # One parent record per book (ID = book, so a re-ingest overwrites it) for the panel's document list.
+        for book in dict.fromkeys(u["book"] for u in units):
+            first = next(u for u in units if u["book"] == book)
+            doc = Document(
+                doc_id=book, title=first["title"], source="verse units", language="mul", status="ready",
+                total_chunks=sum(u["book"] == book for u in units),
+                metadata={"god": first["god"], "book": book, "scripture": book},
+            )
+            await self._db.collection("documents").document(book).set(doc.model_dump())
+        return ids
+
     async def ingest_document(
         self,
         title: str,
