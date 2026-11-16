@@ -270,7 +270,7 @@ class TestLLMDeityAliasNormalisation:
 
     # Canonical chat deities = the gods on the voice profile page
     # (rag-engine admin _GEMINI_DEITY_CFG). A god gets a chat persona ONLY if it
-    # is a voice profile — rama/vishnu/hanuman/devi are intentionally absent.
+    # is a voice profile — rama/vishnu/devi are intentionally absent.
     #
     # DERIVED, not hardcoded: this used to be a literal list of 8 that had to be
     # hand-edited for every new deity, which is exactly the drift the pairing rule
@@ -297,6 +297,14 @@ class TestLLMDeityAliasNormalisation:
         Voice Profiles tab."""
         from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG
         assert _GEMINI_DEITY_CFG["sai_baba"]["enabled"] is False
+
+    def test_hanuman_ships_disabled_so_the_team_can_test_him_in_the_panel_only(self):
+        """Hanuman's persona is built (V3, 2026-11-16) but he has no artwork and no ALL_GODS
+        entry. As a voice profile he appears in the panel's deity picker as "· test only";
+        `enabled` False keeps him off the app roster until an admin flips it."""
+        from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG
+        assert _GEMINI_DEITY_CFG["hanuman"]["enabled"] is False
+        assert _GEMINI_DEITY_CFG["hanuman"]["label"] == "Hanuman"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

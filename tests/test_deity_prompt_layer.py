@@ -205,11 +205,14 @@ def test_render_emits_text_attribution_for_spoken_in_book():
 
 
 def test_about_deity_texts_render_as_praise_not_speech():
-    """Ganesh's canon is hymns/Puranas ABOUT him — must render the 'composed about
-    you' guidance, never a spoken-words block."""
+    """Ganesh's hymns and Puranas are ABOUT him — they must render as praise, never as his
+    own speech. Since the V3 persona (2026-11-16) his own Gita, spoken to King Varenya, is
+    the ONE text he spoke, so it renders as his words and must not sit among the hymns."""
     ganesh = render_identity_block(DEITY_PERSONAS["ganesh"])
-    assert "COMPOSED ABOUT YOU" in ganesh
-    assert "WORDS YOU SPOKE" not in ganesh  # nothing Ganesh personally spoke
+    about_line = next(ln for ln in ganesh.splitlines() if ln.startswith("COMPOSED ABOUT YOU"))
+    assert "Ganapati Atharvashirsha" in about_line and "Ganesh Gita" not in about_line
+    spoke_line = next(ln for ln in ganesh.splitlines() if ln.startswith("WORDS YOU SPOKE"))
+    assert "Ganesh Gita → King Varenya" in spoke_line and "Atharvashirsha" not in spoke_line
 
 
 def test_attribution_phrasing_is_trilingual_and_language_bound():
@@ -274,11 +277,19 @@ def test_format_examples_only_where_a_verse_is_authentic():
     the non-Sanskrit quote block his pre-written KB supplies. It is still an
     authentic quote (his own recorded words), which is what this test guards.
 
+    Ganesh and Hanuman (V3, 2026-11-16) ship a SHAPE-ONLY example on purpose: no verse
+    at all, only placeholders, because a real verse in an example is copied into replies
+    (the repeated-verses finding). So they must carry no Devanagari whatsoever.
+
     The rest fall back to the base's schematic placeholder."""
     with_example = {g for g, p in DEITY_PERSONAS.items() if p.format_example.strip()}
-    assert with_example == {
-        "krishna", "shiva", "khatoo_shyam", "ambe_maa", "kali", "sai_baba",
-    }
+    verified_verse = {"krishna", "shiva", "khatoo_shyam", "ambe_maa", "kali", "sai_baba"}
+    shape_only = {"ganesh", "hanuman"}
+    assert with_example == verified_verse | shape_only
+    for god in shape_only:
+        example = DEITY_PERSONAS[god].format_example
+        assert not any("ऀ" <= ch <= "ॿ" for ch in example), f"{god}: a real verse in the example"
+        assert "[" in example, f"{god}: expected placeholders"
 
 
 def test_kali_devi_mahatmya_is_her_own_word_not_about_her():
