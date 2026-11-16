@@ -298,6 +298,15 @@ class TestLLMDeityAliasNormalisation:
         from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG
         assert _GEMINI_DEITY_CFG["sai_baba"]["enabled"] is False
 
+    def test_unbuilt_gods_are_not_voice_profiles_so_the_panel_does_not_offer_them(self):
+        """The panel's preview picker lists EVERY voice profile. Lakshmi and Bangla Muki Baba have
+        only a draft persona, no practice map and no scripture in Firestore, so with no chunks the
+        citation sanitizer is inert and a reply could quote from memory unchecked. Owner, 2026-11-16:
+        remove them from the list until they are built (their draft personas stay in code)."""
+        from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG, _GOD_VOICE_CFG
+        for god in ("lakshmi", "bangla_muki_baba"):
+            assert god not in _GEMINI_DEITY_CFG and god not in _GOD_VOICE_CFG
+
     def test_hanuman_ships_disabled_so_the_team_can_test_him_in_the_panel_only(self):
         """Hanuman's persona is built (V3, 2026-11-16) but he has no artwork and no ALL_GODS
         entry. As a voice profile he appears in the panel's deity picker as "· test only";
@@ -409,10 +418,9 @@ class TestTTSVoiceSelection:
         ("khatoo_shyam",     "Algieba"),
         ("shiva",            "Charon"),
         ("kali",             "Kore"),
-        ("lakshmi",          "Aoede"),
         ("ambe_maa",         "Pulcherrima"),
         ("ganesh",           "Gacrux"),
-        ("bangla_muki_baba", "Orus"),
+        ("hanuman",          "Fenrir"),
     ])
     def test_deity_gets_correct_voice(self, god, expected_voice):
         from app.routers.admin_api_v2 import _GEMINI_DEITY_CFG, _GEMINI_DEFAULT_CFG

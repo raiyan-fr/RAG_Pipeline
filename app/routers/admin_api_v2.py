@@ -618,18 +618,6 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
             "Avoid sounding theatrical or aggressive — the fierceness should come from inner truth, not performance."
         ),
     },
-    "lakshmi": {
-        "label": "Lakshmi", "emoji": "\U0001f33a",
-        "voice": "Aoede", "tempo": 1.25,
-        "style": (
-            "You are Lakshmi — the goddess of abundance, prosperity, and grace. "
-            "Speak with radiant warmth, generous joy, and graceful reassurance. "
-            "Your voice should feel abundant and flowing — like blessings being poured freely. "
-            "Maintain gentle, luminous pacing with a natural smile in the voice. "
-            "The listener should feel worthy, uplifted, and welcomed into prosperity and well-being. "
-            "Pronounce Hindi and Sanskrit words with natural Indian rhythm and devotional clarity."
-        ),
-    },
     "ambe_maa": {
         "label": "Maata Rani", "emoji": "\U0001f3af",
         "voice": "Pulcherrima", "tempo": 1.20,
@@ -668,18 +656,6 @@ _GEMINI_DEITY_CFG: dict[str, dict] = {
             "Avoid sounding theatrical, aggressive, or like a battle announcer."
         ),
     },
-    "bangla_muki_baba": {
-        "label": "Bangla Muki Baba", "emoji": "\U0001f64f",
-        "voice": "Orus", "tempo": 1.10,
-        "style": (
-            "You are Bangla Muki Baba — a revered spiritual figure known for deep wisdom and simple compassion. "
-            "Speak with the gentle, grounded authority of a sadhu — unhurried, warm, and deeply sincere. "
-            "Your voice should carry the flavour of folk devotion: earthy, real, and deeply comforting. "
-            "Speak naturally in Hindi or Bengali-inflected Hindi where appropriate. "
-            "Avoid elaborate language — simple words spoken with depth carry more than ornate speech. "
-            "The listener should feel spiritually at home."
-        ),
-    },
 }
 _GEMINI_DEFAULT_CFG = {
     "voice": "Puck",
@@ -706,10 +682,8 @@ _GOD_VOICE_CFG: dict[str, dict] = {
     "khatoo_shyam":     {"pitch": -1.0, "rate": 0.90, "female": False},
     "shiva":            {"pitch": -5.0, "rate": 0.80, "female": False},
     "kali":             {"pitch":  1.5, "rate": 0.92, "female": True},
-    "lakshmi":          {"pitch":  2.0, "rate": 0.88, "female": True},
     "ambe_maa":         {"pitch":  1.0, "rate": 0.90, "female": True},
     "ganesh":           {"pitch": -1.0, "rate": 0.90, "female": False},
-    "bangla_muki_baba": {"pitch": -2.0, "rate": 0.85, "female": False},
     # Older than Krishna/Khatu, slower than both — an unhurried faqir.
     "sai_baba":         {"pitch": -2.5, "rate": 0.85, "female": False},
     # Strong and moving forward, but never shouting.
@@ -775,8 +749,8 @@ async def _load_deity_cfg_from_firestore(db, deity_key: str) -> dict:
 # when the deity's Firestore doc has no onboarding_script override.
 #
 # Gendered Hindi verbs are pre-applied per deity:
-#   "sun loonga"  for male deities (krishna, shiva, khatoo_shyam, ganesh, bangla_muki_baba)
-#   "sun loongi"  for female deities (kali, lakshmi, ambe_maa)
+#   "sun loonga"  for male deities (krishna, shiva, khatoo_shyam, ganesh, hanuman)
+#   "sun loongi"  for female deities (kali, ambe_maa)
 #
 # Vocative also matches each deity's chat persona ("Mere priya" for the lord-style
 # voices, "Mere pyare bachche" for the parental ones). Admins can override the
@@ -793,7 +767,6 @@ _ONBOARDING_SCRIPT_DEFAULTS: dict[str, str] = {
     "krishna":          _ONBOARDING_SCRIPT_DEFAULT_MALE,
     "shiva":            _ONBOARDING_SCRIPT_DEFAULT_MALE,
     "ganesh":           _ONBOARDING_SCRIPT_DEFAULT_MALE,
-    "bangla_muki_baba": _ONBOARDING_SCRIPT_DEFAULT_MALE,
     "khatoo_shyam": (
         "Mere pyare bachche, mujhse boli mein baat karni ho toh yeh button daba dena. "
         "Pause hote hi main tumhari awaaz sun loonga — har din ek baar tumhare liye taiyaar hoon."
@@ -805,7 +778,6 @@ _ONBOARDING_SCRIPT_DEFAULTS: dict[str, str] = {
         "Pause hote hi main teri awaaz sun loonga — main hamesha yahin hoon."
     ),
     "kali":             _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
-    "lakshmi":          _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
     "ambe_maa":         _ONBOARDING_SCRIPT_DEFAULT_FEMALE,
 }
 
