@@ -397,6 +397,12 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     "shri sai satcharitra": (
         "sai satcharitra", "satcharitra", "सत्चरित्र", "सच्चरित्र",
     ),
+    # Hanuman quotes only his own lines from Tulsidas's Sundarkand, and is Hindi-first: the Devanagari
+    # spellings (with/without the half-n and the retroflex ण) are unreachable by diacritic folding.
+    "sundarkand": ("sundar kand", "sundarkaand", "sundar kaand", "सुंदरकांड", "सुन्दरकाण्ड", "सुंदरकाण्ड", "सुन्दरकांड"),
+    # Ganesh's Gita. Deliberately NO bare "gita"/"गीता": his Gita echoes the Bhagavad Gita, so only
+    # "Ganesh Gita" forms may pass, or a Bhagavad Gita quote in his voice would survive the sanitizer.
+    "ganesh gita": ("ganesh geeta", "ganesha gita", "गणेश गीता", "गणेशगीता"),
 }
 
 
