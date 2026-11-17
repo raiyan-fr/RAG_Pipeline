@@ -1,6 +1,7 @@
 # Changelog — RAG engine
 
 ## Unreleased
+- Panel Notifications test box says it takes a **Firebase uid or a phone number** (server PR #59 resolves the phone). Display text only. Ticket: MCP unavailable
 - Panel Notifications **History** shows IST ("12 Nov, 08:00 pm") instead of the raw UTC string ("2026-11-12 14:30"), which read as a push sent 5½ hours early. Display only; send times were already right. Ticket: MCP unavailable
 - Panel preview picker no longer offers Lakshmi or Bangla Muki Baba: their voice profiles are removed until they are built (draft persona only, no practice map, no scripture, so a reply could quote from memory unchecked). Their draft personas stay in code. Hanuman added to the voice-selection test. Ticket: MCP unavailable
 - Ganesh and Hanuman personas (V3, `rag_prompt_versions/present/`) in `prompt_deities.py`. Ganesh quotes only his Ganesh Gita (spoken to King Varenya), Hanuman only his own lines in Tulsidas's Sundarkand; both have a practice map, honesty rows (black magic, astrology, revenge, results) and always-on "never" rules; no worked examples on purpose (verse-repetition experiment). Name aliases (bajrangbali, ganpati, …) and citation aliases so their Devanagari attributions survive the sanitizer, with no bare "गीता" for Ganesh so a Bhagavad Gita quote is still dropped. Two older prompt-layer tests updated to the new design (stricter: shape-only examples may hold no verse). Neither god is on the roster yet. Ticket: MCP unavailable
