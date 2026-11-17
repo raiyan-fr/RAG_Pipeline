@@ -585,7 +585,7 @@ export default function NotificationsPage() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem" }}>
                 <thead>
                   <tr style={{ color: t.textFaint, textAlign: "left" }}>
-                    {["When", "Title", "Opens", "Sent", "By"].map(h => (
+                    {["When (IST)", "Title", "Opens", "Sent", "By"].map(h => (
                       <th key={h} style={{ padding: "8px 16px", fontWeight: 600, borderBottom: `1px solid ${t.border}`, whiteSpace: "nowrap" }}>{h}</th>
                     ))}
                   </tr>
@@ -594,7 +594,7 @@ export default function NotificationsPage() {
                   {history.map(b => (
                     <tr key={b.id} style={{ color: t.textSoft }}>
                       <td style={{ padding: "8px 16px", borderBottom: `1px solid ${t.border}`, whiteSpace: "nowrap", color: t.textMuted }}>
-                        {(b.sent_at || "").replace("T", " ").slice(0, 16)}
+                        {fmtIst(b.sent_at)}
                       </td>
                       <td style={{ padding: "8px 16px", borderBottom: `1px solid ${t.border}` }} title={b.body}>
                         {b.title} {b.test_uid ? <Badge color="muted">test</Badge> : null}
