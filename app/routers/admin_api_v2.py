@@ -2026,6 +2026,7 @@ class ChatScopeSettings(BaseModel):
     show_verse_numbers: Optional[bool] = None
     return_chat_enabled: Optional[bool] = None
     verse_retry: Optional[bool] = None
+    early_search: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2048,6 +2049,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             show_verse_numbers=req.show_verse_numbers,
             return_chat_enabled=req.return_chat_enabled,
             verse_retry=req.verse_retry,
+            early_search=req.early_search,
             by=_actor_label(identity),
         )
     except ValueError as exc:
