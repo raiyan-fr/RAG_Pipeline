@@ -2792,7 +2792,14 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
             "greeting_template": prof.get("greeting_template") or _FALLBACK_GREETING_TEMPLATE,
         }
     except Exception as exc:
-        logger.warning("profile_load_failed_using_fallback", error=str(exc))
+        # [R-H43] The code snapshot of the live profile comes first, under its own id,
+        # so the live chat flow keeps running; the old constants only without one.
+        from app.services import prompt_snapshot  # noqa: PLC0415
+        snap = prompt_snapshot.load_profile()
+        logger.warning("profile_load_failed_using_fallback", error=str(exc),
+                       fallback=snap["id"] if snap else "constants")
+        if snap:
+            return {"id": snap["id"], **{f: snap[f] for f in prompt_snapshot.PROFILE_FIELDS}}
         return {
             "id": "fallback",
             "system_prompt": _FALLBACK_SYSTEM_PROMPT,
