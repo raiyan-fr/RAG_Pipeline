@@ -3701,6 +3701,7 @@ class LLMService:
         flow_profile_id: str | None = None,
         v20_plan: dict | None = None,
         birth_frame: dict | None = None,
+        verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -4645,9 +4646,11 @@ class LLMService:
                 passages = [c.text for c in (context_chunks or [])]
                 original = "".join(v20_state["held"])
                 checked, report = verse_check.check_reply(original, passages)
-                if report["removed"] and not report["kept"] and passages:
+                retried = False
+                if verse_retry and report["removed"] and not report["kept"] and passages:
                     # The verse was not in the passages (quoted from memory). Ask once
                     # more, in this same reply, for a verse copied from the passages.
+                    retried = True
                     retry = ""
                     try:
                         async for d in self._provider_stream_with_fallback(
@@ -4672,6 +4675,15 @@ class LLMService:
                     checked = original
                     report = dict(report, kept_unverified=True)
                 logger.info("v22_verse_check", god=persona.id, result=report)
+                if stage_result is not None:
+                    # [R-H11] for the turn log: did a second model call run, and what
+                    # did the check find in the end.
+                    stage_result["verse_retried"] = retried
+                    stage_result["verse_check"] = (
+                        "none" if not report["blocks"]
+                        else "failed" if report.get("kept_unverified")
+                        else "verified" if report["kept"] > report.get("unverifiable", 0)
+                        else "unverifiable")
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
