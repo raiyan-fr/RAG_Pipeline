@@ -147,7 +147,7 @@ export default function SettingsPage() {
       const res = await api.setChatSettings(scope, { [key]: value });
       setChatSettings({ test: res.test, live: res.live });
       const where = scope === "live" ? "Live app" : "Test panel";
-      const what = key === "rag_enabled" ? "RAG retrieval" : "Verse numbers";
+      const what = { rag_enabled: "RAG retrieval", show_verse_numbers: "Verse numbers", return_chat_enabled: "Return chat" }[key] || key;
       setToast({ message: `${where}: ${what} ${value ? "ON" : "OFF"}`, type: "success" });
     } catch (err) {
       setChatSettings(prev);  // revert on failure

@@ -33,7 +33,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/admin/api": {
-        target: "http://localhost:8090",
+        // API_TARGET=https://<rag-engine url> npm run dev → this UI on real data.
+        target: process.env.API_TARGET || "http://localhost:8090",
         changeOrigin: true,
       },
     },

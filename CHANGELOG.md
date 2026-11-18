@@ -1,6 +1,7 @@
 # Changelog — RAG engine
 
 ## Unreleased
+- Panel prompt editor works side by side: the left menu folds on this page and opens over it on hover (click the logo to keep it open); the Live Preview controls wrap instead of being cut off at 400 px; editing the prompt no longer wipes the preview chat (a note says later replies use the edited text, with Restart); the test-scope switches sit inside the preview, saved on click, and the preview only ever writes the test scope. Settings toast now names "Return chat" right. `API_TARGET=<rag url> npm run dev` runs the panel against real data. Ticket: [R-M32]
 - Panel Notifications test box says it takes a **Firebase uid or a phone number** (server PR #59 resolves the phone). Display text only. Ticket: MCP unavailable
 - Panel Notifications **History** shows IST ("12 Nov, 08:00 pm") instead of the raw UTC string ("2026-11-12 14:30"), which read as a push sent 5½ hours early. Display only; send times were already right. Ticket: MCP unavailable
 - Panel preview picker no longer offers Lakshmi or Bangla Muki Baba: their voice profiles are removed until they are built (draft persona only, no practice map, no scripture, so a reply could quote from memory unchecked). Their draft personas stay in code. Hanuman added to the voice-selection test. Ticket: MCP unavailable

@@ -40,6 +40,10 @@ export default function App() {
   // Persist theme choice
   useEffect(() => { localStorage.setItem("rag_theme", themeMode); }, [themeMode]);
 
+  // The prompt page needs the width for editor + preview side by side: fold the
+  // menu there (hovering it opens it over the page). Other pages open it again.
+  useEffect(() => { setCollapsed(page === "prompts"); }, [page]);
+
   // Auto-login on refresh if we have creds
   useEffect(() => {
     (async () => {
