@@ -2719,12 +2719,22 @@ async def upsert_deity_persona(god: str, req: DeityPersonaUpsert,
         return {"deity": key, "version": version,
                 **(await _versioned_persona_entry(db, key, record, version))}
 
+    await _keep_previous_persona(db, key)
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(patch, merge=True)
     deity_profile_service.invalidate_cache(key)
 
     doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
     record = doc.to_dict() or {}
     return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
+
+
+async def _keep_previous_persona(db, key: str) -> None:
+    """[R-H43] Record the persona fields a save or revert is about to replace."""
+    from app.services import deity_profile_service, prompt_snapshot  # noqa: PLC0415
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
+    previous = deity_profile_service.extract_overrides(doc.to_dict() or {}) if doc.exists else {}
+    if previous:
+        await prompt_snapshot.record_history(db, "persona", key, previous)
 
 
 @router.delete("/deity-personas/{god}")
@@ -2741,6 +2751,7 @@ async def revert_deity_persona(god: str) -> dict[str, Any]:
     clear["allowed_scriptures"] = DELETE_FIELD
     clear["forbidden_scriptures"] = DELETE_FIELD
     clear["updated_at"] = _utcnow_iso()
+    await _keep_previous_persona(db, key)
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(clear, merge=True)
     deity_profile_service.invalidate_cache(key)
 

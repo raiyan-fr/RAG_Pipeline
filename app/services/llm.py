@@ -2814,12 +2814,16 @@ async def _load_deity_persona(god: str | None, version: str | None = None):
     (persona, effective_known). Silent fallback to the pure code persona if
     Firestore is unreachable — the code layer is always a safe default."""
     persona, code_known = _resolve_persona(god)
+    # [R-H43] The code copy of the live persona: used when Firestore cannot answer.
+    from app.services import prompt_snapshot  # noqa: PLC0415
+    from app.services.prompt_deities import normalize_god_key  # noqa: PLC0415
+    copy = prompt_snapshot.load_personas().get(normalize_god_key(god) or "")
     try:
         from app.dependencies import get_firestore_client  # noqa: PLC0415
         from app.services import deity_profile_service       # noqa: PLC0415
 
         db = get_firestore_client()
-        persona, overridden = await deity_profile_service.overlay_persona(db, god, persona)
+        persona, overridden = await deity_profile_service.overlay_persona(db, god, persona, fallback=copy)
         if version:
             # V22 reads its own copy of each god file on top (deity_profile_service),
             # so editing it never changes what live V20/V21 users get.
@@ -2828,7 +2832,11 @@ async def _load_deity_persona(god: str | None, version: str | None = None):
             overridden = overridden or v_over
         return persona, (code_known or overridden)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc))
+        logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc), copy=bool(copy))
+        if copy:
+            from app.services import deity_profile_service  # noqa: PLC0415
+            persona, overridden = deity_profile_service.overlay_from_record(persona, copy)
+            return persona, (code_known or overridden)
         return persona, code_known
 
 

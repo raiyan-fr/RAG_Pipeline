@@ -103,33 +103,35 @@ async def _run(project: str, database: str, verbose: bool) -> int:
                           f"({len(live_text)} vs {len(code_text)} chars)")
                     print("        -> panel edits since the last snapshot: run scripts/snapshot_prompts.py")
 
-    # ── 2. Deity personas: which fields does Firestore shadow? ───────────────
-    print("\nDEITY PERSONA OVERRIDES (Firestore wins per field)")
-    docs = await db.collection(deity_profile_service.COLLECTION).get()
-    found = False
-    for d in docs:
-        overrides = deity_profile_service.extract_overrides(d.to_dict() or {})
-        if not overrides:
-            continue
-        found = True
+    # ── 2. Deity personas: Firestore is their one home ([R-H43]) ─────────────
+    print("\nDEITY PERSONAS (Firestore deity_mappings is the one home; code copy in prompt_snapshot)")
+    docs = {d.id: d.to_dict() or {} for d in await db.collection(deity_profile_service.COLLECTION).get()}
+    live = {god: deity_profile_service.extract_overrides(rec) for god, rec in docs.items()}
+    live = {god: fields for god, fields in live.items() if fields}
+    for god in sorted(set(DEITY_PERSONAS) & set(docs)):   # drafts with no record (Lakshmi, ...) skipped
+        code = DEITY_PERSONAS[god]
+        from_code = [f for f in deity_profile_service._STR_FIELDS
+                     if isinstance(getattr(code, f, None), str) and getattr(code, f).strip()
+                     and f not in live.get(god, {})]
+        if from_code:
+            drift = True
+            print(f"  {god}: still read from code: {', '.join(from_code)} -> scripts/personas_to_firestore.py")
+    behind = prompt_snapshot.persona_drift(live, prompt_snapshot.load_personas())
+    for god, fields in behind.items():
         drift = True
-        known = "" if d.id in DEITY_PERSONAS else "  (Firestore-only deity — no code persona)"
-        print(f"  {d.id}{known}")
-        for field, value in overrides.items():
-            size = len(value) if isinstance(value, str) else len(value)
-            print(f"    - {field}  ({size} chars/items) — code default is IGNORED for this deity")
-            if verbose and isinstance(value, str):
-                head = value.strip().replace("\n", " ")[:160]
-                print(f"        live: {head}...")
-    if not found:
-        print("  none — every deity uses its code persona (prompt_deities.py is the truth)")
+        print(f"  {god}: code copy differs from live in {', '.join(fields)} -> run scripts/snapshot_prompts.py")
+    if not behind:
+        print(f"  {len(live)} gods: code copy in sync with live")
+    if verbose:
+        for god, fields in sorted(live.items()):
+            print(f"  {god}: " + ", ".join(f"{f} ({len(v)})" for f, v in fields.items()))
 
     print()
     if drift:
         print("RESULT: drift found. Code is NOT the whole truth — read the notes above")
         print("        before editing prompts or seeding.")
     else:
-        print("RESULT: clean. Code changes will reach production after a normal seed/deploy.")
+        print("RESULT: clean. Firestore (the live home) and the code copy agree; edit prompts in the panel.")
     return 1 if drift else 0
 
 

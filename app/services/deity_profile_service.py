@@ -172,12 +172,13 @@ async def _get_record_cached(db, key: str, collection: str = COLLECTION) -> Opti
 
 
 async def overlay_persona(db, god: str | None, persona: DeityPersona,
-                          version: str | None = None) -> tuple[DeityPersona, bool]:
+                          version: str | None = None,
+                          fallback: dict | None = None) -> tuple[DeityPersona, bool]:
     """Overlay the Firestore record for `god` onto a code persona.
 
-    Returns (persona, overridden). Cached briefly. Any read failure returns the
-    input persona unchanged (overridden=False) — the code persona is always a safe
-    fallback."""
+    Returns (persona, overridden). Cached briefly. On a read failure the `fallback`
+    record (the code copy of the live persona, [R-H43]) is laid on instead; without
+    one the input persona is returned unchanged (overridden=False)."""
     key = normalize_god_key(god)
     if not key:
         return persona, False
@@ -189,8 +190,8 @@ async def overlay_persona(db, god: str | None, persona: DeityPersona,
     try:
         record = await _get_record_cached(db, key, collection)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("deity_overlay_read_failed", god=god, error=str(exc))
-        return persona, False
+        logger.warning("deity_overlay_read_failed", god=god, error=str(exc), fallback=bool(fallback))
+        return overlay_from_record(persona, fallback) if fallback else (persona, False)
     if not record:
         return persona, False
     return overlay_from_record(persona, record)
