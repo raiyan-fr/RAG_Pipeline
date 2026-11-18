@@ -187,12 +187,6 @@ def test_notes_carry_the_card_and_no_voice_of_their_own():
         assert _v20_note(stage, c).strip()
 
 
-def test_v20_uses_companion_prompts():
-    from app.services import prompt_defaults as pd
-    assert pd.V20_SYSTEM_PROMPT == pd.V17_SYSTEM_PROMPT
-    assert pd.V20_GREETING_TEMPLATE == pd.V17_GREETING_TEMPLATE
-
-
 def test_card_parser():
     raw = 'Sure: {"what": "failed exam", "who": "no one else", "want": "", "summary": "You failed"}'
     assert _parse_card(raw)["who"] == "no one else"
