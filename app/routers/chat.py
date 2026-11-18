@@ -122,6 +122,15 @@ async def _record_safety_event(
         logger.error("safety_event_write_failed", session_id=session_id, error=str(exc))
 
 
+async def _timed_retrieve(retrieval_svc, query: str, god: str | None, stats: dict) -> list:
+    """retrieve() that also puts its own duration in stats["ms"] ([R-H11])."""
+    t0 = time.monotonic()
+    try:
+        return await retrieval_svc.retrieve(query, god=god, stats=stats)
+    finally:           # a slow failure is still time the user waited
+        stats["ms"] = round((time.monotonic() - t0) * 1000)
+
+
 def _is_dev_env() -> bool:
     env = (os.getenv("ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
     if env in {"dev", "development", "local"}:
@@ -374,6 +383,18 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     devotee_note, devotee_last_seen, devotee_lang = await devotee_memory.get_memory_record(
                         get_firestore_client(), uid, god
                     )
+                # [R-H15] early_search (live switch): the verse search needs only the
+                # message and the history, so start it now and let it run while the
+                # planner works. Not on the opening greeting, a safety-flagged session
+                # or a return chat (its verse search uses another query). If the
+                # planner says it is not the verse step, the search is cancelled.
+                search: dict = {}       # hyde, hyde_ms, ms from the search ([R-H11])
+                early_task = None
+                if (not (opening or session_flagged or ret)
+                        and await chat_settings_service.resolve_early_search(get_firestore_client(), "live")
+                        and await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="live")):
+                    early_task = asyncio.create_task(_timed_retrieve(
+                        retrieval_svc, build_contextual_query(query, history), god, search))
                 v20_plan = None
                 plan_t0 = time.monotonic()
                 try:
@@ -385,8 +406,6 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     logger.warning("v20_plan_failed", error=str(exc))
                 plan_ms = round((time.monotonic() - plan_t0) * 1000)
                 chunks: list = []
-                search: dict = {}       # hyde + hyde_ms from retrieve ([R-H11])
-                retrieval_ms = 0
                 try:
                     rag_enabled = await chat_settings_service.resolve_rag_enabled(
                         get_firestore_client(), scope="live"
@@ -397,6 +416,16 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     if skip_reason:
                         logger.info("ws_retrieval_skipped_v23_not_verse", session_id=session_id,
                                     stage=skip_reason)
+                        if early_task:
+                            early_task.cancel()
+                            await asyncio.gather(early_task, return_exceptions=True)
+                            search.clear()       # the turn log shows no search, as when skipped
+                            logger.info("speculative_retrieval_wasted", session_id=session_id,
+                                        stage=skip_reason)
+                    elif early_task:
+                        chunks = await early_task
+                        logger.info("ws_retrieval_done", session_id=session_id, god=god,
+                                    chunks=len(chunks), early=True)
                     elif rag_enabled:
                         # V25 return chat, verse step: a new session has no context, so the search is the
                         # problem plus the latest message; passages already given on this problem are
@@ -406,11 +435,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                                          and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
                         retrieval_query = (return_flow.verse_query(ret.get("summary"), query) if ret_verse
                                            else build_contextual_query(query, history))
-                        search_t0 = time.monotonic()
-                        try:
-                            chunks = await retrieval_svc.retrieve(retrieval_query, god=god, stats=search)
-                        finally:           # a slow failure is still time the user waited
-                            retrieval_ms = round((time.monotonic() - search_t0) * 1000)
+                        chunks = await _timed_retrieve(retrieval_svc, retrieval_query, god, search)
                         if ret_verse:
                             chunks, reused = return_flow.pick_verse(chunks, ret["issue"])
                             if reused:
@@ -658,7 +683,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     # [R-H11] where pre_llm_ms went, and the verse step's check
                     # (labels and numbers only, never text).
                     plan_ms=plan_ms,
-                    retrieval_ms=retrieval_ms,
+                    retrieval_ms=search.get("ms", 0),
+                    early_search=early_task is not None,
                     hyde=search.get("hyde"),
                     hyde_ms=search.get("hyde_ms"),
                     verse_retried=stage_result.get("verse_retried"),
