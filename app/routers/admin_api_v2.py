@@ -1763,6 +1763,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # could not be trusted to preview a persona or prompt change. Keep this in
         # step with chat.py.
         stage_result: dict = {}
+        # [R-H14] the preview follows the TEST scope's verse retry switch.
+        verse_retry = await chat_settings_service.resolve_verse_retry(get_firestore_client(), "test")
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
@@ -1780,6 +1782,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 stage_result=stage_result,
                 flow_profile_id=req.profile_id,
                 v20_plan=v20_plan,
+                verse_retry=verse_retry,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -2022,6 +2025,7 @@ class ChatScopeSettings(BaseModel):
     rag_enabled: Optional[bool] = None
     show_verse_numbers: Optional[bool] = None
     return_chat_enabled: Optional[bool] = None
+    verse_retry: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2043,6 +2047,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             rag_enabled=req.rag_enabled,
             show_verse_numbers=req.show_verse_numbers,
             return_chat_enabled=req.return_chat_enabled,
+            verse_retry=req.verse_retry,
             by=_actor_label(identity),
         )
     except ValueError as exc:

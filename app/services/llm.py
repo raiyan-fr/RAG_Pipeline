@@ -3701,6 +3701,7 @@ class LLMService:
         flow_profile_id: str | None = None,
         v20_plan: dict | None = None,
         birth_frame: dict | None = None,
+        verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -4646,7 +4647,7 @@ class LLMService:
                 original = "".join(v20_state["held"])
                 checked, report = verse_check.check_reply(original, passages)
                 retried = False
-                if report["removed"] and not report["kept"] and passages:
+                if verse_retry and report["removed"] and not report["kept"] and passages:
                     # The verse was not in the passages (quoted from memory). Ask once
                     # more, in this same reply, for a verse copied from the passages.
                     retried = True

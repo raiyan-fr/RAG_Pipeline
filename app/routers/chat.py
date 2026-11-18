@@ -444,6 +444,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # never register as "wisdom delivered").
                 stage_result: dict = {}
                 full_response = []
+                # [R-H14] the app follows the LIVE scope's verse retry switch.
+                verse_retry = await chat_settings_service.resolve_verse_retry(get_firestore_client(), "live")
                 llm_t0 = time.monotonic()
                 ttft_ms = None
                 async for token in llm_svc.generate_stream(
@@ -455,6 +457,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     stage_result=stage_result,
                     v20_plan=v20_plan,
                     birth_frame=birth_frame or None,
+                    verse_retry=verse_retry,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
