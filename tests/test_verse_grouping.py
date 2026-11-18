@@ -191,3 +191,29 @@ def test_dry_run_makes_no_network_call_and_stays_in_budget(vg, monkeypatch, caps
     assert "₹" in out and "80 problems" in out
     cost = float(out.split("₹")[1].split()[0])
     assert 0 < cost <= 10
+
+
+# ── control: same number of verses ([R-M38] follow-up) ────────────────────────
+# Grouped top 3s carry 2-3x the verses, so a higher fit could just be "more verses
+# shown". The control gives A as many single verses as the grouped top 3 holds and
+# judges all four sets blind in one call.
+
+def test_matched_count_is_verses_in_the_grouped_top_k(vg):
+    row = {"verses": [["1.1", "1.2"], ["1.3"], ["1.4", "1.5", "1.6"], ["2.1"]]}
+    assert vg.matched_count(row) == 6
+    assert vg.matched_count(row, k=1) == 2
+
+
+def test_control_sets_match_the_verse_budget_and_hide_the_arms(vg):
+    meaning = {f"a{i}": f"single {i}" for i in range(10)}
+    a = {"ids": [f"a{i}" for i in range(10)]}
+    b2 = {"verses": [["x", "y"], ["z"], ["w", "v"]], "top3": ["g1", "g2", "g3"]}
+    b3 = {"verses": [["x", "y", "z"], ["w"], ["v", "u", "t"]], "top3": ["h1", "h2", "h3"]}
+    sets = vg.control_sets("ganesh", 3, a, b2, b3, meaning)
+    by_arm = dict(sets)
+    assert by_arm["A=B2"] == [f"single {i}" for i in range(5)]
+    assert by_arm["A=B3"] == [f"single {i}" for i in range(7)]
+    assert by_arm["B2"] == ["g1", "g2", "g3"] and by_arm["B3"] == ["h1", "h2", "h3"]
+    assert [arm for arm, _ in sets] == [arm for arm, _ in vg.control_sets("ganesh", 3, a, b2, b3, meaning)]
+    orders = {tuple(arm for arm, _ in vg.control_sets("ganesh", i, a, b2, b3, meaning)) for i in range(40)}
+    assert len(orders) > 1
