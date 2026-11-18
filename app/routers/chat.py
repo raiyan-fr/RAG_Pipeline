@@ -375,6 +375,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         get_firestore_client(), uid, god
                     )
                 v20_plan = None
+                plan_t0 = time.monotonic()
                 try:
                     v20_plan = await llm_svc.plan_v20_turn(
                         query, history, uid=uid, god=god, birth_frame=birth_frame or None,
@@ -382,7 +383,10 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     )
                 except Exception as exc:  # noqa: BLE001 — never block a turn on planning
                     logger.warning("v20_plan_failed", error=str(exc))
+                plan_ms = round((time.monotonic() - plan_t0) * 1000)
                 chunks: list = []
+                search: dict = {}       # hyde + hyde_ms from retrieve ([R-H11])
+                retrieval_ms = 0
                 try:
                     rag_enabled = await chat_settings_service.resolve_rag_enabled(
                         get_firestore_client(), scope="live"
@@ -402,7 +406,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                                          and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
                         retrieval_query = (return_flow.verse_query(ret.get("summary"), query) if ret_verse
                                            else build_contextual_query(query, history))
-                        chunks = await retrieval_svc.retrieve(retrieval_query, god=god)
+                        search_t0 = time.monotonic()
+                        try:
+                            chunks = await retrieval_svc.retrieve(retrieval_query, god=god, stats=search)
+                        finally:           # a slow failure is still time the user waited
+                            retrieval_ms = round((time.monotonic() - search_t0) * 1000)
                         if ret_verse:
                             chunks, reused = return_flow.pick_verse(chunks, ret["issue"])
                             if reused:
@@ -644,6 +652,14 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     sources=len(sources),
                     response_len=len(answer),
                     pre_llm_ms=round((llm_t0 - turn_t0) * 1000),
+                    # [R-H11] where pre_llm_ms went, and the verse step's check
+                    # (labels and numbers only, never text).
+                    plan_ms=plan_ms,
+                    retrieval_ms=retrieval_ms,
+                    hyde=search.get("hyde"),
+                    hyde_ms=search.get("hyde_ms"),
+                    verse_retried=stage_result.get("verse_retried"),
+                    verse_check=stage_result.get("verse_check"),
                     ttft_ms=ttft_ms,
                     llm_ms=llm_ms,
                     suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),

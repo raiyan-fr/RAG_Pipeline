@@ -1,6 +1,7 @@
 # Changelog — RAG engine
 
 ## Unreleased
+- Every chat turn's `ws_response_complete` log now shows where the wait went and what the verse check found: `plan_ms` (planner), `retrieval_ms` (book search; 0 when the step skips it), `hyde` (ok / failed / off) and `hyde_ms`, and on a held verse reply `verse_retried` (a second model call ran) and `verse_check` (verified / unverifiable / failed / none). `retrieve(stats=)` reports HyDE. Numbers and labels only, never message or reply text. Chat behaviour is unchanged; this is the speed baseline for the Phase 17 switches (profile v26 live). Ticket: [R-H11]
 - Panel Notifications test box says it takes a **Firebase uid or a phone number** (server PR #59 resolves the phone). Display text only. Ticket: MCP unavailable
 - Panel Notifications **History** shows IST ("12 Nov, 08:00 pm") instead of the raw UTC string ("2026-11-12 14:30"), which read as a push sent 5½ hours early. Display only; send times were already right. Ticket: MCP unavailable
 - Panel preview picker no longer offers Lakshmi or Bangla Muki Baba: their voice profiles are removed until they are built (draft persona only, no practice map, no scripture, so a reply could quote from memory unchecked). Their draft personas stay in code. Hanuman added to the voice-selection test. Ticket: MCP unavailable

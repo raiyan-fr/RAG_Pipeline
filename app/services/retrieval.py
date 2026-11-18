@@ -310,6 +310,7 @@ class RetrievalService:
         top_k: int | None = None,
         god: str | None = None,
         book: str | None = None,
+        stats: dict | None = None,
     ) -> list[DocumentChunk]:
         """
         Embed query → KNN search (optionally filtered by god/books) → return top_k chunks.
@@ -322,6 +323,9 @@ class RetrievalService:
         `book` overrides the allowed_books from deity_mappings — use it when you
         need to target a specific ingested book directly (e.g. a pooja guide).
 
+        `stats`, if given, gets hyde ("ok" | "failed" | "off") and hyde_ms, so the
+        chat turn log can show how much of the search was HyDE ([R-H11]).
+
         If multiple books are allowed, a separate KNN query is issued per book
         and results are merge-sorted by dot product (== cosine similarity for
         unit-normalized embeddings) before returning top_k.
@@ -331,11 +335,18 @@ class RetrievalService:
 
         corpus_god, allowed_books = (await self._resolve_deity_mapping(god)) if god else (None, [])
         embed_text = query
+        hyde, hyde_ms = "off", 0
         if god and corpus_god in _HYDE_GODS:
+            hyde_t0 = time.monotonic()
             try:
                 embed_text = await self._hyde(query, *_hyde_target(god, [book] if book else allowed_books))
+                hyde = "ok"
             except Exception as exc:  # noqa: BLE001
+                hyde = "failed"
                 logger.warning("hyde_failed_raw_query", deity=god, error=str(exc))
+            hyde_ms = round((time.monotonic() - hyde_t0) * 1000)
+        if stats is not None:
+            stats.update(hyde=hyde, hyde_ms=hyde_ms)
         query_embedding = await self._embedding_svc.embed_text(embed_text)
         _multi_book = False  # True only when we concatenate multiple KNN results
 
