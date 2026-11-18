@@ -180,6 +180,11 @@ async def upsert_profile(
             if sdata.get("type", "base") == record["type"] and sdata.get("active"):
                 await s.reference.update({"active": False, "updated_at": now})
 
+    # [R-H43] Keep the version this save replaces.
+    existing = await db.collection(COLLECTION).document(profile_id).get()
+    if existing.exists:
+        from app.services import prompt_snapshot  # noqa: PLC0415
+        await prompt_snapshot.record_history(db, "profile", profile_id, existing.to_dict() or {})
     await db.collection(COLLECTION).document(profile_id).set(record, merge=True)
     # If this is the production profile, its edited content must go live promptly.
     _invalidate_prod_cache()

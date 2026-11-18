@@ -23,6 +23,14 @@ OUT_DIR = _ROOT / "app" / "services" / "prompt_snapshot"
 PROFILE_FIELDS = ("system_prompt", "augmented_query_template", "greeting_template")
 
 
+def build_persona_snapshot(docs: dict[str, dict]) -> dict[str, dict]:
+    """{god: persona fields} from deity_mappings docs; retrieval fields and gods
+    with no persona text are left out."""
+    from app.services.deity_profile_service import extract_overrides  # noqa: PLC0415
+    out = {god: extract_overrides(rec) for god, rec in sorted(docs.items())}
+    return {god: fields for god, fields in out.items() if fields}
+
+
 def build_profile_snapshot(profile_id: str, rec: dict, taken_at: str) -> dict:
     """The snapshot record of one live profile: its id, the prompt fields, when."""
     return {"id": profile_id, **{f: rec.get(f) or "" for f in PROFILE_FIELDS}, "taken_at": taken_at}
@@ -43,6 +51,12 @@ async def _run(project: str, database: str) -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "profile.json").write_text(json.dumps(snap, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"profile {profile_id}: " + ", ".join(f"{f} {len(snap[f])} chars" for f in PROFILE_FIELDS))
+
+    docs = {d.id: d.to_dict() or {} async for d in db.collection("deity_mappings").stream()}
+    personas = build_persona_snapshot(docs)
+    (OUT_DIR / "personas.json").write_text(json.dumps(personas, ensure_ascii=False, indent=1, default=str) + "\n",
+                                           encoding="utf-8")
+    print("personas: " + ", ".join(f"{g} {len(f)} fields" for g, f in personas.items()))
     return 0
 
 
