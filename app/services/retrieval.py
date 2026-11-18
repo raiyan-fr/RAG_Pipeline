@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from typing import Any
 
@@ -170,6 +171,17 @@ def _prefer_teaching(chunks: list[DocumentChunk]) -> list[DocumentChunk]:
     if not any(c.metadata.get("kind") for c in chunks):
         return chunks
     return sorted(chunks, key=lambda c: _KIND_RANK.get(c.metadata.get("kind"), 1))
+
+
+def _cosine_distance(query: list[float], emb: Any) -> float | None:
+    """1 - cosine similarity (Firestore's COSINE measure); None without an embedding."""
+    if not emb:
+        return None
+    emb = list(emb)
+    norm = math.hypot(*query) * math.hypot(*emb)
+    if not norm:
+        return None
+    return round(1 - sum(q * c for q, c in zip(query, emb)) / norm, 4)
 
 
 def _doc_to_chunk(data: dict) -> DocumentChunk:
@@ -324,7 +336,8 @@ class RetrievalService:
         need to target a specific ingested book directly (e.g. a pooja guide).
 
         `stats`, if given, gets hyde ("ok" | "failed" | "off") and hyde_ms, so the
-        chat turn log can show how much of the search was HyDE ([R-H11]).
+        chat turn log can show how much of the search was HyDE ([R-H11]), and
+        distances: the cosine distance of each returned chunk, in order ([R-H13]).
 
         If multiple books are allowed, a separate KNN query is issued per book
         and results are merge-sorted by dot product (== cosine similarity for
@@ -395,14 +408,17 @@ class RetrievalService:
                 score = sum(q * c for q, c in zip(query_embedding, chunk_emb)) if chunk_emb else 0.0
                 scored.append((score, data))
             scored.sort(key=lambda x: x[0], reverse=True)
-            # Dedup across the ranked candidate pool BEFORE slicing so duplicates
-            # don't eat top_k slots.
-            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(data) for _, data in scored]), top_k)
+            datas = [data for _, data in scored]
         else:
             # Single KNN result: Firestore already returns docs in cosine-similarity
-            # order (unit-normalized vectors, COSINE distance measure). Dedup the
-            # full candidate pool by text, then take the first top_k distinct.
-            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(doc.to_dict()) for doc in docs]), top_k)
+            # order (unit-normalized vectors, COSINE distance measure).
+            datas = [doc.to_dict() for doc in docs]
+        # Dedup the full ranked candidate pool by text BEFORE slicing, so duplicates
+        # don't eat top_k slots.
+        results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), top_k)
+        if stats is not None:
+            emb = {d["chunk_id"]: d.get("embedding") for d in datas}
+            stats["distances"] = [_cosine_distance(query_embedding, emb.get(c.chunk_id)) for c in results]
 
         latency_ms = (time.monotonic() - start) * 1000
         logger.info(
