@@ -26,6 +26,9 @@
 #   return_chat_enabled (bool, default OFF for live, ON for test) — a returning
 #       person gets the return chat (return_flow.py) on whichever profile is live.
 #       Works on every profile that runs the V23 flow; older profiles ignore it.
+#   verse_retry (bool, default OFF) — a held verse reply whose verse is not in the
+#       passages asks the model once more ([R-H14]). Live 11-17 Nov 2026 it fixed
+#       1 of 70 and cost ~3 s each time, so it ships off; on = the old behaviour.
 #
 # resolve_*(db, scope) — selectors called on each chat turn, cached in-process for
 #   _CACHE_TTL_SECONDS; any write busts the cache. Fails safe to defaults on any
@@ -48,7 +51,8 @@ RUNTIME_COLLECTION = "runtime_config"
 SETTINGS_DOC = "chat_settings"
 
 SCOPES = ("test", "live")
-_DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False}
+_DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
+                              "verse_retry": False}
 # The panel preview tries the return chat before real users do.
 _SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
@@ -108,6 +112,7 @@ async def update_settings(
     rag_enabled: Optional[bool] = None,
     show_verse_numbers: Optional[bool] = None,
     return_chat_enabled: Optional[bool] = None,
+    verse_retry: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -124,6 +129,8 @@ async def update_settings(
         doc_data[scope]["show_verse_numbers"] = bool(show_verse_numbers)
     if return_chat_enabled is not None:
         doc_data[scope]["return_chat_enabled"] = bool(return_chat_enabled)
+    if verse_retry is not None:
+        doc_data[scope]["verse_retry"] = bool(verse_retry)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -135,6 +142,7 @@ async def update_settings(
         rag_enabled=rag_enabled,
         show_verse_numbers=show_verse_numbers,
         return_chat_enabled=return_chat_enabled,
+        verse_retry=verse_retry,
         by=by,
     )
     return await get_settings(db)
@@ -169,3 +177,8 @@ async def resolve_show_verse_numbers(db: AsyncClient, scope: str = "live") -> bo
 async def resolve_return_chat_enabled(db: AsyncClient, scope: str = "live") -> bool:
     """The return chat switch for a scope. A settings failure leaves it off."""
     return (await resolve_settings(db, scope))["return_chat_enabled"]
+
+
+async def resolve_verse_retry(db: AsyncClient, scope: str = "live") -> bool:
+    """The verse retry switch for a scope ([R-H14]). A settings failure leaves it off."""
+    return (await resolve_settings(db, scope))["verse_retry"]
