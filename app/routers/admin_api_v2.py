@@ -1772,6 +1772,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # [R-H18] stream the verse reply only when its search used verse-level books (TEST scope).
         verse_stream = bool(preview_search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(
             get_firestore_client(), "test")
+        # The practice map in the chat's language (TEST scope).
+        practice_lang = await chat_settings_service.resolve_practice_lang(get_firestore_client(), "test")
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
@@ -1791,6 +1793,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 v20_plan=v20_plan,
                 verse_retry=verse_retry,
                 verse_stream=verse_stream,
+                practice_lang=practice_lang,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -2037,6 +2040,7 @@ class ChatScopeSettings(BaseModel):
     early_search: Optional[bool] = None
     verse_books: Optional[bool] = None
     verse_stream: Optional[bool] = None
+    practice_lang: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2062,6 +2066,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             early_search=req.early_search,
             verse_books=req.verse_books,
             verse_stream=req.verse_stream,
+            practice_lang=req.practice_lang,
             by=_actor_label(identity),
         )
     except ValueError as exc:
@@ -2601,7 +2606,8 @@ def _utcnow_iso() -> str:
 # PUT    /deity-personas/{god}    — save field overrides (merge)
 # DELETE /deity-personas/{god}    — revert to code defaults (clear persona fields)
 
-_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
+_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source",
+                       "practice_source_hi", "practice_source_hinglish")
 
 
 class DeityScriptureIn(BaseModel):
@@ -2622,6 +2628,8 @@ class DeityPersonaUpsert(BaseModel):
     examples: Optional[str] = None
     companion_examples: Optional[str] = None
     practice_source: Optional[str] = None
+    practice_source_hi: Optional[str] = None
+    practice_source_hinglish: Optional[str] = None
 
 
 def _effective_persona_entry(code_key: str, record: dict, builtin: bool) -> dict:

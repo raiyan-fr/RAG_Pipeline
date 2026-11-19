@@ -3721,6 +3721,7 @@ class LLMService:
         birth_frame: dict | None = None,
         verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
         verse_stream: bool = False,  # [R-H18] stream the verse reply (its search used verse-level books)
+        practice_lang: bool = False,  # the practice step gets the practice map in the chat's language
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -3856,8 +3857,10 @@ class LLMService:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
         v23_full = self.v23_stage(query, history, v20_plan) if v23_flow else None
         v23_step = chat_flow.base_stage(v23_full)
-        deity_block = (_render_identity_block(persona, verse=v23_step == chat_flow.C_VERSE,
-                                              practice=v23_step == chat_flow.PRACTICE)
+        practice_step = v23_step == chat_flow.PRACTICE
+        deity_block = (_render_identity_block(
+                           persona, verse=v23_step == chat_flow.C_VERSE, practice=practice_step,
+                           lang=_resolve_chat_language(query, history) if practice_step and practice_lang else None)
                        if v23_flow else _render_identity_block(persona))
 
         context_text = self._build_context(context_chunks)

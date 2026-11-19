@@ -111,6 +111,10 @@ class DeityPersona:
     # your practice/puja source". Empty = the engine's generic practice guidance
     # applies (no fixed lead).
     practice_source: str = ""
+    # The same map in Hindi (Devanagari) and Hinglish (Roman). With the practice_lang switch on,
+    # the practice step gets the one in the chat's language; empty = the English map.
+    practice_source_hi: str = ""
+    practice_source_hinglish: str = ""
 
 
 def _scripture_canon_block(p: DeityPersona) -> str:
@@ -174,7 +178,8 @@ def _scripture_canon_block(p: DeityPersona) -> str:
     return "\n".join(lines)
 
 
-def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = True) -> str:
+def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = True,
+                          lang: str | None = None) -> str:
     """Compose the EARLY-prepended identity block: identity + personality +
     scripture canon + (optional) format example. This is the string surface the
     rest of the system (and the existing tests) consume as the deity personality.
@@ -201,11 +206,14 @@ def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = 
     canon = _scripture_canon_block(p) if verse else ""
     if canon:
         parts.append(canon)
-    if practice and p.practice_source.strip():
+    # lang = the chat's language ("hindi" / "hinglish"); the English map otherwise or when untranslated.
+    practice_map = ({"hindi": p.practice_source_hi, "hinglish": p.practice_source_hinglish}.get(lang or "", "").strip()
+                    or p.practice_source.strip())
+    if practice and practice_map:
         parts.append(
             "YOUR PRACTICE / PUJA SOURCE — for the PRACTICE stage (which chant or "
             "puja to give, and whether to lead with a chant or a puja):\n"
-            + p.practice_source.strip()
+            + practice_map
         )
     if verse and p.format_example.strip():
         parts.append(
@@ -245,7 +253,7 @@ def scriptures_from_list(raw) -> tuple[Scripture, ...] | None:
 
 
 _TEXT_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides",
-                "examples", "companion_examples", "practice_source")
+                "examples", "companion_examples", "practice_source", "practice_source_hi", "practice_source_hinglish")
 
 
 def persona_from_record(god: str, record: dict) -> DeityPersona:
@@ -371,6 +379,8 @@ def persona_to_dict(p: DeityPersona) -> dict:
         "behavior_overrides": p.behavior_overrides,
         "examples": p.examples,
         "practice_source": p.practice_source,
+        "practice_source_hi": p.practice_source_hi,
+        "practice_source_hinglish": p.practice_source_hinglish,
     }
 
 
