@@ -2585,10 +2585,9 @@ def _utcnow_iso() -> str:
 # ── Deity Personas (chat identity layer) ─────────────────────────────────────
 #
 # Admin editing of the per-deity CHAT persona (identity + voice + scripture
-# canon), Phase B of the per-deity prompt layer. Code defaults live in
-# app/services/prompt_deities.py; overrides are stored PER-FIELD on the same
-# deity_mappings/{canonical_god} record and overlaid at chat time by
-# deity_profile_service. See DEITY_PROMPT_LAYER.md.
+# canon). [R-H47] deity_mappings/{canonical_god} holds each god's whole persona (its
+# one home); code holds only its copy (prompt_snapshot/personas.json), which the
+# record is laid on at chat time by deity_profile_service.
 #
 # GET    /deity-personas          — all deities: effective persona + overrides
 # GET    /deity-personas/{god}    — one deity: effective persona + overrides
@@ -2602,6 +2601,7 @@ class DeityScriptureIn(BaseModel):
     name: str
     addressed_to: str = ""
     about_deity: bool = False
+    spoken_in_book: bool = False
 
 
 class DeityPersonaUpsert(BaseModel):
@@ -2655,9 +2655,8 @@ async def list_deity_personas() -> dict[str, Any]:
 
 
 @router.get("/deity-personas/{god}")
-async def get_deity_persona(god: str, version: Optional[str] = None) -> dict[str, Any]:
-    """One deity's effective chat persona + its Firestore overrides.
-    ?version=v22: that version's own copy (normal persona + the version's deltas)."""
+async def get_deity_persona(god: str) -> dict[str, Any]:
+    """One deity's effective chat persona + its Firestore overrides."""
     from app.services.prompt_deities import normalize_god_key  # noqa: PLC0415
     from app.services.prompt_deities import DEITY_PERSONAS      # noqa: PLC0415
 
@@ -2665,31 +2664,11 @@ async def get_deity_persona(god: str, version: Optional[str] = None) -> dict[str
     key = normalize_god_key(god)
     doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
     record = (doc.to_dict() or {}) if doc.exists else {}
-    if version:
-        return {"deity": key, "version": version,
-                **(await _versioned_persona_entry(db, key, record, version))}
     return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
 
 
-async def _versioned_persona_entry(db, key: str, base_record: dict, version: str) -> dict:
-    """A version's god file: code persona + deity_mappings deltas + the version's deltas."""
-    from app.services import deity_profile_service          # noqa: PLC0415
-    from app.services.prompt_deities import persona_to_dict, resolve_persona  # noqa: PLC0415
-    coll = deity_profile_service.version_collection(version)
-    if coll is None:
-        raise HTTPException(status_code=400, detail=f"no versioned god files for {version!r}")
-    vdoc = await db.collection(coll).document(key).get()
-    vrecord = (vdoc.to_dict() or {}) if vdoc.exists else {}
-    code_persona, _ = resolve_persona(key)
-    base, _ = deity_profile_service.overlay_from_record(code_persona, base_record)
-    effective, _ = deity_profile_service.overlay_from_record(base, vrecord)
-    return {"effective": persona_to_dict(effective),
-            "overrides": deity_profile_service.extract_overrides(vrecord)}
-
-
 @router.put("/deity-personas/{god}")
-async def upsert_deity_persona(god: str, req: DeityPersonaUpsert,
-                               version: Optional[str] = None) -> dict[str, Any]:
+async def upsert_deity_persona(god: str, req: DeityPersonaUpsert) -> dict[str, Any]:
     """Save persona field overrides for a deity (merge). Only provided fields are
     written; omitted fields keep inheriting the code default. Retrieval mapping
     fields on the same record are untouched."""
@@ -2706,23 +2685,12 @@ async def upsert_deity_persona(god: str, req: DeityPersonaUpsert,
             patch[f] = v
     if req.allowed_scriptures is not None:
         patch["allowed_scriptures"] = [
-            {"name": s.name.strip(), "addressed_to": (s.addressed_to or "").strip(), "about_deity": bool(s.about_deity)}
+            {"name": s.name.strip(), "addressed_to": (s.addressed_to or "").strip(), "about_deity": bool(s.about_deity),
+             "spoken_in_book": bool(s.spoken_in_book)}
             for s in req.allowed_scriptures if s.name.strip()
         ]
     if req.forbidden_scriptures is not None:
         patch["forbidden_scriptures"] = [x.strip() for x in req.forbidden_scriptures if x.strip()]
-
-    if version:
-        # ?version=v22 writes ONLY that version's own copy; live god files are untouched.
-        coll = deity_profile_service.version_collection(version)
-        if coll is None:
-            raise HTTPException(status_code=400, detail=f"no versioned god files for {version!r}")
-        await db.collection(coll).document(key).set(patch, merge=True)
-        deity_profile_service.invalidate_cache(key)
-        doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
-        record = (doc.to_dict() or {}) if doc.exists else {}
-        return {"deity": key, "version": version,
-                **(await _versioned_persona_entry(db, key, record, version))}
 
     await _keep_previous_persona(db, key)
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(patch, merge=True)

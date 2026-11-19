@@ -16,12 +16,10 @@ Firestore WINS over code at runtime:
      and used only when Firestore cannot answer. A panel edit since the last
      snapshot shows here as DRIFTED: run the snapshot script and commit.
 
-  2. DEITY PERSONAS — deity_mappings/{god} overlays code personas PER FIELD
-     (see deity_profile_service). A field edited in the panel (personality,
-     examples, practice_source, identity, format_example, behavior_overrides)
-     permanently shadows prompt_deities.py for that deity. Editing the code
-     field changes nothing for that god, with no error and no warning — the
-     deity just keeps its old behaviour while every other deity changes.
+  2. DEITY PERSONAS — deity_mappings/{god} holds each god's whole persona
+     ([R-H47]: text, scripture canon, and since 19 Nov 2026 the old v23 god
+     files too). Code holds only its copy, prompt_snapshot/personas.json. A
+     panel edit since the last snapshot shows here: run the snapshot script.
 
 Run this BEFORE editing, so you know which surface to edit, and AFTER seeding,
 to confirm the change actually landed.
@@ -62,7 +60,6 @@ async def _run(project: str, database: str, verbose: bool) -> int:
 
     from app.services import deity_profile_service  # noqa: PLC0415
     from app.services import prompt_snapshot  # noqa: PLC0415
-    from app.services.prompt_deities import DEITY_PERSONAS  # noqa: PLC0415
 
     db = AsyncClient(project=project, database=database)
     drift = False
@@ -108,14 +105,6 @@ async def _run(project: str, database: str, verbose: bool) -> int:
     docs = {d.id: d.to_dict() or {} for d in await db.collection(deity_profile_service.COLLECTION).get()}
     live = {god: deity_profile_service.extract_overrides(rec) for god, rec in docs.items()}
     live = {god: fields for god, fields in live.items() if fields}
-    for god in sorted(set(DEITY_PERSONAS) & set(docs)):   # drafts with no record (Lakshmi, ...) skipped
-        code = DEITY_PERSONAS[god]
-        from_code = [f for f in deity_profile_service._STR_FIELDS
-                     if isinstance(getattr(code, f, None), str) and getattr(code, f).strip()
-                     and f not in live.get(god, {})]
-        if from_code:
-            drift = True
-            print(f"  {god}: still read from code: {', '.join(from_code)} -> scripts/personas_to_firestore.py")
     behind = prompt_snapshot.persona_drift(live, prompt_snapshot.load_personas())
     for god, fields in behind.items():
         drift = True
