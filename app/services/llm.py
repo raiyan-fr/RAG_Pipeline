@@ -1316,6 +1316,13 @@ def _verse_check_label(report: dict) -> str:
     return "verified" if report["kept"] > report.get("unverifiable", 0) else "unverifiable"
 
 
+def _record_quoted(stage_result: dict, report: dict, chunks) -> None:
+    """[R-M20] the chunk the verse was copied from (chat.py saves it as quoted_ids)."""
+    i = report.get("quoted_index")
+    if i is not None and chunks and i < len(chunks):
+        stage_result["quoted_chunk_id"] = chunks[i].chunk_id
+
+
 _V22_VERSE_RETRY_NOTE = (
     "\n\n[YOUR LAST TRY QUOTED A VERSE THAT IS NOT IN THE CONTEXT PASSAGES. Write this reply "
     "again. The verse must be copied word for word from ONE of the CONTEXT passages above, the "
@@ -4704,6 +4711,7 @@ class LLMService:
                     # did the check find in the end.
                     stage_result["verse_retried"] = retried
                     stage_result["verse_check"] = _verse_check_label(report)
+                    _record_quoted(stage_result, report, context_chunks)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
@@ -4725,6 +4733,7 @@ class LLMService:
                     stage_result["verse_retried"] = False
                     stage_result["verse_check"] = _verse_check_label(report)
                     stage_result["verse_streamed"] = True
+                    _record_quoted(stage_result, report, context_chunks)
             # V20: a guard cut the closing question (or the model forgot it) — add one.
             v20_q = (_v20_fallback_question(
                 stage_used, chat_lang, emitted_text,
