@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""[R-H48] Our own Hindi + English for each verse Ambe Maa speaks in the Devi Gita.
+"""[R-H48] [R-H22] Our own Hindi + English for each verse a god speaks in their book.
 
 Why: 298 of her 397 verses carry only the Sanskrit, and the 99 with a meaning often carry a
 whole paragraph of the 1921 English for a range of verses; those paragraphs win her search
@@ -8,13 +8,19 @@ for unrelated problems (R-M38). Here each verse is translated on its own from th
 drift. The model also says who speaks each verse: one it says is not the Devi, or that
 reads as self-harm, is held back (never_quote) for review instead of going into her book.
 
-Output: verse units for scripts/ingest_units.py under the NEW book key "devi gita v2", beside
-the old "devi gita" passages, so the live chat is unchanged until a switch points at it.
+[R-H22] --book "gita v2" does the same for Krishna's Bhagavad Gita: 1 of 141 of his quotes was
+found in our books, because the old "gita" blocks mostly lack each verse's Sanskrit. Source: the
+verse-indexed Sanskrit spine from data/translation-corpus (a5aca99), whose speaker lines
+("श्रीभगवानुवाच", "अर्जुन उवाच") say who speaks each verse; only Krishna's 574 are translated.
+
+Output: verse units for scripts/ingest_units.py under a NEW book key ("devi gita v2", "gita v2"),
+beside the old passages, so the live chat is unchanged until a switch points at it.
 Each finished batch is appended to --out at once; a rerun skips verses already there.
 
 Usage:
     venv/bin/python -m scripts.translate_verses --dry-run
     venv/bin/python -m scripts.translate_verses --out data/ambe_devi_gita/devi_gita_v2_units.jsonl
+    venv/bin/python -m scripts.translate_verses --book "gita v2" --dry-run
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ from scripts.book_units import SELF_HARM
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB, parse_blocks
 
 BOOK, TITLE, GOD = "devi gita v2", "Devi Gita", "ambe"
+GITA_SPINE = Path(__file__).resolve().parents[1] / "data" / "translated_corpus" / "krishna" / "gita" / "sanskrit_verses.json"
 MODEL = "gemini-2.5-pro"
 BATCH, CONTEXT = 8, 3              # verses per call; earlier verses shown as context only
 THINKING = 1024                    # thinking-token cap per call
@@ -58,6 +65,49 @@ def devi_gita_units(kb_text: str) -> list[dict]:
     return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
 
 
+_SPEAKER_LINE = re.compile(r"^\s*\S+(?:\s\S+)?\s*वाच\s*[।|]?\s*$")   # "श्रीभगवानुवाच ।", "अर्जुन उवाच ।"
+
+
+def gita_units(spine: dict) -> list[dict]:
+    """One unit per verse Krishna speaks; a speaker line holds until the next one."""
+    units, speaker = [], ""
+    for key in sorted(spine["gita"], key=lambda k: tuple(map(int, k.split("-")))):
+        lines = spine["gita"][key].splitlines()
+        speaker = next((x for x in reversed(lines) if _SPEAKER_LINE.match(x)), speaker)
+        if "भगवान" not in speaker:
+            continue
+        ch, v = map(int, key.split("-"))
+        if ch == 13:    # the spine's 13.1 is Arjuna's question, not in the 700-verse Gita (Gita Press numbering)
+            v -= 1
+        units.append({"book": "gita v2", "title": "Bhagavad Gita", "god": "krishna", "chapter": str(ch),
+                      "verse": str(v), "speaker": "Krishna", "addressed_to": "Arjuna",
+                      "original": "\n".join(x for x in lines if not _SPEAKER_LINE.match(x)),
+                      "source_type": "scripture",
+                      "source_edition": "Bhagavad Gita, verse-indexed Sanskrit spine (data/translation-corpus a5aca99)"})
+    return units
+
+
+BOOKS = {
+    "devi gita v2": {
+        "work": "the Devi Gita (Devi Bhagavata Purana, book 7, chapters 31-40)",
+        "story": "In it the Goddess (Devi) teaches Himavan and the gods", "names": "Himavan, Brahman, Maya",
+        "speaker": '"devi" if the Goddess herself speaks this verse; otherwise who speaks it '
+                   '(for example "the gods", "himavan", "vyasa")',
+        "mine": ("devi", "the devi", "goddess", "the goddess"),
+        "kb": DEFAULT_KB, "out": DEFAULT_KB.parent / "devi_gita_v2_units.jsonl", "units": devi_gita_units,
+    },
+    "gita v2": {
+        "work": "the Bhagavad Gita", "story": "In it Krishna teaches Arjuna on the battlefield of Kurukshetra",
+        "names": "Arjuna, Brahman, Yoga",
+        "speaker": '"krishna" if Krishna himself speaks this verse; otherwise who speaks it '
+                   '(for example "arjuna", "sanjaya")',
+        "mine": ("krishna", "sri krishna", "shri krishna", "lord krishna", "bhagavan", "sri bhagavan", "the lord"),
+        "kb": GITA_SPINE, "out": GITA_SPINE.parent / "gita_v2_units.jsonl",
+        "units": lambda text: gita_units(json.loads(text)),
+    },
+}
+
+
 def _ref(u: dict) -> str:
     return f"{u['chapter']}.{u['verse']}"
 
@@ -74,22 +124,22 @@ def batches(units: list[dict], size: int = BATCH) -> list[list[dict]]:
 
 def translate_prompt(batch: list[dict], context: list[dict]) -> str:
     def show(u):
-        return f"[{_ref(u)}]\n{u['original']}\n({u['iast']})"
+        return f"[{_ref(u)}]\n{u['original']}" + (f"\n({u['iast']})" if u.get("iast") else "")
+
+    b = BOOKS[batch[0]["book"]]
 
     ctx = "\n\n".join(show(u) for u in context) or "(start of the chapter)"
     verses = "\n\n".join(show(u) for u in batch)
     refs = ", ".join(f'"{_ref(u)}"' for u in batch)
     return (
-        "You translate the Devi Gita (Devi Bhagavata Purana, book 7, chapters 31-40) from the Sanskrit. "
-        "In it the Goddess (Devi) teaches Himavan and the gods.\n\n"
+        f"You translate {b['work']} from the Sanskrit. {b['story']}.\n\n"
         f"Context only, do not translate:\n{ctx}\n\n"
         f"Translate each of these verses on its own:\n{verses}\n\n"
         "For every verse give:\n"
         '- "hi": a faithful translation in simple modern Hindi (Devanagari) that a devotee understands; '
-        "keep names (Himavan, Brahman, Maya) as they are; add nothing the verse does not say.\n"
+        f"keep names ({b['names']}) as they are; add nothing the verse does not say.\n"
         '- "en": the same meaning in plain English.\n'
-        '- "speaker": "devi" if the Goddess herself speaks this verse; otherwise who speaks it '
-        '(for example "the gods", "himavan", "vyasa").\n\n'
+        f'- "speaker": {b["speaker"]}.\n\n'
         f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...}}]}} '
         f"with exactly these refs, in order: {refs}."
     )
@@ -116,7 +166,7 @@ def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
 
 def apply(unit: dict, t: dict, method: str) -> dict:
     notes = [unit["hold"]] if unit.get("hold") else []
-    if t["speaker"].strip().lower() not in ("devi", "the devi", "goddess", "the goddess"):
+    if t["speaker"].strip().lower() not in BOOKS[unit["book"]]["mine"]:
         notes.append(f"speaker? model says {t['speaker']}")
     if SELF_HARM.search(t["hi"]) or SELF_HARM.search(t["en"]):
         notes.append("self-harm wording")
@@ -207,13 +257,16 @@ async def run(args, jobs: list[tuple]) -> tuple[int, float]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--kb", type=Path, default=DEFAULT_KB)
-    ap.add_argument("--out", type=Path, default=DEFAULT_KB.parent / "devi_gita_v2_units.jsonl")
+    ap.add_argument("--book", choices=list(BOOKS), default=BOOK)
+    ap.add_argument("--kb", type=Path, help="the book's source text (default per --book)")
+    ap.add_argument("--out", type=Path, help="units JSONL (default per --book)")
     ap.add_argument("--max-rs", type=float, default=200.0, help="stop starting calls above this")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and cost; no network")
     args = ap.parse_args(argv)
 
-    units = devi_gita_units(args.kb.read_text(encoding="utf-8"))
+    book = BOOKS[args.book]
+    args.kb, args.out = args.kb or book["kb"], args.out or book["out"]
+    units = book["units"](args.kb.read_text(encoding="utf-8"))
     done = set()
     if args.out.exists() and not args.dry_run:
         done = {_ref(json.loads(s)) for s in args.out.read_text(encoding="utf-8").splitlines() if s.strip()}
