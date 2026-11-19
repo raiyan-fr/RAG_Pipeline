@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from google.cloud import firestore
 from google.cloud.firestore_v1 import AsyncClient
@@ -210,6 +210,39 @@ def given_verses(profile: dict, god: str, history: list[dict], today: str) -> di
             for cid in m.get("quoted_ids") or []:
                 out[cid] = today
     return out
+
+
+# [RG-C171] After a crisis, every god's chat stays out of the teaching arc (no verse, no
+# practice offer, no paid ritual) for this long. Stored on this profile because every
+# turn already reads it: the hold costs no extra read.
+# ponytail: one fixed window for everyone; tune it once the check-in data shows how
+# people return after a crisis.
+CRISIS_HOLD_HOURS = 24
+
+
+async def mark_crisis(db: AsyncClient, uid: str) -> None:
+    """The crisis path fired for this person: start the hold (crisis_at = now)."""
+    if not uid:
+        return
+    try:
+        await _ref(db, uid).set({"crisis_at": datetime.now(timezone.utc)}, merge=True)
+    except Exception as exc:  # noqa: BLE001 — never break the crisis reply
+        logger.warning("crisis_hold_save_failed", uid=uid, error=str(exc))
+
+
+def crisis_hold_on(profile: dict, now: datetime | None = None) -> bool:
+    """True while the last crisis is younger than CRISIS_HOLD_HOURS."""
+    at = (profile or {}).get("crisis_at")
+    if isinstance(at, str):
+        try:
+            at = datetime.fromisoformat(at)
+        except ValueError:
+            return False
+    if not isinstance(at, datetime):
+        return False
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (now or datetime.now(timezone.utc)) - at < timedelta(hours=CRISIS_HOLD_HOURS)
 
 
 async def record_given_verse(db: AsyncClient, uid: str, god: str, chunk_id: str, today: str,

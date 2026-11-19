@@ -36,6 +36,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 import zlib
+from contextvars import ContextVar
 
 from app.services import astro_text, safety
 
@@ -50,6 +51,11 @@ OPEN = "open"      # terminal open-conversation phase after the one practice
 # never calls the model). decide_stage() reads it back to keep the rest of the
 # session out of the teaching arc. See _session_flagged().
 SAFETY = "safety"
+# [RG-C171] Set by routers/chat.run_turn at the start of every turn: True when this
+# person had a crisis in the last 24 h, with ANY god. The SAFETY row above lives only
+# in one session's last 20 messages, so a long session un-flagged itself and the next
+# god knew nothing. Per turn (a ContextVar, like request_id_var), never shared.
+CRISIS_HOLD: ContextVar[bool] = ContextVar("crisis_hold", default=False)
 # A short reply to a bare "ok" / "haan" / "thank you". It sits OUTSIDE the arc:
 # decide_stage() skips these replies, so the next real message gets exactly the
 # stage that was due. Product exception (2026-09-28): the arc forced a full
@@ -137,14 +143,16 @@ def is_safety_signal(text: str) -> bool:
     either — the loose list, or a confirmed crisis in any of the six supported
     languages (the loose list is English/Hindi only)."""
     t = (text or "").lower()
-    if any(p in t for p in _SAFETY_PHRASES):
+    n = safety.normalise(text)                     # "jeena nhi", "mrne ka mn" ([RG-C171])
+    if any(p in t or p in n for p in _SAFETY_PHRASES):
         return True
     return safety.detect_crisis(text) is not None
 
 
 def _session_flagged(deity_replies: list[dict]) -> bool:
-    """True once a crisis reply has been sent in this session."""
-    return any(r.get("stage") == SAFETY for r in deity_replies)
+    """True once a crisis reply has been sent in this session, or while this person's
+    crisis hold is on (a crisis with any god in the last 24 h, CRISIS_HOLD)."""
+    return CRISIS_HOLD.get() or any(r.get("stage") == SAFETY for r in deity_replies)
 
 
 def _has_verse(text: str) -> bool:
