@@ -274,3 +274,61 @@ def test_speaker_on_the_verse_line_and_a_question_with_no_number(sp):
 def test_nothing_after_chapter_16(sp):
     v = sp.parse_pages([APPENDIX_PAGE])
     assert list(v) == [f"{c}-1" for c in range(1, 17)]
+
+
+# ── second full run (19 Nov): more typing variants ────────────────────────────
+
+VARIANTS_PAGE = HEADER + """<poem>{{bold|ऋषय ऊचुः ।
+किमर्थमागतोऽगस्त्यो रामचन्द्रस्य संनिधिम् ।
+कथं वा विरजां दीक्षां कारयामास राघवम् ॥ १ ॥
+प्रसीद गङ्गाधर चन्द्रमौले मां त्राहि संसारभयादनाथम् २
+ततो ये परिदृश्यन्ते पदार्था मद्विभूतयः ॥.३ ॥
+यथा निर्वाणरूपं तु लभते मोक्षमुत्तमम् |
+व्याख्यानानि तथा विद्या इष्टं हुतमथाहुतिः ॥ ४ ॥
+सत्यं सूतात्मज ब्रूहि तत्रोपायोऽस्ति वा न वा ॥
+{{c|सूत उवाच ।}}
+कोटिजन्मार्जितैः पुण्यैः शिवे भक्तिः प्रजायते ॥ ५ ॥
+द्वादशोऽध्याय; १२}}</poem>
+{{c|<small>इति श्रीपद्मपुराणे शिवगीतासूपनिषत्सु <br> चतुर्दशोऽध्यायः ॥'१४ ॥</small>}}
+<poem>{{bold|भक्तिस्ते कीदृशी देव जायते वा कथं च सा ॥ १ ॥}}</poem>"""
+
+
+@pytest.fixture
+def variants(sp):
+    return sp.parse_pages([VARIANTS_PAGE])
+
+
+def test_plural_speaker_line(variants):
+    assert variants["1-1"]["speaker"] == "ऋषय ऊचुः"
+    assert variants["1-1"]["sa"].startswith("किमर्थमागतोऽगस्त्यो")
+
+
+def test_more_verse_end_variants(variants):
+    assert variants["1-2"]["sa"].endswith("संसारभयादनाथम् २")             # a bare number at the line end
+    assert variants["1-3"]["sa"].endswith("॥.३ ॥")
+    assert variants["2-1"]["sa"].startswith("भक्तिस्ते कीदृशी")           # "॥'१४ ॥" still closed chapter 1
+
+
+def test_ascii_bar_is_a_danda(variants):
+    assert "मोक्षमुत्तमम् ।" in variants["1-4"]["sa"] and "|" not in variants["1-4"]["sa"]
+
+
+def test_a_verse_about_commentaries_is_still_a_verse(variants):
+    assert variants["1-4"]["sa"].endswith("व्याख्यानानि तथा विद्या इष्टं हुतमथाहुतिः ॥ ४ ॥")
+
+
+def test_half_verse_before_a_speaker_change_stays_in_its_verse(variants):
+    assert variants["1-5"]["sa"] == ("सत्यं सूतात्मज ब्रूहि तत्रोपायोऽस्ति वा न वा ॥\n"
+                                     "कोटिजन्मार्जितैः पुण्यैः शिवे भक्तिः प्रजायते ॥ ५ ॥")
+    assert variants["1-5"]["speaker"] == "ऋषय ऊचुः / सूत उवाच"
+
+
+def test_heading_with_a_typo_is_not_text(variants):
+    assert not any("द्वादश" in v["sa"] for v in variants.values())
+
+
+def test_a_verse_shiva_shares_with_another_speaker_is_not_his(tv):
+    verses = {"1-1": {"speaker": "श्रीभगवानुवाच / सूत उवाच", "sa": "क ॥ १ ॥"},
+              "1-2": {"speaker": "श्रीराम उवाच / श्रीभगवानुवाच", "sa": "ख ॥ २ ॥"},
+              "1-3": {"speaker": "ईश्वर उवाच / श्रीभगवानुवाच", "sa": "ग ॥ ३ ॥"}}
+    assert [u["verse"] for u in tv.shiva_gita_units({"verses": verses})] == ["3"]
