@@ -18,7 +18,8 @@ Contract these tests fix (scripts/translate_verses.py, --book "gita v2"):
   opener is Arjuna's, so Krishna's "इदं शरीरं" is 13.1.
 - translate_prompt / apply work per book: the Gita prompt names the Gita and Krishna, never
   the Devi; a verse the model says Krishna does not speak is held back (never_quote).
-- main(["--book", "gita v2", "--dry-run"]): no network; 574 verses; planned ₹ within ₹200.
+- main(["--book", "gita v2", "--dry-run"]): no network; 574 verses; planned ₹ within the ₹210
+  the owner approved (19 Nov; plan ₹207, Ambe's run cost 64% of its plan).
 - The Devi Gita run (no --book) is unchanged: tests/test_translate_verses.py.
 """
 from __future__ import annotations
@@ -121,4 +122,4 @@ def test_gita_dry_run_makes_no_network_call_and_stays_in_budget(tv, monkeypatch,
     out = capsys.readouterr().out
     assert "574 verses" in out and "₹" in out
     cost = float(out.split("₹")[1].split()[0])
-    assert 0 < cost <= 200
+    assert 0 < cost <= 210
