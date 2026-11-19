@@ -189,6 +189,41 @@ async def update_facts(db: AsyncClient, uid: str, god: str, convo: list[dict], s
         logger.warning("devotee_facts_update_failed", uid=uid, god=god, error=str(exc))
 
 
+# [R-H21] given.<god>.verses = {chunk_id: "YYYY-MM-DD"}: passages this person was
+# quoted, per god. The newest GIVEN_KEEP are kept.
+GIVEN_KEEP = 60
+
+
+def add_given_verse(verses: dict, chunk_id: str, today: str, keep: int = GIVEN_KEEP) -> dict:
+    """The verses map with chunk_id given today, trimmed to the newest `keep`."""
+    out = {k: v for k, v in (verses or {}).items() if k != chunk_id}
+    out[chunk_id] = today
+    return dict(sorted(out.items(), key=lambda kv: kv[1], reverse=True)[:keep])
+
+
+def given_verses(profile: dict, god: str, history: list[dict], today: str) -> dict:
+    """Passages this person was quoted with this god: earlier chats (profile) plus this
+    chat's quoted_ids (the profile write runs after the reply, so a quote can be newer)."""
+    out = dict(((profile.get("given") or {}).get(god) or {}).get("verses") or {})
+    for m in history:
+        if m.get("role") == "assistant":
+            for cid in m.get("quoted_ids") or []:
+                out[cid] = today
+    return out
+
+
+async def record_given_verse(db: AsyncClient, uid: str, god: str, chunk_id: str, today: str,
+                             profile: dict) -> None:
+    """Background, after the reply: add the quoted passage to given.<god>.verses. Only that
+    field is written; any failure is logged and costs nothing but the record."""
+    try:
+        verses = add_given_verse(((profile.get("given") or {}).get(god) or {}).get("verses") or {},
+                                 chunk_id, today)
+        await _ref(db, uid).set({"given": {god: {"verses": verses}}}, merge=[f"given.{god}.verses"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("given_verse_record_failed", uid=uid, god=god, error=str(exc))
+
+
 async def forget_identity(db: AsyncClient, uid: str) -> None:
     """Account deletion: drop the person's OWN name and mark the record deleted.
     The facts stay — with the chats, memory notes and session summaries they are

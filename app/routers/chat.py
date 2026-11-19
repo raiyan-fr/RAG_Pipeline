@@ -122,14 +122,17 @@ async def _record_safety_event(
         logger.error("safety_event_write_failed", session_id=session_id, error=str(exc))
 
 
-async def _timed_retrieve(retrieval_svc, query: str, god: str | None, stats: dict, scope: str = "live") -> list:
+async def _timed_retrieve(retrieval_svc, query: str, god: str | None, stats: dict, scope: str = "live",
+                          given: dict | None = None) -> list:
     """retrieve() that also puts its own duration in stats["ms"] ([R-H11]). Every chat search
     (app and panel preview) goes through here, so it applies the scope's verse_books switch
-    ([R-H48]): passed only when on, so off is exactly today's call."""
+    ([R-H48]): passed only when on, so off is exactly today's call. `given` ([R-H21]) is
+    passed only when there is some."""
     t0 = time.monotonic()
     try:
         vb = await chat_settings_service.resolve_verse_books(get_firestore_client(), scope)
-        return await retrieval_svc.retrieve(query, god=god, stats=stats, **({"verse_books": True} if vb else {}))
+        return await retrieval_svc.retrieve(query, god=god, stats=stats, **({"verse_books": True} if vb else {}),
+                                            **({"given": given} if given else {}))
     finally:           # a slow failure is still time the user waited
         stats["ms"] = round((time.monotonic() - t0) * 1000)
 
@@ -327,12 +330,16 @@ async def run_turn(
     # or a return chat (its verse search uses another query). If the
     # planner says it is not the verse step, the search is cancelled.
     search: dict = {}       # hyde, hyde_ms, ms from the search ([R-H11])
+    # [R-H21] verse_choice_v2: passages this person was already quoted with this god.
+    today = devotee_memory._today_ist().isoformat()
+    given = (devotee_profile.given_verses(profile, god, history, today)
+             if god and await chat_settings_service.resolve_verse_choice_v2(db, scope) else None)
     early_task = None
     if (not (opening or session_flagged or ret)
             and await chat_settings_service.resolve_early_search(db, scope)
             and await chat_settings_service.resolve_rag_enabled(db, scope=scope)):
         early_task = asyncio.create_task(_timed_retrieve(
-            retrieval_svc, build_contextual_query(query, history), god, search, scope))
+            retrieval_svc, build_contextual_query(query, history), god, search, scope, given))
     v20_plan = None
     plan_t0 = time.monotonic()
     try:
@@ -369,7 +376,9 @@ async def run_turn(
                              and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
             retrieval_query = (return_flow.verse_query(ret.get("summary"), query) if ret_verse
                                else build_contextual_query(query, history))
-            chunks = await _timed_retrieve(retrieval_svc, retrieval_query, god, search, scope)
+            # The return chat keeps its own pick (return_flow.pick_verse) on the verse step.
+            chunks = await _timed_retrieve(retrieval_svc, retrieval_query, god, search, scope,
+                                           None if ret_verse else given)
             if ret_verse:
                 chunks, reused = return_flow.pick_verse(chunks, ret["issue"])
                 if reused:
@@ -501,6 +510,11 @@ async def run_turn(
     # turn waits for it (bounded) further down. Crisis turns returned
     # above and never reach here.
     memory_tasks: list[asyncio.Task] = []
+    # [R-H21] the passage this reply quoted joins the person's given verses (switch on or
+    # off, so past quotes already count when verse_choice_v2 goes on).
+    if uid and god and stage_result.get("quoted_chunk_id"):
+        memory_tasks.append(asyncio.create_task(devotee_profile.record_given_verse(
+            db, uid, god, stage_result["quoted_chunk_id"], today, profile)))
     if uid and god and stage_result.get("memory"):
         if not history:  # first message of a session: "last spoke N days ago",
             # and the previous session gets its one-off summary row
@@ -599,6 +613,7 @@ async def run_turn(
         verse_retried=stage_result.get("verse_retried"),
         verse_check=stage_result.get("verse_check"),
         verse_streamed=stage_result.get("verse_streamed", False),
+        given_skipped=search.get("given_skipped"),
         ttft_ms=ttft_ms,
         llm_ms=llm_ms,
         suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),
