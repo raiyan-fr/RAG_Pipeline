@@ -2808,11 +2808,10 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
         }
 
 
-async def _load_deity_persona(god: str | None, version: str | None = None):
-    """Resolve the deity layer: the prompt_deities code persona overlaid with any
-    admin persona edits stored in Firestore (deity_profile_service). Returns
-    (persona, effective_known). Silent fallback to the pure code persona if
-    Firestore is unreachable — the code layer is always a safe default."""
+async def _load_deity_persona(god: str | None):
+    """Resolve the deity layer: the god's one record, deity_mappings/{god} ([R-H47]),
+    laid on the code persona (built from the code copy). Returns (persona,
+    effective_known). If Firestore is unreachable the code copy answers alone."""
     persona, code_known = _resolve_persona(god)
     # [R-H43] The code copy of the live persona: used when Firestore cannot answer.
     from app.services import prompt_snapshot  # noqa: PLC0415
@@ -2824,12 +2823,6 @@ async def _load_deity_persona(god: str | None, version: str | None = None):
 
         db = get_firestore_client()
         persona, overridden = await deity_profile_service.overlay_persona(db, god, persona, fallback=copy)
-        if version:
-            # V22 reads its own copy of each god file on top (deity_profile_service),
-            # so editing it never changes what live V20/V21 users get.
-            persona, v_over = await deity_profile_service.overlay_persona(
-                db, god, persona, version=version)
-            overridden = overridden or v_over
         return persona, (code_known or overridden)
     except Exception as exc:  # noqa: BLE001
         logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc), copy=bool(copy))
@@ -3841,14 +3834,13 @@ class LLMService:
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
         # identity); any per-deity behaviour override is appended LATE (recency)
-        # below. The persona = the prompt_deities code default overlaid with any
-        # admin edits from Firestore (deity_profile_service). Alias normalisation +
+        # below. The persona = the god's one Firestore record (deity_mappings, [R-H47])
+        # laid on the code copy (deity_profile_service). Alias normalisation +
         # unknown-god fallback live in prompt_deities; an unknown/unset god with no
         # Firestore override resolves to the formless-divine default and is logged
         # so a frontend↔RAG god-id mismatch surfaces instead of going silently
         # generic.
-        persona, god_known = await _load_deity_persona(
-            god, version="v23" if v23_flow else ("v22" if v22_flow else None))
+        persona, god_known = await _load_deity_persona(god)
         if god and not god_known:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
         v23_full = self.v23_stage(query, history, v20_plan) if v23_flow else None

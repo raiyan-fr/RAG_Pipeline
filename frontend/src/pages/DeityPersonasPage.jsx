@@ -6,10 +6,8 @@
 // speaker/listener + "spoke vs about-me" mode, format example, and a behaviour
 // override.
 //
-// Per-field inheritance: the code personas (prompt_deities.py) are the DEFAULTS.
-// Only fields the admin actually changes are written to Firestore; untouched
-// fields keep inheriting the code default (so code improvements still flow
-// through). Clearing a text field reverts it to the code default; "Revert all"
+// [R-H47] Firestore (deity_mappings) holds each god's whole persona; code keeps only
+// a copy of it. Only fields the admin actually changes are written. Clearing a text field reverts it to the code default; "Revert all"
 // drops every override.
 //
 // Data:
@@ -103,6 +101,7 @@ function clonePersona(p) {
     personality: p.personality || "",
     allowed_scriptures: (p.allowed_scriptures || []).map(s => ({
       name: s.name || "", addressed_to: s.addressed_to || "", about_deity: !!s.about_deity,
+      spoken_in_book: !!s.spoken_in_book,   // no checkbox; kept so a save never drops it [R-H47]
     })),
     forbidden_scriptures: [...(p.forbidden_scriptures || [])],
     format_example: p.format_example || "",
@@ -192,7 +191,8 @@ export default function DeityPersonasPage() {
     if (JSON.stringify(draft.allowed_scriptures) !== JSON.stringify(baseline.allowed_scriptures)) {
       patch.allowed_scriptures = draft.allowed_scriptures
         .filter(s => s.name.trim())
-        .map(s => ({ name: s.name.trim(), addressed_to: s.about_deity ? "" : s.addressed_to.trim(), about_deity: !!s.about_deity }));
+        .map(s => ({ name: s.name.trim(), addressed_to: s.about_deity ? "" : s.addressed_to.trim(), about_deity: !!s.about_deity,
+                     spoken_in_book: !!s.spoken_in_book }));
     }
     if (JSON.stringify(draft.forbidden_scriptures) !== JSON.stringify(baseline.forbidden_scriptures)) {
       patch.forbidden_scriptures = draft.forbidden_scriptures.filter(x => x.trim());

@@ -273,11 +273,10 @@ def test_v22_guard_text_keeps_one_question():
     assert out.count("?") == 1 and out.endswith("bigdi?")
 
 
-# ── V22's own copy of the god files ───────────────────────────────────────────
-def test_versioned_god_files():
-    assert deity_profile_service.version_collection("v22") == "deity_personas_v22"
-    assert deity_profile_service.version_collection("v21") is None
-    assert deity_profile_service.version_collection(None) is None
+# ── god files: one record per god for every version ([R-H47], owner 19 Nov) ──
+def test_versions_have_no_god_files_of_their_own():
+    assert not hasattr(deity_profile_service, "version_collection")
+    assert not hasattr(deity_profile_service, "VERSIONED_PERSONA_VERSIONS")
 
 
 class _Doc:
@@ -311,7 +310,8 @@ class _DB:
 
 
 @pytest.mark.asyncio
-async def test_v22_copy_lies_on_top_and_live_files_are_untouched():
+async def test_an_old_v22_god_file_is_never_read():
+    import inspect
     from app.services.prompt_deities import resolve_persona
     deity_profile_service.invalidate_cache()
     db = _DB({"deity_mappings": {"krishna": {"personality": "LIVE"}},
@@ -319,10 +319,7 @@ async def test_v22_copy_lies_on_top_and_live_files_are_untouched():
     base, _ = resolve_persona("krishna")
     live, _ = await deity_profile_service.overlay_persona(db, "krishna", base)
     assert live.personality == "LIVE"
-    v22, over = await deity_profile_service.overlay_persona(db, "krishna", live, version="v22")
-    assert over and v22.personality == "V22 ONLY"
-    other, over = await deity_profile_service.overlay_persona(db, "krishna", live, version="v21")
-    assert not over and other.personality == "LIVE"
+    assert "version" not in inspect.signature(deity_profile_service.overlay_persona).parameters
     deity_profile_service.invalidate_cache()
 
 

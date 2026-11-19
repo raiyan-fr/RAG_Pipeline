@@ -8,7 +8,7 @@ drafts from `V23 Prompt Draft v1 (2026-10-13).md`, section 7, used only by the `
 profile. Kali's line is her real reply from a real chat. The lines are written in Hinglish;
 the note tells the god to say it in the user's language, same meaning.
 
-When the approved lines move into the god files (deity_personas_v23), this table goes away.
+When the approved lines move into the god files (deity_mappings, one record per god since R-H47), this table goes away.
 """
 
 NODATES_LINES: dict[str, str] = {
