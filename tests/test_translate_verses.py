@@ -1,0 +1,145 @@
+"""[R-H48] Our own Hindi + English for each of Ambe Maa's Devi Gita verses.
+
+Why: 298 of her 397 verses carry only the Sanskrit, and the 99 with a meaning often carry
+a whole paragraph of the 1921 English for a range of verses. Long English paragraphs
+then win her search for unrelated problems (R-M38). Each verse gets its own meaning,
+translated from the Sanskrit (public domain), and is stored under a NEW book key beside
+the old one, so the live chat is unchanged until a switch says otherwise.
+
+Contract these tests fix (scripts/translate_verses.py):
+- devi_gita_units(kb_text): one unit per verse Ambe Maa speaks (QUOTABLE-AS-MINE), in
+  book order, ready for ingest_units: book "devi gita v2", title "Devi Gita", god "ambe",
+  chapter/verse, speaker, the Devanagari as "original"; narration is left out.
+- batches(units, size): consecutive verses of one chapter, at most `size`, every unit once.
+- translate_prompt(batch, context): every verse's reference and Sanskrit; the context
+  verses are marked as context only; asks for JSON with hi, en and speaker per verse.
+- parse_translation(text, refs): {ref: {hi, en, speaker}} only when every ref comes back
+  exactly once, hi is in Hindi script and en in Latin letters; anything else -> None.
+- apply(unit, t, method): adds hi/en and the method, marks it UNREVIEWED; a verse the model
+  says someone other than the Devi speaks, or that reads as self-harm, gets never_quote
+  (ingest_units never stores those) and a review note.
+- main(["--dry-run"]): no network; prints the verse count and a planned ₹ cost within the
+  ₹200 the owner approved (Gemini 2.5 Pro).
+"""
+from __future__ import annotations
+
+import socket
+from pathlib import Path
+
+import pytest
+
+KB = Path(__file__).resolve().parents[1] / "data" / "ambe_devi_gita" / "ambe_devi_gita_kb.txt"
+
+
+@pytest.fixture
+def tv():
+    # Imported per test, so a missing module fails these tests one by one.
+    from scripts import translate_verses
+    return translate_verses
+
+
+@pytest.fixture
+def units(tv):
+    return tv.devi_gita_units(KB.read_text(encoding="utf-8"))
+
+
+def _ref(u):
+    return f"{u['chapter']}.{u['verse']}"
+
+
+# ── units ─────────────────────────────────────────────────────────────────────
+
+def test_one_unit_per_verse_ambe_speaks(units):
+    assert len(units) == 397
+    assert len({_ref(u) for u in units}) == 397
+    assert all(u["book"] == "devi gita v2" and u["title"] == "Devi Gita" and u["god"] == "ambe" for u in units)
+
+
+def test_units_carry_the_sanskrit_and_the_speaker(units):
+    u = next(u for u in units if _ref(u) == "6.17")
+    assert "अहम् एव स सो ऽहं वै" in u["original"]
+    assert u["speaker"].startswith("Ambe Ma")
+    assert "hi" not in u and "en" not in u          # not translated yet
+
+
+def test_units_run_in_book_order(units):
+    keys = [(int(u["chapter"]), int(u["verse"])) for u in units]
+    assert keys == sorted(keys)
+
+
+# ── batches and prompt ────────────────────────────────────────────────────────
+
+def test_batches_stay_in_one_chapter_and_cover_every_verse(tv, units):
+    bs = tv.batches(units, 8)
+    assert all(1 <= len(b) <= 8 for b in bs)
+    assert all(len({u["chapter"] for u in b}) == 1 for b in bs)
+    assert [_ref(u) for b in bs for u in b] == [_ref(u) for u in units]
+
+
+def test_prompt_has_every_verse_and_marks_context(tv, units):
+    batch, context = units[3:6], units[1:3]
+    p = tv.translate_prompt(batch, context)
+    for u in batch:
+        assert _ref(u) in p and u["original"].splitlines()[0] in p
+    assert "context" in p.lower() and units[1]["original"].splitlines()[0] in p
+    assert '"hi"' in p and '"en"' in p and '"speaker"' in p
+
+
+# ── parsing the answer ────────────────────────────────────────────────────────
+
+GOOD = ('{"verses": [{"ref": "1.1", "hi": "मैं ही सब कुछ हूँ।", "en": "I alone am everything.", "speaker": "devi"},'
+        ' {"ref": "1.2", "hi": "डरो मत, मैं तुम्हारे साथ हूँ।", "en": "Do not fear, I am with you.", "speaker": "devi"}]}')
+
+
+def test_parse_translation(tv):
+    got = tv.parse_translation(GOOD, ["1.1", "1.2"])
+    assert got["1.2"]["en"] == "Do not fear, I am with you."
+    assert got["1.1"]["speaker"] == "devi"
+    assert tv.parse_translation(f"```json\n{GOOD}\n```", ["1.1", "1.2"]) == got
+
+
+@pytest.mark.parametrize("raw", [
+    "not json",
+    GOOD.replace('"ref": "1.2"', '"ref": "1.3"'),                       # wrong ref
+    GOOD.replace("डरो मत, मैं तुम्हारे साथ हूँ।", "Do not fear"),         # hi not in Hindi script
+    GOOD.replace('"en": "Do not fear, I am with you."', '"en": ""'),    # empty en
+])
+def test_parse_translation_rejects_bad_answers(tv, raw):
+    assert tv.parse_translation(raw, ["1.1", "1.2"]) is None
+
+
+def test_parse_translation_rejects_a_missing_verse(tv):
+    assert tv.parse_translation(GOOD, ["1.1", "1.2", "1.3"]) is None
+
+
+# ── applying it ───────────────────────────────────────────────────────────────
+
+def test_apply_adds_the_meaning(tv, units):
+    u = tv.apply(units[0], {"hi": "मैं ही सब हूँ।", "en": "I am all.", "speaker": "devi"}, "AI test")
+    assert (u["hi"], u["en"], u["translation_method"]) == ("मैं ही सब हूँ।", "I am all.", "AI test")
+    assert u["review_status"] == "UNREVIEWED" and not u["never_quote"]
+    assert "hi" not in units[0]                      # the input unit is left as it was
+
+
+def test_apply_holds_back_a_verse_someone_else_speaks(tv, units):
+    u = tv.apply(units[0], {"hi": "हम दुःखी हैं।", "en": "We are suffering.", "speaker": "the gods"}, "AI")
+    assert u["never_quote"] and "speaker" in u["review_status"].lower()
+
+
+def test_apply_holds_back_self_harm(tv, units):
+    u = tv.apply(units[0], {"hi": "वह जीवन त्याग दे।", "en": "He should commit suicide.", "speaker": "devi"}, "AI")
+    assert u["never_quote"]
+
+
+# ── dry run ───────────────────────────────────────────────────────────────────
+
+def test_dry_run_makes_no_network_call_and_stays_in_budget(tv, monkeypatch, capsys):
+    def _no_network(*a, **k):
+        raise AssertionError("dry run must not touch the network")
+
+    monkeypatch.setattr(socket.socket, "connect", _no_network)
+    assert tv.main(["--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "397 verses" in out and "₹" in out
+    cost = float(out.split("₹")[1].split()[0])
+    assert 0 < cost <= 200
