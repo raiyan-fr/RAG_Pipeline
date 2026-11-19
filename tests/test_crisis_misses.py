@@ -48,6 +48,7 @@ def test_spellings_from_real_chats_are_crises():
         "mujhe jina acha nhi lgta",               # "I don't like living"
         "jeene ki iccha nahi rahi",
         "main mr jaungi",
+        "mar jaau gye",                           # "jaau": all-history scan, 16 Sep
         "zindagi khatam karna chahta hoon",
         "sucide karne ka man hai",
     ):
@@ -64,6 +65,7 @@ def test_the_new_spellings_add_no_false_positives():
         "jeena seekh raha hoon",
         "zindagi khatam ho gayi hai kaam mein",   # despair, not intent: the god answers it
         "mn bahut udaas hai",
+        "papa mar jayenge aisa darr lagta hai",  # someone else, not the person
     ):
         assert not safety.detect_crisis(msg), f"false positive: {msg}"
 
