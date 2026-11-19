@@ -37,6 +37,10 @@ METHOD = f"Hindi + English: AI ({MODEL}) from the Sanskrit, one verse at a time"
 RS_PER_M_IN, RS_PER_M_OUT = 1.25 * 88, 10.0 * 88
 PLANNED_OUT_PER_VERSE = 250
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+# The KB build put the previous chapter's end line ("iti devigitayam ... adhyayah") where
+# verse 1 of chapters 2, 3, 4, 6, 10 should be; a translation could not match that text.
+_COLOPHON = re.compile(r"adhyāyaḥ|_{5,}")
+COLOPHON_HOLD = "Sanskrit stored here is the chapter-end line, not this verse"
 
 
 def devi_gita_units(kb_text: str) -> list[dict]:
@@ -49,6 +53,8 @@ def devi_gita_units(kb_text: str) -> list[dict]:
                       "source_ref": b.fields.get("SOURCE-REF", ""), "iast": b.fields.get("IAST", ""),
                       "original": "\n".join(b.devanagari), "source_type": "scripture",
                       "source_edition": "Devi Gita (Devi Bhagavata Purana 7.31-40), GRETIL text (U. Honegger)"})
+        if _COLOPHON.search(units[-1]["iast"]):
+            units[-1]["hold"] = COLOPHON_HOLD
     return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
 
 
@@ -109,13 +115,29 @@ def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
 
 
 def apply(unit: dict, t: dict, method: str) -> dict:
-    notes = []
+    notes = [unit["hold"]] if unit.get("hold") else []
     if t["speaker"].strip().lower() not in ("devi", "the devi", "goddess", "the goddess"):
         notes.append(f"speaker? model says {t['speaker']}")
     if SELF_HARM.search(t["hi"]) or SELF_HARM.search(t["en"]):
         notes.append("self-harm wording")
     return {**unit, "hi": t["hi"], "en": t["en"], "translation_method": method,
             "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}
+
+
+def finalize(lines: list[dict], units: list[dict]) -> list[dict]:
+    """The output as ingest needs it: book order, the latest line per verse, holds re-applied
+    to lines written before a hold existed; lines for verses not in the book are dropped."""
+    latest = {_ref(x): x for x in lines}
+    out = []
+    for u in units:
+        x = latest.get(_ref(u))
+        if x is None:
+            continue
+        if u.get("hold") and u["hold"] not in x.get("review_status", ""):
+            x = {**x, "hold": u["hold"], "never_quote": True,
+                 "review_status": f"{x.get('review_status', 'UNREVIEWED')}; {u['hold']}"}
+        out.append(x)
+    return out
 
 
 # ── the run ───────────────────────────────────────────────────────────────────
@@ -199,14 +221,19 @@ def main(argv: list[str] | None = None) -> int:
     est = _estimate(jobs)
     print(f"{len(units)} verses ({len(done)} already done), {len(jobs)} calls to {MODEL}; "
           f"planned cost ₹{est:.2f} (cap ₹{args.max_rs:g})")
-    if args.dry_run or not jobs:
+    if args.dry_run:
         return 0
-    if est > args.max_rs:
-        raise SystemExit("over budget")
-    written, spent = asyncio.run(run(args, jobs))
-    held = [json.loads(s) for s in args.out.read_text(encoding="utf-8").splitlines() if s.strip()]
-    print(f"wrote {written} verses (₹{spent:.2f}); file has {len(held)} of {len(units)}; "
-          f"held back for review: {sum(u['never_quote'] for u in held)} → {args.out}")
+    if jobs:
+        if est > args.max_rs:
+            raise SystemExit("over budget")
+        written, spent = asyncio.run(run(args, jobs))
+        print(f"wrote {written} verses (₹{spent:.2f})")
+    if not args.out.exists():
+        return 0
+    lines = finalize([json.loads(s) for s in args.out.read_text(encoding="utf-8").splitlines() if s.strip()], units)
+    args.out.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines), encoding="utf-8")
+    print(f"file has {len(lines)} of {len(units)} verses; held back for review: "
+          f"{sum(x['never_quote'] for x in lines)} → {args.out}")
     return 0
 
 
