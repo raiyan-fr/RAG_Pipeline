@@ -1306,6 +1306,16 @@ def _v22_guard_text(text: str, patterns: list[re.Pattern]) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
 
 
+def _verse_check_label(report: dict) -> str:
+    """The turn log's verse_check ([R-H11]): none | failed (no verse found in the
+    passages) | verified | unverifiable (only Sanskrit the passages cannot show)."""
+    if not report["blocks"]:
+        return "none"
+    if report["removed"] and not report["kept"]:
+        return "failed"
+    return "verified" if report["kept"] > report.get("unverifiable", 0) else "unverifiable"
+
+
 _V22_VERSE_RETRY_NOTE = (
     "\n\n[YOUR LAST TRY QUOTED A VERSE THAT IS NOT IN THE CONTEXT PASSAGES. Write this reply "
     "again. The verse must be copied word for word from ONE of the CONTEXT passages above, the "
@@ -3710,6 +3720,7 @@ class LLMService:
         v20_plan: dict | None = None,
         birth_frame: dict | None = None,
         verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
+        verse_stream: bool = False,  # [R-H18] stream the verse reply (its search used verse-level books)
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -4455,11 +4466,14 @@ class LLMService:
             and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
         )
         # V22: every god's verse reply is held whole and checked against the passages
-        # the search returned (verse_check) before the user sees it.
-        verse_hold = bool(
+        # the search returned (verse_check) before the user sees it. [R-H18] With
+        # verse_stream (the route sets it only when the search used the god's verse-level
+        # books) it streams through the line guards instead and is checked after.
+        verse_turn = bool(
             v22_flow and not khatu_hold
             and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
         )
+        verse_hold = verse_turn and not verse_stream
         if khatu_hold or verse_hold:
             v20_state["held"] = []
 
@@ -4686,11 +4700,7 @@ class LLMService:
                     # [R-H11] for the turn log: did a second model call run, and what
                     # did the check find in the end.
                     stage_result["verse_retried"] = retried
-                    stage_result["verse_check"] = (
-                        "none" if not report["blocks"]
-                        else "failed" if report.get("kept_unverified")
-                        else "verified" if report["kept"] > report.get("unverifiable", 0)
-                        else "unverifiable")
+                    stage_result["verse_check"] = _verse_check_label(report)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
@@ -4703,6 +4713,15 @@ class LLMService:
                 token_count += 1
                 emitted_text += tail
                 yield tail
+            if verse_turn and verse_stream:
+                # [R-H18] already shown: the check only says whether the quote was in the
+                # passages (a miss is logged, never retried or cut).
+                _, report = verse_check.check_reply(emitted_text, [c.text for c in (context_chunks or [])])
+                logger.info("v22_verse_check", god=persona.id, result=report, streamed=True)
+                if stage_result is not None:
+                    stage_result["verse_retried"] = False
+                    stage_result["verse_check"] = _verse_check_label(report)
+                    stage_result["verse_streamed"] = True
             # V20: a guard cut the closing question (or the model forgot it) — add one.
             v20_q = (_v20_fallback_question(
                 stage_used, chat_lang, emitted_text,

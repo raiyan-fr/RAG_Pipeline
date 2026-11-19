@@ -474,6 +474,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 full_response = []
                 # [R-H14] the app follows the LIVE scope's verse retry switch.
                 verse_retry = await chat_settings_service.resolve_verse_retry(get_firestore_client(), "live")
+                # [R-H18] stream the verse reply only when its search used verse-level books (LIVE scope).
+                verse_stream = bool(search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(
+                    get_firestore_client(), "live")
                 llm_t0 = time.monotonic()
                 ttft_ms = None
                 async for token in llm_svc.generate_stream(
@@ -486,6 +489,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     v20_plan=v20_plan,
                     birth_frame=birth_frame or None,
                     verse_retry=verse_retry,
+                    verse_stream=verse_stream,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)
@@ -692,6 +696,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     hyde_ms=search.get("hyde_ms"),
                     verse_retried=stage_result.get("verse_retried"),
                     verse_check=stage_result.get("verse_check"),
+                    verse_streamed=stage_result.get("verse_streamed", False),
                     ttft_ms=ttft_ms,
                     llm_ms=llm_ms,
                     suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),
