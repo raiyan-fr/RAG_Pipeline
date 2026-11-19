@@ -1679,6 +1679,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         # never breaks. The sources frame then reports the real chunk count, which
         # is what tells you whether retrieval actually returned anything.
         chunks: list = []
+        preview_search: dict = {}     # [R-H18] the search says if it used verse-level books
         v20_plan = None
         # The return chat runs here as it does on /ws/chat, on this preview chat's own test user, so
         # it can be tried with the real model (the test switch) before it is switched on for users.
@@ -1711,7 +1712,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     # [R-H48] verse_books (test switch): only passed when on, so off is today's call.
                     vb = await chat_settings_service.resolve_verse_books(get_firestore_client(), "test")
                     chunks = await get_retrieval_service().retrieve(
-                        retrieval_query, god=god, **({"verse_books": True} if vb else {}))
+                        retrieval_query, god=god, stats=preview_search, **({"verse_books": True} if vb else {}))
                     if ret_verse:
                         chunks, _reused = return_flow.pick_verse(chunks, ret["issue"])
                     logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
@@ -1768,6 +1769,9 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         stage_result: dict = {}
         # [R-H14] the preview follows the TEST scope's verse retry switch.
         verse_retry = await chat_settings_service.resolve_verse_retry(get_firestore_client(), "test")
+        # [R-H18] stream the verse reply only when its search used verse-level books (TEST scope).
+        verse_stream = bool(preview_search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(
+            get_firestore_client(), "test")
         try:
             async for token in llm_svc.generate_stream(
                 query=req.query,
@@ -1786,6 +1790,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 flow_profile_id=req.profile_id,
                 v20_plan=v20_plan,
                 verse_retry=verse_retry,
+                verse_stream=verse_stream,
             ):
                 full_response.append(token)
                 yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -2031,6 +2036,7 @@ class ChatScopeSettings(BaseModel):
     verse_retry: Optional[bool] = None
     early_search: Optional[bool] = None
     verse_books: Optional[bool] = None
+    verse_stream: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2055,6 +2061,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             verse_retry=req.verse_retry,
             early_search=req.early_search,
             verse_books=req.verse_books,
+            verse_stream=req.verse_stream,
             by=_actor_label(identity),
         )
     except ValueError as exc:

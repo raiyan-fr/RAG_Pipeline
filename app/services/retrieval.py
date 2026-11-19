@@ -257,7 +257,8 @@ class RetrievalService:
             raise ValueError("empty HyDE passage")
         return text
 
-    async def _resolve_deity_mapping(self, deity: str, verse_books: bool = False) -> tuple[str, list[str]]:
+    async def _resolve_deity_mapping(self, deity: str, verse_books: bool = False,
+                                     used: dict | None = None) -> tuple[str, list[str]]:
         """Look up deity_mappings/{deity} and return (corpus_god, allowed_books).
 
         verse_books ([R-H48]) — when True and the doc lists `verse_books` (the god's
@@ -266,6 +267,8 @@ class RetrievalService:
         corpus_god    — the 'god' field value on Firestore chunks (may differ
                         from the app deity key, e.g. "khatushyam" → "khatushaam")
         allowed_books — list of book IDs to restrict retrieval to; [] = all books
+        used          — if given, used["verse_books"] = True when the verse-level books
+                        were returned ([R-H18]: the chat streams those verse replies)
         """
         try:
             doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity).get()
@@ -284,6 +287,8 @@ class RetrievalService:
                 allowed_books = [b.lower().strip() for b in data.get("allowed_books", []) if b]
                 if verse_books and data.get("verse_books"):
                     allowed_books = [b.lower().strip() for b in data["verse_books"] if b]
+                    if used is not None:
+                        used["verse_books"] = True
                 logger.info(
                     "deity_mapping_resolved",
                     deity=deity,
@@ -341,7 +346,8 @@ class RetrievalService:
         `book` overrides the allowed_books from deity_mappings — use it when you
         need to target a specific ingested book directly (e.g. a pooja guide).
 
-        `stats`, if given, gets hyde ("ok" | "failed" | "off") and hyde_ms, so the
+        `stats`, if given, gets verse_books=True when the god's verse-level books were
+        searched ([R-H18]), and hyde ("ok" | "failed" | "off") and hyde_ms, so the
         chat turn log can show how much of the search was HyDE ([R-H11]), and
         distances: the cosine distance of each returned chunk, in order ([R-H13]).
 
@@ -352,7 +358,8 @@ class RetrievalService:
         top_k = top_k or self._top_k
         start = time.monotonic()
 
-        mapping_args = {"verse_books": True} if verse_books and not book else {}  # [R-H48]; off = today's call
+        # [R-H48]; off = today's call. [R-H18] stats learn whether the verse-level books were used.
+        mapping_args = {"verse_books": True, "used": stats} if verse_books and not book else {}
         corpus_god, allowed_books = (await self._resolve_deity_mapping(god, **mapping_args)) if god else (None, [])
         embed_text = query
         hyde, hyde_ms = "off", 0
