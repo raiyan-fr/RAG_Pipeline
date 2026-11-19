@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""[R-H48] Tag each verse-level passage with its kind, so verses that should never answer a
+personal problem rank after the teachings.
+
+Why: Ambe Maa's new Devi Gita ("devi gita v2") found the right verse for fear, grief and
+loneliness far more often than the old book, but for money and practical problems the search
+picked ritual steps, "keep this teaching secret" rules and verses about hells by literal word
+match (docs/features/20-baseline.md, R-H48). The chat already moves non-teaching kinds behind
+teachings among its 20 candidates (retrieval._KIND_RANK), so a truer kind is the whole fix.
+
+Reads and rewrites the units file in place (only "kind" changes); re-run scripts/ingest_units.py
+afterwards to update the stored passages (same ids, overwritten).
+
+Usage:
+    venv/bin/python -m scripts.tag_verse_kinds --dry-run
+    venv/bin/python -m scripts.tag_verse_kinds
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import collections
+import json
+import re
+import sys
+from pathlib import Path
+
+from scripts.translate_verses import batches
+
+UNITS = Path(__file__).resolve().parents[1] / "data" / "ambe_devi_gita" / "devi_gita_v2_units.jsonl"
+MODEL = "gemini-2.5-flash-lite"
+BATCH = 40
+KINDS = {
+    "teaching": "something the Goddess teaches or promises that could comfort or guide a person today "
+                "(fear, sorrow, the self, devotion, knowledge, conduct, her care for devotees)",
+    "hymn": "praise of the Goddess, her names or a description of her form",
+    "ritual": "worship steps, offerings, festivals, vows, mantras or nyasa",
+    "yoga_technique": "postures, breathing, chakras, nadis or other body technique",
+    "place_list": "sacred places or the names she has there",
+    "transmission": "who may receive this teaching, keeping it secret, the guru's greatness or the debt to the guru",
+    "warning": "hells, punishment or condemnation of other paths",
+    "narrative": "story events or who speaks to whom",
+}
+RS_PER_M_IN, RS_PER_M_OUT = 0.10 * 88, 0.40 * 88
+PLANNED_OUT_PER_VERSE = 20
+
+
+def _ref(u: dict) -> str:
+    return f"{u['chapter']}.{u['verse']}"
+
+
+def kind_prompt(batch: list[dict]) -> str:
+    kinds = "\n".join(f"- {k}: {d}" for k, d in KINDS.items())
+    verses = "\n".join(f"[{_ref(u)}] {u['en']}" for u in batch)
+    refs = ", ".join(f'"{_ref(u)}"' for u in batch)
+    return ("Each line is one verse of the Devi Gita (the Goddess teaching Himavan), given by its English "
+            f"meaning. Label each verse with ONE kind:\n{kinds}\n"
+            "If a verse could help a person with a real problem, choose teaching.\n\n"
+            f"{verses}\n\n"
+            f'Reply with JSON only: {{"verses": [{{"ref": ..., "kind": ...}}]}} with exactly these refs: {refs}.')
+
+
+def parse_kinds(text: str, refs: list[str]) -> dict[str, str] | None:
+    m = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        items = json.loads(m.group(0))["verses"] if m else None
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(items, list):
+        return None
+    got = {}
+    for it in items:
+        ref, kind = str((it or {}).get("ref") or ""), (it or {}).get("kind")
+        if ref in got or kind not in KINDS:
+            return None
+        got[ref] = kind
+    return got if sorted(got) == sorted(refs) else None
+
+
+def apply_kinds(units: list[dict], kinds: dict[str, str]) -> list[dict]:
+    return [{**u, "kind": kinds[_ref(u)]} if _ref(u) in kinds else u for u in units]
+
+
+def _jobs(units: list[dict]) -> list[tuple[list[str], str]]:
+    stored = [u for u in units if not u.get("never_quote")]   # held-back verses are never searched
+    return [([_ref(u) for u in b], kind_prompt(b)) for b in batches(stored, BATCH)]
+
+
+async def run(jobs: list[tuple]) -> tuple[dict, float]:
+    from dotenv import load_dotenv  # noqa: PLC0415
+    load_dotenv(Path.cwd() / ".env", override=False)
+    from google import genai  # noqa: PLC0415
+    from google.genai import types  # noqa: PLC0415
+
+    from app.config import get_settings  # noqa: PLC0415
+
+    client = genai.Client(vertexai=True, project=get_settings().google_cloud_project, location="global")
+    config = types.GenerateContentConfig(temperature=0, max_output_tokens=4096, response_mime_type="application/json")
+    kinds, spent = {}, 0.0
+    for refs, prompt in jobs:
+        for attempt in range(3):
+            try:
+                resp = await client.aio.models.generate_content(model=MODEL, contents=prompt, config=config)
+                u = resp.usage_metadata
+                spent += ((u.prompt_token_count or 0) * RS_PER_M_IN + (u.candidates_token_count or 0) * RS_PER_M_OUT) / 1e6
+                got = parse_kinds(resp.text, refs)
+                if got:
+                    kinds.update(got)
+                    break
+            except Exception as exc:  # noqa: BLE001 — 429 / 5xx
+                print(f"  {refs[0]}: {str(exc)[:80]}", file=sys.stderr)
+            await asyncio.sleep(3 * (attempt + 1))
+        else:
+            print(f"  {refs[0]}–{refs[-1]} FAILED, kinds left as they were", file=sys.stderr)
+    return kinds, spent
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--units", type=Path, default=UNITS)
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and cost; no network")
+    args = ap.parse_args(argv)
+
+    from app.services.embedding import _estimate_tokens  # noqa: PLC0415
+
+    units = [json.loads(s) for s in args.units.read_text(encoding="utf-8").splitlines() if s.strip()]
+    jobs = _jobs(units)
+    n = sum(len(r) for r, _ in jobs)
+    cost = (sum(_estimate_tokens(p) for _, p in jobs) * RS_PER_M_IN + n * PLANNED_OUT_PER_VERSE * RS_PER_M_OUT) / 1e6
+    print(f"{n} verses in {len(jobs)} calls to {MODEL}; planned cost ₹{cost:.2f}")
+    if args.dry_run:
+        return 0
+    before = {_ref(u): u.get("kind") for u in units}
+    kinds, spent = asyncio.run(run(jobs))
+    units = apply_kinds(units, kinds)
+    args.units.write_text("".join(json.dumps(u, ensure_ascii=False) + "\n" for u in units), encoding="utf-8")
+    moved = collections.Counter(f"{before[r]} -> {k}" for r, k in kinds.items() if before[r] != k)
+    print(f"tagged {len(kinds)} (₹{spent:.2f}); now {dict(collections.Counter(u.get('kind') for u in units))}")
+    print(f"changed: {dict(moved)} → {args.units}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
