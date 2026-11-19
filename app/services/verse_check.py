@@ -74,10 +74,11 @@ def _blocks(lines: list[str]) -> list[tuple[int, int]]:
 
 
 def check_reply(text: str, passages: list[str]) -> tuple[str, dict]:
-    """Return (text with unfound verse blocks removed, report)."""
+    """Return (text with unfound verse blocks removed, report). [R-M20] report
+    "quoted_index" = index of the passage holding the first verse found, else None."""
     lines = (text or "").split("\n")
     blocks = _blocks(lines)
-    report = {"blocks": len(blocks), "kept": 0, "removed": 0}
+    report = {"blocks": len(blocks), "kept": 0, "removed": 0, "quoted_index": None}
     if not blocks:
         return text, report
     joined = " ".join(passages or [])
@@ -90,6 +91,10 @@ def check_reply(text: str, passages: list[str]) -> tuple[str, dict]:
         evidence = [b for b in body if b and not _REF_LINE.match(b)]
         if haystack and any(_found(b, haystack) for b in evidence):
             report["kept"] += 1
+            if report["quoted_index"] is None:
+                report["quoted_index"] = next(
+                    (i for i, p in enumerate(passages)
+                     if any(_found(b, _norm(p)) for b in evidence)), None)
             continue
         if haystack and not has_devanagari and any(_DEVANAGARI.search(b) for b in evidence):
             # The passages carry no Sanskrit at all (a translation-only corpus), so a

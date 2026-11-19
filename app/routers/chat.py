@@ -487,6 +487,9 @@ async def run_turn(
             session_id, "assistant", answer, stage=stage_result.get("stage"),
             **({"source_ids": source_ids} if source_ids else {}),
             **({"issue_id": ret["issue_id"]} if ret else {}),
+            # [R-M20] the passage the verse was actually copied from
+            **({"quoted_ids": [stage_result["quoted_chunk_id"]]}
+               if stage_result.get("quoted_chunk_id") else {}),
         )
 
     # Background: refresh THIS deity's memory of the devotee (problems,

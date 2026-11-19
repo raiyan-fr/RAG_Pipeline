@@ -16,6 +16,10 @@
 # without it (every older row, and every reply that had none) stay valid. V25
 # problem memory reads it to record which passage a verse came from.
 #
+# "quoted_ids" (assistant messages only, optional, [R-M20]): the one passage of
+# source_ids the reply's verse was copied from (verse_check found it there). Absent
+# when no verse was found in the passages (a memory quote) or there was no verse.
+#
 # "issue_id" (assistant messages only, optional): the V25 problem this reply was about
 # (devotee_issues). Written ONLY under profile v25 in a chat that has problem records, so
 # old rows stay valid. The return chat counts verses and steps per problem with it.
@@ -76,6 +80,7 @@ class ChatHistoryService:
     async def add_message(
         self, session_id: str, role: str, content: str, stage: str | None = None,
         source_ids: list[str] | None = None, issue_id: str | None = None,
+        quoted_ids: list[str] | None = None,
     ) -> None:
         """Append a message to the session history. `stage` is the chat_flow
         stage that produced this reply (assistant messages only; see module
@@ -96,6 +101,8 @@ class ChatHistoryService:
                 doc["source_ids"] = list(source_ids)
             if issue_id:
                 doc["issue_id"] = issue_id
+            if quoted_ids:
+                doc["quoted_ids"] = list(quoted_ids)
             await msgs_ref.add(doc)
         except Exception as exc:
             logger.error(
