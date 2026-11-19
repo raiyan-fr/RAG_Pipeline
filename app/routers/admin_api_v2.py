@@ -1708,7 +1708,10 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                                      and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
                     retrieval_query = (return_flow.verse_query(ret.get("summary"), req.query) if ret_verse
                                        else build_contextual_query(req.query, history))
-                    chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
+                    # [R-H48] verse_books (test switch): only passed when on, so off is today's call.
+                    vb = await chat_settings_service.resolve_verse_books(get_firestore_client(), "test")
+                    chunks = await get_retrieval_service().retrieve(
+                        retrieval_query, god=god, **({"verse_books": True} if vb else {}))
                     if ret_verse:
                         chunks, _reused = return_flow.pick_verse(chunks, ret["issue"])
                     logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
@@ -2027,6 +2030,7 @@ class ChatScopeSettings(BaseModel):
     return_chat_enabled: Optional[bool] = None
     verse_retry: Optional[bool] = None
     early_search: Optional[bool] = None
+    verse_books: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2050,6 +2054,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             return_chat_enabled=req.return_chat_enabled,
             verse_retry=req.verse_retry,
             early_search=req.early_search,
+            verse_books=req.verse_books,
             by=_actor_label(identity),
         )
     except ValueError as exc:

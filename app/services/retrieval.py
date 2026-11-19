@@ -257,8 +257,11 @@ class RetrievalService:
             raise ValueError("empty HyDE passage")
         return text
 
-    async def _resolve_deity_mapping(self, deity: str) -> tuple[str, list[str]]:
+    async def _resolve_deity_mapping(self, deity: str, verse_books: bool = False) -> tuple[str, list[str]]:
         """Look up deity_mappings/{deity} and return (corpus_god, allowed_books).
+
+        verse_books ([R-H48]) — when True and the doc lists `verse_books` (the god's
+                        verse-level books), those are returned instead of allowed_books.
 
         corpus_god    — the 'god' field value on Firestore chunks (may differ
                         from the app deity key, e.g. "khatushyam" → "khatushaam")
@@ -279,6 +282,8 @@ class RetrievalService:
                     data.get("corpus_god") or _CORPUS_GOD_ALIASES.get(deity, deity)
                 ).lower().strip()
                 allowed_books = [b.lower().strip() for b in data.get("allowed_books", []) if b]
+                if verse_books and data.get("verse_books"):
+                    allowed_books = [b.lower().strip() for b in data["verse_books"] if b]
                 logger.info(
                     "deity_mapping_resolved",
                     deity=deity,
@@ -323,6 +328,7 @@ class RetrievalService:
         god: str | None = None,
         book: str | None = None,
         stats: dict | None = None,
+        verse_books: bool = False,
     ) -> list[DocumentChunk]:
         """
         Embed query → KNN search (optionally filtered by god/books) → return top_k chunks.
@@ -346,7 +352,8 @@ class RetrievalService:
         top_k = top_k or self._top_k
         start = time.monotonic()
 
-        corpus_god, allowed_books = (await self._resolve_deity_mapping(god)) if god else (None, [])
+        mapping_args = {"verse_books": True} if verse_books and not book else {}  # [R-H48]; off = today's call
+        corpus_god, allowed_books = (await self._resolve_deity_mapping(god, **mapping_args)) if god else (None, [])
         embed_text = query
         hyde, hyde_ms = "off", 0
         if god and corpus_god in _HYDE_GODS:

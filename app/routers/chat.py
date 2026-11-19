@@ -123,10 +123,13 @@ async def _record_safety_event(
 
 
 async def _timed_retrieve(retrieval_svc, query: str, god: str | None, stats: dict) -> list:
-    """retrieve() that also puts its own duration in stats["ms"] ([R-H11])."""
+    """retrieve() that also puts its own duration in stats["ms"] ([R-H11]). Every live search
+    goes through here, so it applies the live verse_books switch ([R-H48]): passed only when
+    on, so off is exactly today's call."""
     t0 = time.monotonic()
     try:
-        return await retrieval_svc.retrieve(query, god=god, stats=stats)
+        vb = await chat_settings_service.resolve_verse_books(get_firestore_client(), "live")
+        return await retrieval_svc.retrieve(query, god=god, stats=stats, **({"verse_books": True} if vb else {}))
     finally:           # a slow failure is still time the user waited
         stats["ms"] = round((time.monotonic() - t0) * 1000)
 

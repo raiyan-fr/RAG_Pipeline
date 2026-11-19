@@ -55,7 +55,7 @@ SETTINGS_DOC = "chat_settings"
 
 SCOPES = ("test", "live")
 _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
-                              "verse_retry": False, "early_search": False}
+                              "verse_retry": False, "early_search": False, "verse_books": False}
 # The panel preview tries the return chat before real users do.
 _SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
@@ -117,6 +117,7 @@ async def update_settings(
     return_chat_enabled: Optional[bool] = None,
     verse_retry: Optional[bool] = None,
     early_search: Optional[bool] = None,
+    verse_books: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -137,6 +138,8 @@ async def update_settings(
         doc_data[scope]["verse_retry"] = bool(verse_retry)
     if early_search is not None:
         doc_data[scope]["early_search"] = bool(early_search)
+    if verse_books is not None:
+        doc_data[scope]["verse_books"] = bool(verse_books)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -194,3 +197,9 @@ async def resolve_verse_retry(db: AsyncClient, scope: str = "live") -> bool:
 async def resolve_early_search(db: AsyncClient, scope: str = "live") -> bool:
     """The early search switch for a scope ([R-H15]). A settings failure leaves it off."""
     return (await resolve_settings(db, scope))["early_search"]
+
+
+async def resolve_verse_books(db: AsyncClient, scope: str = "live") -> bool:
+    """[R-H48] Search each god's deity_mappings.verse_books instead of allowed_books.
+    A settings failure leaves it off."""
+    return (await resolve_settings(db, scope))["verse_books"]

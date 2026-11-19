@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""[R-H48] Our own Hindi + English for each verse Ambe Maa speaks in the Devi Gita.
+
+Why: 298 of her 397 verses carry only the Sanskrit, and the 99 with a meaning often carry a
+whole paragraph of the 1921 English for a range of verses; those paragraphs win her search
+for unrelated problems (R-M38). Here each verse is translated on its own from the Sanskrit
+(GRETIL, public domain), so no one else's translation is used and the verse number cannot
+drift. The model also says who speaks each verse: one it says is not the Devi, or that
+reads as self-harm, is held back (never_quote) for review instead of going into her book.
+
+Output: verse units for scripts/ingest_units.py under the NEW book key "devi gita v2", beside
+the old "devi gita" passages, so the live chat is unchanged until a switch points at it.
+Each finished batch is appended to --out at once; a rerun skips verses already there.
+
+Usage:
+    venv/bin/python -m scripts.translate_verses --dry-run
+    venv/bin/python -m scripts.translate_verses --out data/ambe_devi_gita/devi_gita_v2_units.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+
+from scripts.book_units import SELF_HARM
+from scripts.ingest_ambe_devi_gita import DEFAULT_KB, parse_blocks
+
+BOOK, TITLE, GOD = "devi gita v2", "Devi Gita", "ambe"
+MODEL = "gemini-2.5-pro"
+BATCH, CONTEXT = 8, 3              # verses per call; earlier verses shown as context only
+THINKING = 1024                    # thinking-token cap per call
+METHOD = f"Hindi + English: AI ({MODEL}) from the Sanskrit, one verse at a time"
+# Vertex prices (Nov 2026) at ₹88/$; output includes thinking tokens.
+RS_PER_M_IN, RS_PER_M_OUT = 1.25 * 88, 10.0 * 88
+PLANNED_OUT_PER_VERSE = 250
+_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+# The KB build put the previous chapter's end line ("iti devigitayam ... adhyayah") where
+# verse 1 of chapters 2, 3, 4, 6, 10 should be; a translation could not match that text.
+_COLOPHON = re.compile(r"adhyāyaḥ|_{5,}")
+COLOPHON_HOLD = "Sanskrit stored here is the chapter-end line, not this verse"
+
+
+def devi_gita_units(kb_text: str) -> list[dict]:
+    units = []
+    for b in parse_blocks(kb_text):
+        if not b.quotable:          # narration stays in "devi gita katha"
+            continue
+        units.append({"book": BOOK, "title": TITLE, "god": GOD, "chapter": str(b.chapter), "verse": str(b.verse),
+                      "speaker": b.fields.get("SPEAKER", ""), "addressed_to": b.fields.get("ADDRESSED-TO", ""),
+                      "source_ref": b.fields.get("SOURCE-REF", ""), "iast": b.fields.get("IAST", ""),
+                      "original": "\n".join(b.devanagari), "source_type": "scripture",
+                      "source_edition": "Devi Gita (Devi Bhagavata Purana 7.31-40), GRETIL text (U. Honegger)"})
+        if _COLOPHON.search(units[-1]["iast"]):
+            units[-1]["hold"] = COLOPHON_HOLD
+    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
+
+
+def _ref(u: dict) -> str:
+    return f"{u['chapter']}.{u['verse']}"
+
+
+def batches(units: list[dict], size: int = BATCH) -> list[list[dict]]:
+    out: list[list[dict]] = []
+    for u in units:
+        if out and len(out[-1]) < size and out[-1][-1]["chapter"] == u["chapter"]:
+            out[-1].append(u)
+        else:
+            out.append([u])
+    return out
+
+
+def translate_prompt(batch: list[dict], context: list[dict]) -> str:
+    def show(u):
+        return f"[{_ref(u)}]\n{u['original']}\n({u['iast']})"
+
+    ctx = "\n\n".join(show(u) for u in context) or "(start of the chapter)"
+    verses = "\n\n".join(show(u) for u in batch)
+    refs = ", ".join(f'"{_ref(u)}"' for u in batch)
+    return (
+        "You translate the Devi Gita (Devi Bhagavata Purana, book 7, chapters 31-40) from the Sanskrit. "
+        "In it the Goddess (Devi) teaches Himavan and the gods.\n\n"
+        f"Context only, do not translate:\n{ctx}\n\n"
+        f"Translate each of these verses on its own:\n{verses}\n\n"
+        "For every verse give:\n"
+        '- "hi": a faithful translation in simple modern Hindi (Devanagari) that a devotee understands; '
+        "keep names (Himavan, Brahman, Maya) as they are; add nothing the verse does not say.\n"
+        '- "en": the same meaning in plain English.\n'
+        '- "speaker": "devi" if the Goddess herself speaks this verse; otherwise who speaks it '
+        '(for example "the gods", "himavan", "vyasa").\n\n'
+        f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...}}]}} '
+        f"with exactly these refs, in order: {refs}."
+    )
+
+
+def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
+    m = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        items = json.loads(m.group(0))["verses"] if m else None
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(items, list):
+        return None
+    got = {}
+    for it in items:
+        if not isinstance(it, dict):
+            return None
+        ref, hi, en, sp = (str(it.get(k) or "").strip() for k in ("ref", "hi", "en", "speaker"))
+        if ref in got or not (_DEVANAGARI.search(hi) and re.search(r"[A-Za-z]", en) and sp):
+            return None
+        got[ref] = {"hi": hi, "en": en, "speaker": sp}
+    return got if sorted(got) == sorted(refs) else None
+
+
+def apply(unit: dict, t: dict, method: str) -> dict:
+    notes = [unit["hold"]] if unit.get("hold") else []
+    if t["speaker"].strip().lower() not in ("devi", "the devi", "goddess", "the goddess"):
+        notes.append(f"speaker? model says {t['speaker']}")
+    if SELF_HARM.search(t["hi"]) or SELF_HARM.search(t["en"]):
+        notes.append("self-harm wording")
+    return {**unit, "hi": t["hi"], "en": t["en"], "translation_method": method,
+            "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}
+
+
+def finalize(lines: list[dict], units: list[dict]) -> list[dict]:
+    """The output as ingest needs it: book order, the latest line per verse, holds re-applied
+    to lines written before a hold existed; lines for verses not in the book are dropped."""
+    latest = {_ref(x): x for x in lines}
+    out = []
+    for u in units:
+        x = latest.get(_ref(u))
+        if x is None:
+            continue
+        if u.get("hold") and u["hold"] not in x.get("review_status", ""):
+            x = {**x, "hold": u["hold"], "never_quote": True,
+                 "review_status": f"{x.get('review_status', 'UNREVIEWED')}; {u['hold']}"}
+        out.append(x)
+    return out
+
+
+# ── the run ───────────────────────────────────────────────────────────────────
+
+def _estimate(jobs: list[tuple]) -> float:
+    from app.services.embedding import _estimate_tokens  # noqa: PLC0415
+
+    tin = sum(_estimate_tokens(p) for _, p in jobs)
+    tout = sum(len(b) * PLANNED_OUT_PER_VERSE + THINKING for b, _ in jobs)
+    return (tin * RS_PER_M_IN + tout * RS_PER_M_OUT) / 1e6
+
+
+def plan(units: list[dict], done: set[str]) -> list[tuple[list[dict], str]]:
+    jobs, by_ref = [], {_ref(u): i for i, u in enumerate(units)}
+    for b in batches(units):
+        todo = [u for u in b if _ref(u) not in done]
+        if todo:
+            first = by_ref[_ref(b[0])]
+            ctx = [u for u in units[max(0, first - CONTEXT):first] if u["chapter"] == b[0]["chapter"]]
+            jobs.append((todo, translate_prompt(todo, ctx)))
+    return jobs
+
+
+async def run(args, jobs: list[tuple]) -> tuple[int, float]:
+    from dotenv import load_dotenv  # noqa: PLC0415
+    load_dotenv(Path.cwd() / ".env", override=False)
+    from google import genai  # noqa: PLC0415
+    from google.genai import types  # noqa: PLC0415
+
+    from app.config import get_settings  # noqa: PLC0415
+
+    client = genai.Client(vertexai=True, project=get_settings().google_cloud_project, location="global")
+    config = types.GenerateContentConfig(temperature=0, max_output_tokens=8192, response_mime_type="application/json",
+                                         thinking_config=types.ThinkingConfig(thinking_budget=THINKING))
+    spent, written, gate, lock = [0.0], [0], asyncio.Semaphore(4), asyncio.Lock()
+
+    async def one(batch, prompt):
+        refs = [_ref(u) for u in batch]
+        async with gate:
+            for attempt in range(3):
+                if spent[0] > args.max_rs:
+                    print(f"  stopped before {refs[0]}: ₹{spent[0]:.2f} spent", file=sys.stderr)
+                    return
+                try:
+                    resp = await client.aio.models.generate_content(model=MODEL, contents=prompt, config=config)
+                    u = resp.usage_metadata
+                    spent[0] += ((u.prompt_token_count or 0) * RS_PER_M_IN + ((u.candidates_token_count or 0)
+                                 + (u.thoughts_token_count or 0)) * RS_PER_M_OUT) / 1e6
+                    got = parse_translation(resp.text, refs)
+                    if got:
+                        async with lock:
+                            with args.out.open("a", encoding="utf-8") as f:
+                                f.writelines(json.dumps(apply(x, got[_ref(x)], METHOD), ensure_ascii=False) + "\n"
+                                             for x in batch)
+                            written[0] += len(batch)
+                        print(f"  {refs[0]}–{refs[-1]} done (₹{spent[0]:.2f})", flush=True)
+                        return
+                    print(f"  {refs[0]}: bad answer, retry", file=sys.stderr)
+                except Exception as exc:  # noqa: BLE001 — 429 / 5xx under shared quota
+                    print(f"  {refs[0]}: {str(exc)[:80]}", file=sys.stderr)
+                await asyncio.sleep(5 * (attempt + 1))
+            print(f"  {refs[0]}–{refs[-1]} FAILED, rerun to retry", file=sys.stderr)
+
+    await asyncio.gather(*(one(b, p) for b, p in jobs))
+    return written[0], spent[0]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--kb", type=Path, default=DEFAULT_KB)
+    ap.add_argument("--out", type=Path, default=DEFAULT_KB.parent / "devi_gita_v2_units.jsonl")
+    ap.add_argument("--max-rs", type=float, default=200.0, help="stop starting calls above this")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and cost; no network")
+    args = ap.parse_args(argv)
+
+    units = devi_gita_units(args.kb.read_text(encoding="utf-8"))
+    done = set()
+    if args.out.exists() and not args.dry_run:
+        done = {_ref(json.loads(s)) for s in args.out.read_text(encoding="utf-8").splitlines() if s.strip()}
+    jobs = plan(units, done)
+    est = _estimate(jobs)
+    print(f"{len(units)} verses ({len(done)} already done), {len(jobs)} calls to {MODEL}; "
+          f"planned cost ₹{est:.2f} (cap ₹{args.max_rs:g})")
+    if args.dry_run:
+        return 0
+    if jobs:
+        if est > args.max_rs:
+            raise SystemExit("over budget")
+        written, spent = asyncio.run(run(args, jobs))
+        print(f"wrote {written} verses (₹{spent:.2f})")
+    if not args.out.exists():
+        return 0
+    lines = finalize([json.loads(s) for s in args.out.read_text(encoding="utf-8").splitlines() if s.strip()], units)
+    args.out.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines), encoding="utf-8")
+    print(f"file has {len(lines)} of {len(units)} verses; held back for review: "
+          f"{sum(x['never_quote'] for x in lines)} → {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
