@@ -79,7 +79,7 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     r"\bwant\s+to\s+end\s+everything\b",
     r"\b(better\s+off|rather\s+be)\s+dead\b",
     r"\b(hurt|harm|cut)(ing)?\s+my\s?self\b",
-    r"\bself[\s-]?harm\b",
+    r"\bself[\s-]?harm(ing)?\b",
     r"\bsuicid",
     r"\bdon'?t\s+want\s+to\s+(live|be\s+here|exist)\b",
     r"\bno\s+(reason|point)\s+(to|in)\s+(live|living|go\s+on)\b",
