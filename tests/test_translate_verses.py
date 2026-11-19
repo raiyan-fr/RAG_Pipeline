@@ -143,3 +143,35 @@ def test_dry_run_makes_no_network_call_and_stays_in_budget(tv, monkeypatch, caps
     assert "397 verses" in out and "₹" in out
     cost = float(out.split("₹")[1].split()[0])
     assert 0 < cost <= 200
+
+
+# ── verses whose stored Sanskrit is wrong (found in the first paid batches) ──
+# 2.1, 3.1, 4.1, 6.1 and 10.1 hold the previous chapter's end line ("iti devigitayam
+# ... adhyayah") instead of the verse, so the model translated the real verse from
+# memory: the meaning would not match the stored Sanskrit. They are held back.
+
+COLOPHON_REFS = {"2.1", "3.1", "4.1", "6.1", "10.1"}
+
+
+def test_units_with_the_chapter_end_line_are_marked_to_hold(units):
+    assert {_ref(u) for u in units if u.get("hold")} == COLOPHON_REFS
+    assert len(units) == 397
+
+
+def test_apply_holds_back_a_marked_unit(tv, units):
+    u = next(u for u in units if _ref(u) == "2.1")
+    out = tv.apply(u, {"hi": "मेरे वचन सुनो।", "en": "Listen to my words.", "speaker": "devi"}, "AI")
+    assert out["never_quote"] and u["hold"] in out["review_status"]
+
+
+def test_finalize_one_line_per_verse_in_book_order_with_holds(tv, units):
+    t = {"hi": "अर्थ।", "en": "Meaning.", "speaker": "devi"}
+    by = {_ref(u): u for u in units}
+    old_21 = {**by["2.1"], "hi": "पुराना।", "en": "Old.", "translation_method": "AI",
+              "review_status": "UNREVIEWED", "never_quote": False}       # written before the hold existed
+    lines = [tv.apply(by["2.2"], t, "AI"), old_21, tv.apply(by["1.55"], t, "AI"),
+             tv.apply(by["2.2"], {**t, "en": "Newer."}, "AI"), {"chapter": "99", "verse": "1"}]
+    out = tv.finalize(lines, units)
+    assert [_ref(x) for x in out] == ["1.55", "2.1", "2.2"]               # book order, unknown ref dropped
+    assert out[2]["en"] == "Newer."                                         # the latest line wins
+    assert out[1]["never_quote"] and by["2.1"]["hold"] in out[1]["review_status"]
