@@ -214,3 +214,63 @@ def test_book_ab_compares_shiv_purana_with_shiva_gita(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "'shiv purana' vs 'shiva gita'" in out and "shiva" in out
     assert ab.verse_ref("shiva gita:6:12", {}) == "6.12"
+
+
+# ── real-page cases found on the first full run (19 Nov) ──────────────────────
+# Title block and chapter headings inside verse blocks; a speaker on the same line as the verse;
+# typos in the verse-end mark; a question with no number before the speaker changes; the
+# Kalabhairava Ashtakam printed after chapter 16.
+
+TITLE_PAGE = HEADER + """<poem>{{c|
+{{larger|'''॥ ॐ ॥'''}}
+{{xxx-larger|'''शिवगीता ।'''}}
+{{xx-larger|'''बालानन्दिनीव्याख्यासंवलिता ।'''}}}}</poem>
+<poem>{{bold|अथातः संप्रवक्ष्यामि शुद्धकैवल्यमुक्तिदम् ॥
+अनुग्रहान्महेशस्य भवदुःखस्य भेषजम् ॥ १ ॥}}</poem>
+<poem>{{bold|वन्दे शिवं गुरुं नत्वा मालोक्य बालमतये वितनोमि टीकाम् ॥ १ ॥}}</poem>
+<poem>{{bold|स्वस्वरूपं विदित्वेदं दुःखं त्यक्त्वा सुखी भव । २ ॥ मुने देहस्य नो दुःखं नैव चेत्परमात्मनः ।
+सीतावियोगदुःखाग्निर्मां भस्मीकुरुते कथम् ॥ ३ ।।
+इति श्रीपद्मपुराणे शिवगीतायां प्रथमोऽध्यायः ॥ १ ॥}}</poem>"""
+
+QUESTION_PAGE = HEADER + """<poem>{{bold|{{c|श्रीराम उवाच ।}}
+अष्टमोऽध्यायः ८
+पाञ्चभौतिकदेहस्य चोत्पत्तिर्विलयः स्थितिः ।
+स्वरूपं च कथं देहे भगवन्वक्तुमर्हसि ॥
+{{c|श्रीभगवानुवाच ।}} पञ्चभूतैः समारब्धो देहोऽयं पाञ्चभौतिकः ।
+तत्र प्रधानं पृथिवी शेषाणां सहकारिता ॥ २ ॥}}</poem>"""
+
+
+def _chapters(n):
+    return "".join(f"<poem>{{{{bold|श्लोकः {c} ॥ १ ॥\nइति श्रीपद्मपुराणे शिवगीतायां अध्यायः ॥ {c} ॥}}}}</poem>"
+                   for c in range(1, n + 1))
+
+
+APPENDIX_PAGE = HEADER + _chapters(16) + """<poem>{{bold|{{c|व्यास उवाच ।}}
+॥ चामरं वृत्तम् ॥
+श्रीगणेशाय नमः।
+काशिकापुराधिनाथकालभैरवं भजे ॥ १ ॥}}</poem>"""
+
+
+def test_title_lines_are_not_verse_text(sp):
+    v = sp.parse_pages([TITLE_PAGE])
+    assert v["1-1"]["sa"] == "अथातः संप्रवक्ष्यामि शुद्धकैवल्यमुक्तिदम् ॥\nअनुग्रहान्महेशस्य भवदुःखस्य भेषजम् ॥ १ ॥"
+
+
+def test_verse_end_typos_and_a_mark_inside_a_line(sp):
+    v = sp.parse_pages([TITLE_PAGE])
+    assert v["1-2"]["sa"] == "स्वस्वरूपं विदित्वेदं दुःखं त्यक्त्वा सुखी भव । २ ॥"
+    assert v["1-3"]["sa"].startswith("मुने देहस्य नो दुःखं") and v["1-3"]["sa"].endswith("कथम् ॥ ३ ।।")
+
+
+def test_speaker_on_the_verse_line_and_a_question_with_no_number(sp):
+    v = sp.parse_pages([QUESTION_PAGE])
+    assert v["1-1"]["speaker"] == "श्रीराम उवाच"
+    assert v["1-1"]["sa"] == "पाञ्चभौतिकदेहस्य चोत्पत्तिर्विलयः स्थितिः ।\nस्वरूपं च कथं देहे भगवन्वक्तुमर्हसि ॥"
+    assert v["1-2"]["speaker"] == "श्रीभगवानुवाच"
+    assert v["1-2"]["sa"].startswith("पञ्चभूतैः समारब्धो")
+    assert not any("अध्याय" in x["sa"] or "उवाच" in x["sa"] for x in v.values())
+
+
+def test_nothing_after_chapter_16(sp):
+    v = sp.parse_pages([APPENDIX_PAGE])
+    assert list(v) == [f"{c}-1" for c in range(1, 17)]
