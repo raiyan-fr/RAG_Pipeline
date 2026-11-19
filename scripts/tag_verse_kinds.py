@@ -56,7 +56,19 @@ GITA_KINDS = {
     "warning": "the demonic nature, hells, punishment or condemnation of other paths",
     "narrative": "story events, who speaks to whom, or the call to fight this battle",
 }
-ABOUT = {"gita v2": ("the Bhagavad Gita (Krishna teaching Arjuna)", GITA_KINDS)}
+SHIVA_KINDS = {  # [R-H35]
+    "teaching": "something Shiva teaches or promises that could comfort or guide a person today "
+                "(devotion to him, the self, freedom from grief, conduct, his care for devotees)",
+    "hymn": "his cosmic form, his glories (\"I am ...\") or praise of him",
+    "ritual": "linga worship, smearing sacred ash, rudraksha, vows, offerings or mantras",
+    "yoga_technique": "how the body forms in the womb, nadis, breath, posture or other body technique",
+    "place_list": "lists of names, worlds or places",
+    "transmission": "who may hear this teaching, keeping it secret, or the merit of studying or teaching it",
+    "warning": "hells, the fate of sinners, punishment or condemnation of other paths",
+    "narrative": "story events, who speaks to whom, the war with Ravana or the weapons given to Rama",
+}
+ABOUT = {"gita v2": ("the Bhagavad Gita (Krishna teaching Arjuna)", GITA_KINDS),
+         "shiva gita": ("the Shiva Gita (Shiva teaching Rama)", SHIVA_KINDS)}
 DEVI_ABOUT = ("the Devi Gita (the Goddess teaching Himavan)", KINDS)
 RS_PER_M_IN, RS_PER_M_OUT = 0.10 * 88, 0.40 * 88
 PLANNED_OUT_PER_VERSE = 20

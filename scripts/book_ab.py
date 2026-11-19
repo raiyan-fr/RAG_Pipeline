@@ -27,15 +27,16 @@ import sys
 from pathlib import Path
 
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB
-from scripts.translate_verses import GITA_SPINE
+from scripts.translate_verses import GITA_SPINE, SHIVA_SPINE
 from scripts.retrieval_spread import god_summary
 from scripts.verse_grouping import GODS, PROBLEMS, _env, judge_all, judge_prompt
 
 BOOKS = {  # new book -> (old book, god, the new book's units)
     "devi gita v2": ("devi gita", "ambe_maa", DEFAULT_KB.parent / "devi_gita_v2_units.jsonl"),
     "gita v2": ("gita", "krishna", GITA_SPINE.parent / "gita_v2_units.jsonl"),
+    "shiva gita": ("shiv purana", "shiva", SHIVA_SPINE.parent / "shiva_gita_units.jsonl"),   # [R-H35]
 }
-NAMES = {**GODS, "krishna": "Krishna"}
+NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva"}
 CANDIDATES = 20
 RS_PER_SEARCH, RS_PER_JUDGE = 0.001, 0.01
 

@@ -36,6 +36,7 @@ from scripts.ingest_ambe_devi_gita import DEFAULT_KB, parse_blocks
 
 BOOK, TITLE, GOD = "devi gita v2", "Devi Gita", "ambe"
 GITA_SPINE = Path(__file__).resolve().parents[1] / "data" / "translated_corpus" / "krishna" / "gita" / "sanskrit_verses.json"
+SHIVA_SPINE = GITA_SPINE.parents[2] / "shiva" / "shiva_gita" / "sanskrit_verses.json"   # scripts/shiva_gita_spine.py
 MODEL = "gemini-2.5-pro"
 BATCH, CONTEXT = 8, 3              # verses per call; earlier verses shown as context only
 THINKING = 1024                    # thinking-token cap per call
@@ -87,6 +88,23 @@ def gita_units(spine: dict) -> list[dict]:
     return units
 
 
+_SHIVA_SPEAKS = re.compile(r"ईश्वर|भगवान|शिव")    # "ईश्वर उवाच", "श्रीभगवानुवाच", "श्रीशिव उवाच"
+
+
+def shiva_gita_units(spine: dict) -> list[dict]:
+    """[R-H35] One unit per verse Shiva speaks; Rama, Suta, Agastya and Vyasa are left out."""
+    units = []
+    for key, v in spine["verses"].items():
+        if not all(_SHIVA_SPEAKS.search(part) for part in v["speaker"].split(" / ")):   # shared verse: not his own
+            continue
+        ch, n = key.split("-")
+        units.append({"book": "shiva gita", "title": "Shiva Gita", "god": "shiva", "chapter": ch, "verse": n,
+                      "speaker": "Shiva", "addressed_to": "Rama", "original": v["sa"], "source_type": "scripture",
+                      "source_edition": "Shiva Gita (Padma Purana), 1929 Nirnaya Sagar print, "
+                                        "typed by Sanskrit Wikisource (CC BY-SA 4.0)"})
+    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
+
+
 BOOKS = {
     "devi gita v2": {
         "work": "the Devi Gita (Devi Bhagavata Purana, book 7, chapters 31-40)",
@@ -104,6 +122,16 @@ BOOKS = {
         "mine": ("krishna", "sri krishna", "shri krishna", "lord krishna", "bhagavan", "sri bhagavan", "the lord"),
         "kb": GITA_SPINE, "out": GITA_SPINE.parent / "gita_v2_units.jsonl",
         "units": lambda text: gita_units(json.loads(text)),
+    },
+    "shiva gita": {
+        "work": "the Shiva Gita (Padma Purana)", "story": "In it Shiva teaches Rama in the Dandaka forest",
+        "names": "Rama, Brahman, Maya",
+        "speaker": '"shiva" if Shiva himself speaks this verse; otherwise who speaks it '
+                   '(for example "rama", "suta", "agastya")',
+        "mine": ("shiva", "lord shiva", "sri shiva", "shri shiva", "ishvara", "ishwara", "the lord", "bhagavan",
+                 "sri bhagavan", "mahadeva", "shankara"),
+        "kb": SHIVA_SPINE, "out": SHIVA_SPINE.parent / "shiva_gita_units.jsonl",
+        "units": lambda text: shiva_gita_units(json.loads(text)),
     },
 }
 
