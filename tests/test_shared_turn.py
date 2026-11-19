@@ -99,17 +99,18 @@ class _Search:
         return [FakeChunk(chunk_id="c-1", text="Do your duty without attachment to the fruit.")]
 
 
-def _common_patches():
+def _common_patches(memory=None):
     return [
         patch("app.services.chat_settings_service.resolve_settings", AsyncMock(return_value=dict(_SWITCHES))),
-        patch("app.services.devotee_memory.get_memory_record", AsyncMock(return_value=(_NOTE, None, None))),
+        patch("app.services.devotee_memory.get_memory_record",
+              memory or AsyncMock(return_value=(_NOTE, None, None))),
         patch("app.services.devotee_profile.get_profile", AsyncMock(return_value=dict(_PROFILE))),
         patch("app.routers.admin_api_v2._HINDI_ROMAN_WORDS_TTS", new=set()),
     ]
 
 
-def _preview(llm, *, query=_QUERY, search=None, history=None, log=None, extra=None) -> list[dict]:
-    patches = _common_patches() + [
+def _preview(llm, *, query=_QUERY, search=None, history=None, log=None, extra=None, memory=None) -> list[dict]:
+    patches = _common_patches(memory) + [
         patch("app.dependencies.get_llm_service", return_value=llm),
         patch("app.dependencies.get_retrieval_service", return_value=search or _Search()),
         patch("app.dependencies.get_chat_history_service", return_value=history or _History()),
@@ -223,10 +224,8 @@ def test_the_preview_applies_the_safety_guard():
 
 def test_the_preview_reads_the_test_users_memory_and_facts():
     """v26 is neither the v24 nor a return-chat profile: before R-H31 the preview had no user here."""
-    llm = _LLM()
-    with patch("app.services.devotee_memory.get_memory_record",
-               AsyncMock(return_value=(_NOTE, None, None))) as memory:
-        _preview(llm)
+    llm, memory = _LLM(), AsyncMock(return_value=(_NOTE, None, None))
+    _preview(llm, memory=memory)
     (_, _, _, kw), = llm.stream_calls
     assert kw["uid"] == "panel-preview-tester-a"
     assert kw["memory"] == _NOTE
