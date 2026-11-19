@@ -175,3 +175,34 @@ def test_finalize_one_line_per_verse_in_book_order_with_holds(tv, units):
     assert [_ref(x) for x in out] == ["1.55", "2.1", "2.2"]               # book order, unknown ref dropped
     assert out[2]["en"] == "Newer."                                         # the latest line wins
     assert out[1]["never_quote"] and by["2.1"]["hold"] in out[1]["review_status"]
+
+
+# ── a request that never answers (19 Nov, Shiva Gita run) ─────────────────────
+# Twice a few Gemini calls never came back and the run sat at 0% CPU for 27 and 4 minutes
+# with the last verses undone. Each call must time out and go to the normal retry, so the
+# run always ends (the verses left undone are retried by a rerun).
+
+def test_a_request_that_never_answers_times_out_and_the_run_ends(tv, tmp_path, monkeypatch):
+    import asyncio
+    import types as pytypes
+
+    import google.genai
+
+    class _Models:
+        async def generate_content(self, **_):
+            await asyncio.Event().wait()                     # never answers
+
+    class _Client:
+        def __init__(self, **_):
+            self.aio = pytypes.SimpleNamespace(models=_Models())
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(google.genai, "Client", _Client)
+    monkeypatch.setattr(tv, "REQUEST_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: real_sleep(0))   # no retry back-off in the test
+    args = pytypes.SimpleNamespace(out=tmp_path / "units.jsonl", max_rs=10.0)
+    unit = {"book": "devi gita v2", "chapter": "1", "verse": "1", "original": "अहम् ॥ १ ॥"}
+
+    written, spent = asyncio.run(asyncio.wait_for(tv.run(args, [([unit], "prompt")]), timeout=5))
+    assert (written, spent) == (0, 0.0)
+    assert not args.out.exists()
