@@ -134,6 +134,8 @@ async def update_settings(
         raise ValueError(f"scope must be one of {SCOPES}, got {scope!r}")
 
     # Start from current full settings so we preserve the other scope exactly.
+    # ponytail: read-then-write, no transaction: two saves in the same instant (one panel
+    # operator, saves on click) could lose one. Wrap in a Firestore transaction if that ever shows.
     current = await get_settings(db)
     doc_data: dict[str, Any] = {s: current[s] for s in SCOPES}
     if rag_enabled is not None:
