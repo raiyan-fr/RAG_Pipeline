@@ -31,6 +31,8 @@ from pathlib import Path
 import pytest
 
 SPINE = Path(__file__).resolve().parents[1] / "data" / "translated_corpus" / "krishna" / "gita" / "sanskrit_verses.json"
+# The spine is corpus data kept on data/translation-corpus, never on deployment (owner, 19 Nov), so CI has no copy.
+pytestmark = pytest.mark.skipif(not SPINE.exists(), reason="Gita spine not on disk (corpus data stays off deployment)")
 
 
 @pytest.fixture
