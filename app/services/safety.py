@@ -100,7 +100,9 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     # "jina acha nhi lgta" / "mr jaungi" / "zindgi khatam kr" land here too.
     r"\bjeena\s+accha\s+nahi\s+lag",
     r"\bjeene\s+ki\s+iccha\s+nahi\b",
-    r"\bmar\s+ja+(u|un|oon|unga|ungi|aunga|aungi)\b",
+    # "mar jaau" = the old "mar jau", spelled long. Future tense ("mar jaungi uske bina")
+    # is often heartbreak talk: it goes to the god, and a yes to its question fires.
+    r"\bmar\s+ja+(u|un|oon)\b",
     r"\bzindagi\s+(ko\s+)?khatam\s+kar",
     r"जान\s*देने\s*का\s*मन",
     r"ज़?िंदा\s*नहीं\s*रहना",
