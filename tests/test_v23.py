@@ -139,9 +139,9 @@ def test_the_cap_constants():
 
 
 # ── god files, notes and profile wiring ──────────────────────────────────────
-def test_v23_has_its_own_god_file_copies_and_v22_keeps_its_own():
-    assert deity_profile_service.version_collection("v23") == "deity_personas_v23"
-    assert deity_profile_service.version_collection("v22") == "deity_personas_v22"
+def test_v23_reads_the_one_god_record_like_every_version():
+    # [R-H47] (owner 19 Nov): deity_personas_v23 was folded into deity_mappings.
+    assert not hasattr(deity_profile_service, "version_collection")
 
 
 def test_v23_profile_sets():
