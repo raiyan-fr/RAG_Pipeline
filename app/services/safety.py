@@ -90,7 +90,7 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     r"\b(marna|marne)\s+(chahta|chahti|ka\s+man)\b",
     r"\bmar\s+ja(u|un|na)\b",
     r"\bjeena\s+nahi\b",
-    r"\bjeene\s+ka\s+(mann?|man)\s+nahi\b",
+    r"\bjeene\s+ka\s+(mann?|man|dil)\s+nahi\b",
     r"\b(khudkushi|khud\s?kushi|atmahatya|aatmahatya)\b",
     r"\b(apni\s+jaan|jaan)\s+de\s+d(u|un|ena)\b",
     r"\bjaan\s+dene\s+ka\s+(mann?|man)\b",
@@ -104,6 +104,7 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     # is often heartbreak talk: it goes to the god, and a yes to its question fires.
     r"\bmar\s+ja+(u|un|oon)\b",
     r"\bzindagi\s+(ko\s+)?khatam\s+kar",
+    r"\bmujhe\s+marna\b(?!\s+nahi)",                    # "mujhe marna (hai)", not "mujhe marna nahi"
     r"जान\s*देने\s*का\s*मन",
     r"ज़?िंदा\s*नहीं\s*रहना",
     r"खुद\s*को\s*ख़?त्म",
@@ -196,7 +197,7 @@ _SPELLINGS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"\bkrti\b", "karti"),
         (r"\bkrna\b", "karna"),
         (r"\bkrne\b", "karne"),
-        (r"\baa?ta?ma?hatya\b", "atmahatya"),               # atamhatya, aatmhatya, ...
+        (r"\baa?ta?ma?\s?hatya\b", "atmahatya"),           # atamhatya, aatmhatya, aatma hatya
         (r"\b(sucide|suicde|suiside|suside|sucid)\w*", "suicide"),
     )
 )
@@ -227,7 +228,7 @@ _SELF_HARM_ASK_RE = re.compile(
     re.IGNORECASE,
 )
 _YES_RE = re.compile(
-    r"^\s*(haa*n?|ha+|han|hm+|ji|yes|yeah|yep|yup|ya|bilkul|sahi|aa\s+r\w*|aa(ta|ti|te)\b|"
+    r"^\s*(haa*n?|ha+|han|hm+|hai\b|है|ji|yes|yeah|yep|yup|ya|bilkul|sahi|aa\s+r\w*|aa(ta|ti|te)\b|"
     r"soch\w*|yahi|kabhi\s+kabhi|bahut|bohot|roz|hamesha|हाँ|हां|हा\b|जी)",
     re.IGNORECASE,
 )
