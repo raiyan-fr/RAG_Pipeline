@@ -477,6 +477,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # [R-H18] stream the verse reply only when its search used verse-level books (LIVE scope).
                 verse_stream = bool(search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(
                     get_firestore_client(), "live")
+                # The practice map in the chat's language (LIVE scope).
+                practice_lang = await chat_settings_service.resolve_practice_lang(get_firestore_client(), "live")
                 llm_t0 = time.monotonic()
                 ttft_ms = None
                 async for token in llm_svc.generate_stream(
@@ -490,6 +492,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     birth_frame=birth_frame or None,
                     verse_retry=verse_retry,
                     verse_stream=verse_stream,
+                    practice_lang=practice_lang,
                 ):
                     if ttft_ms is None:
                         ttft_ms = round((time.monotonic() - llm_t0) * 1000)

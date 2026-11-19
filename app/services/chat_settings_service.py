@@ -35,6 +35,8 @@
 #   verse_stream (bool, default OFF) — a verse reply whose search ran on the god's
 #       verse-level books (verse_books) streams instead of being held whole; the verse
 #       check runs after and logs misses ([R-H18] step 1).
+#   practice_lang (bool, default OFF) — the practice step gets the god's practice map in
+#       the chat's language (practice_source_hi / _hinglish), English when missing.
 #
 # resolve_*(db, scope) — selectors called on each chat turn, cached in-process for
 #   _CACHE_TTL_SECONDS; any write busts the cache. Fails safe to defaults on any
@@ -59,7 +61,7 @@ SETTINGS_DOC = "chat_settings"
 SCOPES = ("test", "live")
 _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
                               "verse_retry": False, "early_search": False, "verse_books": False,
-                              "verse_stream": False}
+                              "verse_stream": False, "practice_lang": False}
 # The panel preview tries the return chat before real users do.
 _SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
@@ -123,6 +125,7 @@ async def update_settings(
     early_search: Optional[bool] = None,
     verse_books: Optional[bool] = None,
     verse_stream: Optional[bool] = None,
+    practice_lang: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -147,6 +150,8 @@ async def update_settings(
         doc_data[scope]["verse_books"] = bool(verse_books)
     if verse_stream is not None:
         doc_data[scope]["verse_stream"] = bool(verse_stream)
+    if practice_lang is not None:
+        doc_data[scope]["practice_lang"] = bool(practice_lang)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -162,6 +167,7 @@ async def update_settings(
         early_search=early_search,
         verse_books=verse_books,
         verse_stream=verse_stream,
+        practice_lang=practice_lang,
         by=by,
     )
     return await get_settings(db)
@@ -218,3 +224,8 @@ async def resolve_verse_stream(db: AsyncClient, scope: str = "live") -> bool:
     """[R-H18] Stream verse replies whose search used verse-level books. A settings
     failure leaves it off (the reply is held, as before)."""
     return (await resolve_settings(db, scope))["verse_stream"]
+
+
+async def resolve_practice_lang(db: AsyncClient, scope: str = "live") -> bool:
+    """The practice map in the chat's language. A settings failure leaves it off (English map)."""
+    return (await resolve_settings(db, scope))["practice_lang"]

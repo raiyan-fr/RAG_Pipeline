@@ -103,7 +103,9 @@ def test_panel_saves_and_reverts_the_translated_maps():
             client.delete("/admin/api/deity-personas/ambe_maa")
     assert saved["practice_source_hi"] == HI and saved["practice_source_hinglish"] == HL
     reverted = store["deity_mappings"]["ambe_maa"]
-    assert "practice_source_hi" not in reverted and "practice_source_hinglish" not in reverted
+    from google.cloud.firestore_v1 import DELETE_FIELD   # the fake store keeps Firestore's delete marker
+    for f in ("practice_source_hi", "practice_source_hinglish"):
+        assert f not in reverted or reverted[f] is DELETE_FIELD, f
     assert reverted["corpus_god"] == "ambe_maa"
 
 

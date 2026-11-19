@@ -46,7 +46,10 @@ COLLECTION = "deity_mappings"
 # version reads this one record per god.
 
 # Persona string fields overlaid verbatim when present + non-empty.
-_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
+_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source",
+               "practice_source_hi", "practice_source_hinglish")
+_VERBATIM = ("identity", "personality", "format_example", "behavior_overrides", "practice_source",
+             "practice_source_hi", "practice_source_hinglish")
 
 # Short TTL cache (read on every chat turn, changed rarely from the admin panel).
 _CACHE_TTL_SECONDS = 5.0
@@ -83,7 +86,7 @@ def overlay_from_record(persona: DeityPersona, record: dict) -> tuple[DeityPerso
     for f in _STR_FIELDS:
         v = record.get(f)
         if isinstance(v, str) and v.strip():
-            changes[f] = v if f in ("identity", "personality", "format_example", "behavior_overrides", "practice_source") else v.strip()
+            changes[f] = v if f in _VERBATIM else v.strip()
     allowed = scriptures_from_list(record.get("allowed_scriptures"))
     if allowed is not None:
         changes["allowed_scriptures"] = allowed

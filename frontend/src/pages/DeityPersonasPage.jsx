@@ -75,10 +75,11 @@ function Section({ t, id, title, badge, desc, preview, open, onToggle, children 
   );
 }
 
-const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "practice_source"];
+const STR_FIELDS = ["display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "practice_source",
+  "practice_source_hi", "practice_source_hinglish"];
 
 // Order of the collapsible sections (display_name stays pinned outside).
-const SECTION_IDS = ["identity", "personality", "allowed", "forbidden", "practice_source", "format_example", "behavior_overrides", "examples"];
+const SECTION_IDS = ["identity", "personality", "allowed", "forbidden", "practice_source", "practice_source_hi", "practice_source_hinglish", "format_example", "behavior_overrides", "examples"];
 
 function previewText(s, n = 64) {
   const clean = (s || "").replace(/\s+/g, " ").trim();
@@ -90,6 +91,7 @@ function emptyPersona() {
     display_name: "", identity: "", personality: "",
     allowed_scriptures: [], forbidden_scriptures: [],
     format_example: "", behavior_overrides: "", examples: "", practice_source: "",
+    practice_source_hi: "", practice_source_hinglish: "",
   };
 }
 
@@ -108,6 +110,8 @@ function clonePersona(p) {
     behavior_overrides: p.behavior_overrides || "",
     examples: p.examples || "",
     practice_source: p.practice_source || "",
+    practice_source_hi: p.practice_source_hi || "",
+    practice_source_hinglish: p.practice_source_hinglish || "",
   };
 }
 
@@ -410,6 +414,16 @@ export default function DeityPersonasPage() {
                   desc="This deity's practice/puja source for the PRACTICE stage — which chant or puja to give, and whether to lead with a chant or a puja (e.g. Shiva: lead with jalabhishek). Rendered inside the deity identity block. Leave empty for the engine's generic practice guidance.">
                   <AutoTextarea value={draft?.practice_source || ""} onChange={e => patchDraft({ practice_source: e.target.value })} minRows={4} style={areaStyle} />
                 </Section>
+
+                {/* The same map in Hindi and Hinglish: with the practice_lang switch on, the practice step gets the one in the chat's language */}
+                {[["practice_source_hi", "Puja & practice: Hindi (optional)", "Devanagari"],
+                  ["practice_source_hinglish", "Puja & practice: Hinglish (optional)", "Roman Hindi"]].map(([f, title, script]) => (
+                  <Section key={f} t={t} id={f} title={title} badge={overBadge(f)}
+                    open={expanded.has(f)} onToggle={toggleSection} preview={previewText(draft?.[f])}
+                    desc={`The practice map above, written in ${script}. When the "practice in the chat's language" switch is on, a chat in this language gets this map instead of the English one. Empty = the English map. Keep every mantra, count and day exactly as above.`}>
+                    <AutoTextarea value={draft?.[f] || ""} onChange={e => patchDraft({ [f]: e.target.value })} minRows={4} style={areaStyle} />
+                  </Section>
+                ))}
 
                 {/* Format example */}
                 <Section t={t} id="format_example" title="Format example (optional)" badge={overBadge("format_example")}

@@ -26,6 +26,7 @@ const SWITCH_LABELS = {
   return_chat_enabled: "Return chat",
   verse_retry: "Verse retry",
   early_search: "Early search",
+  practice_lang: "Practice in chat language",
 };
 
 export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profileId }) {
