@@ -44,11 +44,15 @@ def test_persona_worked_examples_model_only_macro_questions(god: str):
         for field in ("examples", "format_example", "identity", "personality")
     ).lower()
     for pattern in MICRO_PATTERNS:
-        assert pattern not in blob, (
-            f"{god}'s persona models a micro question ({pattern!r}). The worked "
-            f"examples teach by demonstration — a micro question here outweighs the "
-            f"macro rule in the prompt."
-        )
+        for line in blob.splitlines():
+            # [R-H47] the copy is the live text now: a micro question quoted as a WRONG
+            # example ("NOT mine: ...", Sai Baba) teaches the rule, as in the directives below.
+            if pattern in line and not any(w in line for w in ("not mine", "wrong", "never ask")):
+                raise AssertionError(
+                    f"{god}'s persona models a micro question ({pattern!r}). The worked "
+                    f"examples teach by demonstration — a micro question here outweighs the "
+                    f"macro rule in the prompt."
+                )
 
 
 def test_stage_directives_never_model_a_micro_question():

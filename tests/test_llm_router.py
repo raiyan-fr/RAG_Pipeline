@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from app.services.llm import LLMService
+from app.services.prompt_deities import DEITY_PERSONAS
 from app.services.providers.base import ChatProvider
 
 
@@ -432,7 +433,9 @@ async def test_krishna_companion_examples_only_on_companion(profile, companion):
     system = gemini.last_system
     assert res["memory"] is True and "fights with wife" in system   # memory on every profile
     assert ("the user will not say what is wrong" in system) is companion
-    assert ("EXAMPLE A: grief, full arc" in system) is not companion
+    # [R-H47] a line only Krishna's (live) worked examples have
+    marker = next(ln for ln in DEITY_PERSONAS["krishna"].examples.splitlines() if ln.startswith("EXAMPLE A"))
+    assert (marker in system) is not companion
 
 
 @pytest.mark.asyncio

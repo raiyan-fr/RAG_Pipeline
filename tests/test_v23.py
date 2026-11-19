@@ -197,9 +197,9 @@ async def _turn(profile, query, history, god="krishna"):
     seen = {}
     orig = llm._load_deity_persona
 
-    async def spy(g, version=None):
-        seen["version"] = version
-        return await orig(g, version=version)
+    async def spy(g):
+        seen["god"] = g
+        return await orig(g)
 
     llm._load_deity_persona = spy
     try:
@@ -213,10 +213,11 @@ async def _turn(profile, query, history, god="krishna"):
 
 
 @pytest.mark.asyncio
-async def test_v23_loads_its_own_god_files_and_v22_loads_v22s():
+async def test_v23_and_v22_load_the_same_one_god_record():
+    # [R-H47] (owner 19 Nov): no version has god files of its own any more.
     _, seen23 = await _turn("v23", "Govt job kab tak hogi", [])
     _, seen22 = await _turn("v22", "Govt job kab tak hogi", [])
-    assert seen23["version"] == "v23" and seen22["version"] == "v22"
+    assert seen23 == seen22 == {"god": "krishna"}
 
 
 @pytest.mark.asyncio
