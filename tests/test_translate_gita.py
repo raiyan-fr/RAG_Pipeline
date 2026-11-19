@@ -123,3 +123,13 @@ def test_gita_dry_run_makes_no_network_call_and_stays_in_budget(tv, monkeypatch,
     assert "574 verses" in out and "₹" in out
     cost = float(out.split("₹")[1].split()[0])
     assert 0 < cost <= 210
+
+
+# ── our own words (found in the 19 Nov run) ───────────────────────────────────
+# 2.47's English came back almost word for word as a published (copyrighted) translation.
+# The prompt must say: our own words, never a published translation. Both books.
+
+def test_prompt_asks_for_own_words_not_a_published_translation(tv, units):
+    for batch in (units[:2], [{"book": "devi gita v2", "chapter": "1", "verse": "1", "original": "अहम्"}]):
+        p = tv.translate_prompt(batch, []).lower()
+        assert "own words" in p and "published translation" in p
