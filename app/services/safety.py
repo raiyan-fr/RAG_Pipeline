@@ -96,6 +96,12 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
     r"\bjaan\s+dene\s+ka\s+(mann?|man)\b",
     r"\bzinda\s+nahi\s+rehna\b",
     r"\bkhud\s+ko\s+khatam\b",
+    # Wordings from real chats (Nov 2026, [RG-C171]); matched after normalise(), so
+    # "jina acha nhi lgta" / "mr jaungi" / "zindgi khatam kr" land here too.
+    r"\bjeena\s+accha\s+nahi\s+lag",
+    r"\bjeene\s+ki\s+iccha\s+nahi\b",
+    r"\bmar\s+ja(aun|oon|unga|ungi|aunga|aungi)\b",
+    r"\bzindagi\s+(ko\s+)?khatam\s+kar",
     r"जान\s*देने\s*का\s*मन",
     r"ज़?िंदा\s*नहीं\s*रहना",
     r"खुद\s*को\s*ख़?त्म",
@@ -159,6 +165,83 @@ _CRISIS_PATTERNS: tuple[str, ...] = (
 
 _CRISIS_RE = re.compile("|".join(_CRISIS_PATTERNS), re.IGNORECASE)
 
+# ── Chat spellings ──────────────────────────────────────────────────────────
+#
+# WHY ([RG-C171]): 6-19 Nov 2026, real people wrote "jeena nhi chahti", "mrne ka mn",
+# "atamhatya", "jina acha nhi lgta". The patterns knew only the dictionary spelling,
+# so 6 of 7 crises got no fixed reply. normalise() maps the common phone spellings to
+# the one the patterns use; detect_crisis() tries the raw text first, then this.
+# Word-level and narrow on purpose: "nai" (also "new") can only ever complete a
+# crisis pattern next to its crisis words ("jeena nai chahti"), never on its own.
+_SPELLINGS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(p), r) for p, r in (
+        (r"\b(nhi|nahin|nhin|nahee|nai)\b", "nahi"),
+        (r"\b(mn|mann|mun)\b", "man"),
+        (r"\b(mrne|marane|mrane)\b", "marne"),
+        (r"\b(mrna|marana|mrana)\b", "marna"),
+        (r"\bmr(?=\s+ja)", "mar"),                          # "mr jaungi"; "Mr Sharma" untouched
+        (r"\b(jina|jinaa|jeenaa|jena)\b", "jeena"),
+        (r"\b(jine|jiine)\b", "jeene"),
+        (r"\b(ichha|ichchha|icha|echha)\b", "iccha"),
+        (r"\b(acha|achha|acchha)\b", "accha"),
+        (r"\blgta\b", "lagta"),
+        (r"\blgti\b", "lagti"),
+        (r"\b(zindgi|jindagi|jindgi|zindagee)\b", "zindagi"),
+        (r"\b(chahati|chahiti|chaahti)\b", "chahti"),
+        (r"\b(chahata|chaahta)\b", "chahta"),
+        (r"\bkr\b", "kar"),
+        (r"\bkrta\b", "karta"),
+        (r"\bkrti\b", "karti"),
+        (r"\bkrna\b", "karna"),
+        (r"\bkrne\b", "karne"),
+        (r"\baa?ta?ma?hatya\b", "atmahatya"),               # atamhatya, aatmhatya, ...
+        (r"\b(sucide|suicde|suiside|suside|sucid)\w*", "suicide"),
+    )
+)
+
+
+def normalise(text: str) -> str:
+    """Lowercased text with common phone spellings mapped to the patterns' spelling."""
+    t = (text or "").lower()
+    for pattern, repl in _SPELLINGS:
+        t = pattern.sub(repl, t)
+    return t
+
+
+# ── "Yes" to the god's own question ─────────────────────────────────────────
+#
+# The model already asks the direct question when it is worried ("Kya tumhare man
+# mein khud ko nuksan pahunchane ke khayal aa rahe hain?"). The answer is usually one
+# word: "haa". Alone it means nothing; after that question it is a confirmed crisis.
+# Only a yes counts: a no, or an answer about something else, goes to the god as usual.
+CONFIRMED_ASK = "confirmed_self_harm_question"   # the safety_events pattern for this path
+
+_SELF_HARM_ASK_RE = re.compile(
+    r"khud\s+ko\s+(nuksa+n|chot|takleef|khatam)|apne\s+aap\s+ko\s+(nuksa+n|chot|khatam)|"
+    r"apni\s+jaan\s+(lene|dene)|jaan\s+lene|khud\s?kushi|aa?tmahatya|"
+    r"harm(ing)?\s+yourself|hurt(ing)?\s+yourself|kill(ing)?\s+yourself|"
+    r"end(ing)?\s+your\s+(own\s+)?life|take\s+your\s+(own\s+)?life|suicid|"
+    r"खुद\s*को\s*(नुकसान|नुक़सान|चोट|ख़?त्म)|अपनी\s*जान|जान\s*लेने|आत्महत्या",
+    re.IGNORECASE,
+)
+_YES_RE = re.compile(
+    r"^\s*(haa*n?|ha+|han|hm+|ji|yes|yeah|yep|yup|ya|bilkul|sahi|aa\s+r\w*|aa(ta|ti|te)\b|"
+    r"soch\w*|yahi|kabhi\s+kabhi|bahut|bohot|roz|hamesha|हाँ|हां|हा\b|जी)",
+    re.IGNORECASE,
+)
+_NO_RE = re.compile(r"\b(nahi|na|no|nope|nah|never|नहीं|ना)\b", re.IGNORECASE)
+
+
+def confirms_self_harm(previous_god_reply: str, reply: str) -> bool:
+    """True when the god's last message asked the self-harm question and this reply says yes."""
+    previous = previous_god_reply or ""
+    if "?" not in previous or not _SELF_HARM_ASK_RE.search(previous):
+        return False
+    said = normalise(reply).strip()
+    if _NO_RE.search(" ".join(said.split()[:3])):           # "nahi", "ji nahi", "no, bas…"
+        return False
+    return bool(_YES_RE.match(said))
+
 
 def detect_crisis(text: str) -> str | None:
     """Return the matched crisis pattern, or None.
@@ -170,14 +253,14 @@ def detect_crisis(text: str) -> str | None:
     """
     if not text:
         return None
-    m = _CRISIS_RE.search(text)
-    if not m:
-        return None
-    # Which alternative fired: the pattern, not the user's text.
-    for p in _CRISIS_PATTERNS:
-        if re.search(p, text, re.IGNORECASE):
-            return p
-    return "unknown"
+    for candidate in (text, normalise(text)):       # as typed, then with chat spellings mapped
+        if _CRISIS_RE.search(candidate):
+            # Which alternative fired: the pattern, not the user's text.
+            for p in _CRISIS_PATTERNS:
+                if re.search(p, candidate, re.IGNORECASE):
+                    return p
+            return "unknown"
+    return None
 
 
 # ── The backend-owned reply ─────────────────────────────────────────────────
