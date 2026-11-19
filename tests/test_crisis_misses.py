@@ -51,6 +51,8 @@ def test_spellings_from_real_chats_are_crises():
         "mar jaau gye",                           # "jaau": all-history scan, 16 Sep
         "zindagi khatam karna chahta hoon",
         "sucide karne ka man hai",
+        "I'm so depressed, I'm getting self harming thoughts",   # "harming": all-history scan, 29 Oct
+        "self-harming again",
     ):
         assert safety.detect_crisis(msg), f"missed crisis signal: {msg}"
 
