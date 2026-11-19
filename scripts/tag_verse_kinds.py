@@ -11,9 +11,13 @@ teachings among its 20 candidates (retrieval._KIND_RANK), so a truer kind is the
 Reads and rewrites the units file in place (only "kind" changes); re-run scripts/ingest_units.py
 afterwards to update the stored passages (same ids, overwritten).
 
+[R-H22] Krishna's "gita v2" units get the same tags with the Gita's own kind descriptions
+(chosen by each unit's book), e.g. his cosmic form is a hymn and "so fight, Arjuna" is narrative.
+
 Usage:
     venv/bin/python -m scripts.tag_verse_kinds --dry-run
     venv/bin/python -m scripts.tag_verse_kinds
+    venv/bin/python -m scripts.tag_verse_kinds --units data/translated_corpus/krishna/gita/gita_v2_units.jsonl
 """
 from __future__ import annotations
 
@@ -41,6 +45,19 @@ KINDS = {
     "warning": "hells, punishment or condemnation of other paths",
     "narrative": "story events or who speaks to whom",
 }
+GITA_KINDS = {
+    "teaching": "something Krishna teaches or promises that could comfort or guide a person today "
+                "(duty, action without attachment, the self, devotion, knowledge, conduct, his care for devotees)",
+    "hymn": "his cosmic form, his glories (\"among the ... I am ...\") or praise of him",
+    "ritual": "sacrifice, offerings, gifts or austerities described as rites",
+    "yoga_technique": "the seat, posture, gaze and breath of meditation, or other body technique",
+    "place_list": "lists of names, peoples or places",
+    "transmission": "who may hear this teaching, keeping it secret, or the merit of studying or teaching it",
+    "warning": "the demonic nature, hells, punishment or condemnation of other paths",
+    "narrative": "story events, who speaks to whom, or the call to fight this battle",
+}
+ABOUT = {"gita v2": ("the Bhagavad Gita (Krishna teaching Arjuna)", GITA_KINDS)}
+DEVI_ABOUT = ("the Devi Gita (the Goddess teaching Himavan)", KINDS)
 RS_PER_M_IN, RS_PER_M_OUT = 0.10 * 88, 0.40 * 88
 PLANNED_OUT_PER_VERSE = 20
 
@@ -50,10 +67,11 @@ def _ref(u: dict) -> str:
 
 
 def kind_prompt(batch: list[dict]) -> str:
-    kinds = "\n".join(f"- {k}: {d}" for k, d in KINDS.items())
+    about, described = ABOUT.get(batch[0].get("book"), DEVI_ABOUT)
+    kinds = "\n".join(f"- {k}: {d}" for k, d in described.items())
     verses = "\n".join(f"[{_ref(u)}] {u['en']}" for u in batch)
     refs = ", ".join(f'"{_ref(u)}"' for u in batch)
-    return ("Each line is one verse of the Devi Gita (the Goddess teaching Himavan), given by its English "
+    return (f"Each line is one verse of {about}, given by its English "
             f"meaning. Label each verse with ONE kind:\n{kinds}\n"
             "If a verse could help a person with a real problem, choose teaching.\n\n"
             f"{verses}\n\n"
