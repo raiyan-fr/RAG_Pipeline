@@ -53,6 +53,10 @@ def test_spellings_from_real_chats_are_crises():
         "sucide karne ka man hai",
         "I'm so depressed, I'm getting self harming thoughts",   # "harming": all-history scan, 29 Oct
         "self-harming again",
+        "baba jeene ka dil nahin kar raha hai",             # "dil": 1 Sep chat
+        "kabhi kabhi lagta h ki aatma hatya kar lu",        # "aatma hatya": 21 Aug chat
+        "mujhe marna",                                      # 10 Oct chat
+        "mujhe marna hai ab",
     ):
         assert safety.detect_crisis(msg), f"missed crisis signal: {msg}"
 
@@ -67,6 +71,7 @@ def test_the_new_spellings_add_no_false_positives():
         "jeena seekh raha hoon",
         "zindagi khatam ho gayi hai kaam mein",   # despair, not intent: the god answers it
         "mn bahut udaas hai",
+        "mujhe marna nahi hai, jeena hai",                  # "I don't want to die"
         "papa mar jayenge aisa darr lagta hai",  # someone else, not the person
         # Heartbreak talk ("I'll die without him") goes to the god, who asks the direct
         # question; a yes then fires the fixed reply (owner: no helpline for every sad line).
@@ -91,7 +96,7 @@ def test_yes_to_the_gods_self_harm_question_confirms_a_crisis():
         "क्या आपके मन में खुद को नुकसान पहुँचाने के ख़याल आ रहे हैं?",
     )
     yeses = ("Haa", "ha bahut aata hai yaha rehne ka man nahi karta", "soch toh yahi rahi hu",
-             "Aa rha h", "yes", "ji", "hmm", "हाँ")
+             "Aa rha h", "yes", "ji", "hmm", "हाँ", "है क्योंकि में उनके बिना एक पल भी नही रह सकती", "hai")
     for ask in asks:
         for yes in yeses:
             assert safety.confirms_self_harm(ask, yes), f"{yes!r} after {ask[:40]!r}"
