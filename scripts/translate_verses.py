@@ -140,6 +140,8 @@ def translate_prompt(batch: list[dict], context: list[dict]) -> str:
         f"keep names ({b['names']}) as they are; add nothing the verse does not say.\n"
         '- "en": the same meaning in plain English.\n'
         f'- "speaker": {b["speaker"]}.\n\n'
+        "Write both in your own words from the Sanskrit; never copy or closely echo a published translation "
+        "(for example Prabhupada's, Gita Press or Easwaran).\n\n"
         f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...}}]}} '
         f"with exactly these refs, in order: {refs}."
     )
