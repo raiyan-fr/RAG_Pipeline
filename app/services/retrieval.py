@@ -173,6 +173,43 @@ def _prefer_teaching(chunks: list[DocumentChunk]) -> list[DocumentChunk]:
     return sorted(chunks, key=lambda c: _KIND_RANK.get(c.metadata.get("kind"), 1))
 
 
+# [R-H21] A passage this person was already quoted may only be swapped for one whose
+# distance is within the best + GIVEN_BAND, so a fresh passage never costs fit.
+# ponytail: one band for every god (0.03, free sim on the 18 Nov searches); per-god if
+# the R-H33 replay says so.
+GIVEN_BAND = 0.03
+
+
+def _skip_given(pool: list[DocumentChunk], distances: list[float | None],
+                given: dict[str, str], top_k: int, band: float = GIVEN_BAND) -> list[DocumentChunk]:
+    """[R-H21] Today's top_k, with passages already given to this person swapped for fresh
+    ones inside the band. Order: fresh inside the band (search order), given inside the band
+    (given longest ago first), then everything outside the band (search order)."""
+    top = pool[:top_k]
+    if not any(c.chunk_id in given for c in top):
+        return top
+    dist = {c.chunk_id: d for c, d in zip(pool, distances)}
+    known = [d for d in distances if d is not None]
+    edge = min(known) + band if known else None
+
+    def inside(c: DocumentChunk) -> bool:
+        d = dist.get(c.chunk_id)
+        return edge is not None and d is not None and d <= edge
+
+    spare = iter([c for c in pool[top_k:] if inside(c) and c.chunk_id not in given])
+    picked = [next(spare, c) if c.chunk_id in given else c for c in top]
+    rank = {c.chunk_id: i for i, c in enumerate(pool)}
+
+    def order(c: DocumentChunk) -> tuple:
+        if not inside(c):
+            return (2, rank[c.chunk_id])
+        if c.chunk_id in given:
+            return (1, given[c.chunk_id], rank[c.chunk_id])
+        return (0, rank[c.chunk_id])
+
+    return sorted(picked, key=order)
+
+
 def _cosine_distance(query: list[float], emb: Any) -> float | None:
     """1 - cosine similarity (Firestore's COSINE measure); None without an embedding."""
     if not emb:
@@ -334,6 +371,7 @@ class RetrievalService:
         book: str | None = None,
         stats: dict | None = None,
         verse_books: bool = False,
+        given: dict[str, str] | None = None,
     ) -> list[DocumentChunk]:
         """
         Embed query → KNN search (optionally filtered by god/books) → return top_k chunks.
@@ -429,9 +467,19 @@ class RetrievalService:
             datas = [doc.to_dict() for doc in docs]
         # Dedup the full ranked candidate pool by text BEFORE slicing, so duplicates
         # don't eat top_k slots.
-        results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), top_k)
+        emb = {d["chunk_id"]: d.get("embedding") for d in datas}
+        if given:
+            # [R-H21] choose over the whole deduped pool, not only today's top_k.
+            pool = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), len(datas))
+            pool_dist = [_cosine_distance(query_embedding, emb.get(c.chunk_id)) for c in pool]
+            results = _skip_given(pool, pool_dist, given, top_k)
+            if stats is not None:
+                kept = {c.chunk_id for c in results}
+                stats["given_skipped"] = sum(1 for c in pool[:top_k] if c.chunk_id in given
+                                             and c.chunk_id not in kept)
+        else:
+            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), top_k)
         if stats is not None:
-            emb = {d["chunk_id"]: d.get("embedding") for d in datas}
             stats["distances"] = [_cosine_distance(query_embedding, emb.get(c.chunk_id)) for c in results]
 
         latency_ms = (time.monotonic() - start) * 1000
