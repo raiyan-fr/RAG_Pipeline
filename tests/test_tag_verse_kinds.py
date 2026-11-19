@@ -74,12 +74,20 @@ def test_apply_kinds(tk):
     assert units[1]["kind"] == "teaching"            # input left as it was
 
 
-def test_dry_run_makes_no_network_call(tk, monkeypatch, capsys):
+def test_dry_run_makes_no_network_call(tk, monkeypatch, capsys, tmp_path):
+    # The real units file is translation data kept out of git (CI has no data/ file), so the
+    # dry run reads a same-sized file built from the committed Devi Gita KB.
+    from scripts.translate_verses import DEFAULT_KB, devi_gita_units
+
+    units = tmp_path / "units.jsonl"
+    units.write_text("".join(json.dumps({**u, "en": "Do not fear, I am with you."}) + "\n"
+                             for u in devi_gita_units(DEFAULT_KB.read_text(encoding="utf-8"))), encoding="utf-8")
+
     def _no_network(*a, **k):
         raise AssertionError("dry run must not touch the network")
 
     monkeypatch.setattr(socket.socket, "connect", _no_network)
-    assert tk.main(["--dry-run"]) == 0
+    assert tk.main(["--dry-run", "--units", str(units)]) == 0
     out = capsys.readouterr().out
     assert "verses" in out and "₹" in out
     assert 0 < float(out.split("₹")[1].split()[0]) <= 3
