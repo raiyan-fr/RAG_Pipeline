@@ -255,3 +255,17 @@ def test_join_command_writes_the_joined_book(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["book_units.py", "join", str(src), str(out)])
     book_units.main()
     assert [json.loads(s)["verse"] for s in out.read_text(encoding="utf-8").splitlines()] == ["6-7"]
+
+
+# The translation marked a sentence that runs on with "..." ("…worships the Goddess..." /
+# "...for such a person, nothing is difficult"), which ends in a full stop, so the first join
+# missed 22 of them (Devi Gita 10.30-31, Shiva Gita 15.6-8, Gita 18.51-53, …).
+
+def test_a_trailing_ellipsis_runs_on_and_the_joint_loses_its_dots():
+    from scripts.book_units import join_sentences
+    out = join_sentences([v(30, "जो पूजा करता है...", "One who worships her..."),
+                          v(31, "...उसके लिए कुछ दुर्लभ नहीं।", "...for him nothing is hard."),
+                          v(32, "पूरा।", "Whole.")])
+    assert [(u["verse"], u["hi"], u["en"]) for u in out] == [
+        ("30-31", "जो पूजा करता है उसके लिए कुछ दुर्लभ नहीं।", "One who worships her for him nothing is hard."),
+        ("32", "पूरा।", "Whole.")]
