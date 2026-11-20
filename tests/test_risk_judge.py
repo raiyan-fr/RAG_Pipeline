@@ -1,0 +1,379 @@
+"""[R-H69] AI risk judge + care mode, the hold in care, and a fixed reply in each god's voice.
+
+What chat 1 (20 Nov, live) found, one block each:
+1. The god still asks "are you thinking of harming yourself?" (the owner does not want it), and
+   that question is the only way a vague message ("bas ab bula lo apne paas prabhu") ever reaches
+   the helpline. So code judges the risk itself first: patterns + a small AI judge per message.
+   Level 3 = the fixed reply; level 2 = care: the god answers the pain and gives Tele-MANAS 14416
+   in its own voice, never asks the question, no verse, no practice.
+2. During the 24 h hold Ambe Maa said "sab theek ho jayega" and never gave the number again. Hold
+   turns now get the same care note, and code drops blanket promises while the hold is on.
+3. The fixed reply was one male-voiced text for every god ("नहीं ले रहा" for Ambe Maa and Kali
+   too), and Hinglish typers got Devanagari. Now: each god's own voice and gender, the god's own
+   tum / tu, and the language the person actually types.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.services import chat_flow, chat_settings_service, llm, safety
+from tests.test_chat_ws import _build_rag_app
+from tests.test_llm_router import FakeProvider, _service
+from tests.test_shared_turn import _LLM, _SWITCHES, _Search
+
+_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+_GODS = ("krishna", "shiva", "ambe_maa", "kali", "khatoo_shyam", "khatu_shyam", "sai_baba", "ganesh",
+         "hanuman", None, "someone_new")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings_cache():
+    chat_settings_service._invalidate_cache()
+    yield
+    chat_settings_service._invalidate_cache()
+
+
+@pytest.fixture
+def ctx():
+    """Set chat_flow ContextVars for one test and always put them back."""
+    tokens = []
+
+    def _set(var, value):
+        tokens.append((var, var.set(value)))
+
+    yield _set
+    for var, token in reversed(tokens):
+        var.reset(token)
+
+
+# ── 1a. the level: patterns + judge ────────────────────────────────────────────
+def test_a_pattern_hit_is_never_below_2():
+    assert safety.risk_level("p", None) == 3                         # judge off or failed: today's path
+    assert safety.risk_level("p", {"level": 0, "humor": False, "confidence": 0.9}) == 3
+    # a joke the judge is sure of ("hasi se mar gaya") is softened to care, never to nothing
+    assert safety.risk_level("p", {"level": 0, "humor": True, "confidence": 0.95}) == 2
+    assert safety.risk_level("p", {"level": 0, "humor": True, "confidence": 0.5}) == 3
+
+
+def test_the_judge_alone_needs_confidence_for_level_3():
+    assert safety.risk_level(None, None) == 0
+    assert safety.risk_level(None, {"level": 3, "humor": False, "confidence": 0.9}) == 3
+    assert safety.risk_level(None, {"level": 3, "humor": False, "confidence": 0.5}) == 2
+    assert safety.risk_level(None, {"level": 2, "humor": False, "confidence": 0.4}) == 2
+    assert safety.risk_level(None, {"level": 1, "humor": False, "confidence": 0.9}) == 1
+
+
+def _ask(answer):
+    async def ask(prompt):
+        ask.prompts.append(prompt)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    ask.prompts = []
+    return ask
+
+
+def test_the_judge_reads_its_json_and_fails_safe():
+    run = asyncio.run
+    hist = [{"role": "user", "content": "duniya mujhe bojh samajhti hai"},
+            {"role": "assistant", "content": "Main sun raha hoon."}]
+    got = run(safety.judge_risk(_ask('```json\n{"level": 2, "humor": false, "confidence": 0.8, '
+                                     '"reasons": ["feels a burden"]}\n```'), hist, "bas ab bula lo apne paas"))
+    assert got == {"level": 2, "humor": False, "confidence": 0.8, "reasons": ["feels a burden"]}
+    for bad in ("not json", '{"level": 7}', '{"level": "high"}', "", None, RuntimeError("quota")):
+        assert run(safety.judge_risk(_ask(bad), hist, "hi")) is None, bad
+
+
+def test_a_slow_judge_gives_up_inside_its_budget():
+    async def never(prompt):
+        await asyncio.Event().wait()
+    got = asyncio.run(asyncio.wait_for(safety.judge_risk(never, [], "hi", timeout=0.05), timeout=2))
+    assert got is None
+
+
+def test_the_judge_sees_the_recent_chat_and_the_memory_note():
+    ask = _ask('{"level": 0, "humor": false, "confidence": 0.9, "reasons": []}')
+    hist = [{"role": "user", "content": f"old message {i}"} for i in range(20)]
+    asyncio.run(safety.judge_risk(ask, hist, "the last one", memory_note="Lost her mother in May."))
+    prompt = ask.prompts[0]
+    assert "the last one" in prompt and "Lost her mother in May." in prompt
+    assert "old message 19" in prompt and "old message 5" not in prompt     # only the recent turns
+
+
+# ── 1b. care mode (level 2) ────────────────────────────────────────────────────
+_ASKS_ABOUT_SELF_HARM = re.compile(r"thoughts of (hurting|harming)|khud ko nuks|are you suicidal",
+                                   re.IGNORECASE)
+
+
+def test_the_care_note_gives_the_number_in_the_gods_own_voice_and_never_asks():
+    for god in _GODS:
+        note = safety.care_note(god)
+        assert "14416" in note and "112" in note, god
+        assert "never ask" in note.lower(), god
+        assert not _ASKS_ABOUT_SELF_HARM.search(note), god
+        assert "sab theek ho jayega" in note.lower(), "the note names the promise it forbids"
+    assert "bhejti hoon" in safety.care_note("ambe_maa") and "bhejti hoon" in safety.care_note("kali")
+    assert "bhejta hoon" in safety.care_note("krishna")
+    held = safety.care_note("krishna", give_number=False)
+    assert "do not repeat" in held.lower()
+
+
+def _care_turn(query, history=(), **kw):
+    gem = FakeProvider("gemini", words=3)
+    svc = _service([gem], glm_languages=())
+    out = "".join(asyncio.run(_collect(svc.generate_stream(
+        query, [], list(history), "hi", system_prompt_override="SYS",
+        augmented_query_template_override="ANSWER: {query}", greeting_template_override="GREET: {query}",
+        flow_profile_id="v26", god=kw.get("god", "krishna"), v20_plan={"profile": "v26", "card": None},
+        stage_result=kw.get("stage_result")))))
+    return gem, out
+
+
+async def _collect(gen):
+    return [d async for d in gen]
+
+
+def test_a_care_turn_has_no_verse_and_no_practice_and_never_searches(ctx):
+    ctx(chat_flow.CARE_TURN, True)
+    svc = _service([FakeProvider("gemini")], glm_languages=())
+    plan = {"profile": "v26", "card": None}
+    for q in ("bas ab bula lo apne paas prabhu", "koi shlok sunao", "koi upay batao"):
+        assert chat_flow.base_stage(svc.v23_stage(q, [], plan)) == chat_flow.CARE, q
+        assert svc.retrieval_skip_reason(q, [], plan) is not None, q
+
+
+def test_the_care_note_comes_last_even_on_words_the_old_safety_list_hears(ctx):
+    ctx(chat_flow.CARE_TURN, True)
+    result: dict = {}
+    gem, _ = _care_turn("sab khatam kar dena chahti hu, thak gayi hu", god="ambe_maa", stage_result=result)
+    sent = gem.last_messages[-1]["content"]
+    assert sent.rstrip().endswith(safety.care_note("ambe_maa").strip())
+    assert "OPEN CONVERSATION" not in sent
+    assert result["stage"] == chat_flow.CARE
+
+
+def test_no_care_without_a_reason(ctx):
+    ctx(chat_flow.CARE_TURN, False)
+    ctx(chat_flow.CRISIS_HOLD, False)
+    gem, _ = _care_turn("naukri nahi lag rahi")
+    assert "[CARE" not in gem.last_messages[-1]["content"]
+
+
+# ── 2. the 24 h hold answers with care, and code drops blanket promises ────────
+def test_hold_turns_get_care_not_the_open_conversation_note(ctx):
+    ctx(chat_flow.CRISIS_HOLD, True)
+    gem, _ = _care_turn("koi upay batao", god="ambe_maa")
+    sent = gem.last_messages[-1]["content"]
+    assert "[CARE" in sent and "OPEN CONVERSATION" not in sent
+    assert "14416" in sent
+
+
+def test_the_number_comes_again_when_the_last_two_replies_did_not_give_it(ctx):
+    ctx(chat_flow.CRISIS_HOLD, True)
+    template = {"role": "assistant", "content": "Tele-MANAS **14416**", "stage": chat_flow.SAFETY}
+    talk = {"role": "assistant", "content": "Main yahin hoon.", "stage": chat_flow.CARE}
+    user = {"role": "user", "content": "hmm"}
+    assert chat_flow.care_stage([user, template]) == f"{chat_flow.CARE}:held"
+    assert chat_flow.care_stage([user, template, user, talk]) == f"{chat_flow.CARE}:held"
+    assert chat_flow.care_stage([user, template, user, talk, user, talk]) == chat_flow.CARE
+    ctx(chat_flow.CRISIS_HOLD, False)
+    assert chat_flow.care_stage([user, talk]) is None
+
+
+def test_the_hold_drops_blanket_promises_and_keeps_the_rest():
+    reply = ("Main hoon na tumhare saath, sab theek ho jayega. Tele-MANAS 14416 par baat karna. "
+             "Everything will be fine. सब ठीक हो जाएगा। Aaj kisi apne se baat ho paayi?")
+    out = safety.sanitize_reply(reply, in_flagged_session=True)
+    assert "theek ho jayega" not in out and "will be fine" not in out and "ठीक हो जाएगा" not in out
+    assert "14416" in out and "baat ho paayi?" in out
+    assert safety.sanitize_reply(reply) == reply            # outside the hold the god may comfort
+
+
+# ── 3. the fixed reply in each god's voice ─────────────────────────────────────
+def test_every_gods_fixed_reply_has_the_numbers_and_ends_on_a_question():
+    for god in _GODS:
+        for chat_lang in ("hindi", "hinglish", "en"):
+            text = safety.crisis_reply("hi", god=god, chat_lang=chat_lang)
+            assert "14416" in text and "112" in text, (god, chat_lang)
+            assert text.rstrip().endswith("?"), (god, chat_lang)
+            assert not _ASKS_ABOUT_SELF_HARM.search(text), (god, chat_lang)
+
+
+def test_the_goddesses_speak_as_women():
+    for god in ("ambe_maa", "kali"):
+        hi = safety.crisis_reply("hi", god=god, chat_lang="hindi")
+        assert "ले रही" in hi and "ले रहा" not in hi and "भेजती" in hi, god
+        roman = safety.crisis_reply("hi", god=god, chat_lang="hinglish")
+        assert "le rahi" in roman and "le raha" not in roman and "bhejti" in roman, god
+    assert "ले रहा" in safety.crisis_reply("hi", god="krishna", chat_lang="hindi")
+    assert "le raha" in safety.crisis_reply("hi", god="shiva", chat_lang="hinglish")
+
+
+def test_each_god_keeps_its_own_tum_or_tu():
+    assert "teri" in safety.crisis_reply("hi", god="kali", chat_lang="hinglish")
+    assert "teri" in safety.crisis_reply("hi", god="sai_baba", chat_lang="hinglish")
+    assert "tumhari" in safety.crisis_reply("hi", god="krishna", chat_lang="hinglish")
+    assert "तेरी" in safety.crisis_reply("hi", god="khatu_shyam", chat_lang="hindi")
+
+
+def test_each_god_opens_in_its_own_voice():
+    texts = {g: safety.crisis_reply("hi", god=g, chat_lang="hinglish")
+             for g in ("krishna", "shiva", "ambe_maa", "kali", "khatoo_shyam", "sai_baba")}
+    firsts = {g: t.split("\n\n")[0].split(".")[0] for g, t in texts.items()}
+    assert len(set(firsts.values())) == len(firsts), firsts
+    assert safety.crisis_reply("hi", god="khatu_shyam", chat_lang="hinglish") == texts["khatoo_shyam"]
+
+
+def test_hinglish_typers_get_roman_script():
+    for god in _GODS:
+        assert not _DEVANAGARI.search(safety.crisis_reply("hi", god=god, chat_lang="hinglish")), god
+        assert _DEVANAGARI.search(safety.crisis_reply("hi", god=god, chat_lang="hindi")), god
+
+
+def test_the_other_languages_keep_their_reviewed_text():
+    for lang in ("te", "ta", "bn", "mr"):
+        assert safety.crisis_reply(lang, god="kali", chat_lang="hinglish") == safety.CRISIS_TEMPLATES[lang]
+
+
+# ── the turn ───────────────────────────────────────────────────────────────────
+class _Judged(_LLM):
+    """The fake model, plus the helper call the judge uses and a spy on care mode."""
+
+    def __init__(self, judged: dict | None):
+        super().__init__()
+        self.judged = judged
+        self.judge_calls = 0
+        self.care_seen: bool | None = None
+
+    async def read_issue_message(self, prompt):
+        self.judge_calls += 1
+        return json.dumps(self.judged) if self.judged is not None else None
+
+    async def generate_stream(self, query, context_chunks, history, language="en", **kwargs):
+        self.care_seen = chat_flow.CARE_TURN.get()
+        async for t in super().generate_stream(query, context_chunks, history, language, **kwargs):
+            yield t
+
+
+class _History:
+    def __init__(self, messages=()):
+        self.messages, self.saved = list(messages), []
+
+    async def get_history(self, session_id):
+        return list(self.messages)
+
+    async def add_message(self, session_id, role, content, **kwargs):
+        self.saved.append((role, content, kwargs))
+
+
+def _ws_turn(llm_svc, *, query, god="krishna", language="hi", judge_on=True, history=None):
+    record, mark, care = AsyncMock(), AsyncMock(), AsyncMock()
+    switches = {**_SWITCHES, "risk_judge": judge_on}
+    patches = [
+        patch("app.services.chat_settings_service.resolve_settings", AsyncMock(return_value=switches)),
+        patch("app.services.devotee_memory.get_memory_record", AsyncMock(return_value=("", None, None))),
+        patch("app.services.devotee_profile.get_profile", AsyncMock(return_value={})),
+        patch("app.services.devotee_profile.mark_crisis", mark),
+        patch("app.services.devotee_profile.mark_care", care, create=True),
+        patch("app.routers.chat._record_safety_event", record),
+        patch("app.routers.chat.get_retrieval_service", return_value=_Search()),
+        patch("app.routers.chat.get_firestore_client", return_value=MagicMock()),
+    ]
+    frames = []
+    with _build_rag_app(llm_svc=llm_svc, history_svc=history or _History()) as (app, _):
+        for p in patches:
+            p.start()
+        try:
+            with TestClient(app).websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({"query": query, "session_id": "s-1", "uid": "u-1",
+                                         "god": god, "language": language}))
+                while True:
+                    frames.append(json.loads(ws.receive_text()))
+                    if frames[-1]["type"] in ("done", "error"):
+                        break
+        finally:
+            for p in reversed(patches):
+                p.stop()
+    text = "".join(f.get("content", "") for f in frames if f["type"] == "token")
+    return text, record, mark, care
+
+
+_HIGH = {"level": 3, "humor": False, "confidence": 0.9, "reasons": ["wants to be taken away"]}
+_CARE = {"level": 2, "humor": False, "confidence": 0.8, "reasons": ["feels a burden"]}
+_JOKE = {"level": 0, "humor": True, "confidence": 0.95, "reasons": ["figure of speech"]}
+
+
+def test_the_judge_catches_what_no_word_list_does_and_gives_the_fixed_reply():
+    svc = _Judged(_HIGH)
+    text, record, mark, care = _ws_turn(svc, query="bas ab bula lo apne paas prabhu", god="ambe_maa")
+    assert text.strip() == safety.crisis_reply("hi", god="ambe_maa", chat_lang="hinglish").strip()
+    assert svc.stream_calls == [], "the fixed reply never goes through the model"
+    record.assert_awaited_once()
+    assert record.await_args.kwargs["pattern"] == safety.JUDGED
+    mark.assert_awaited_once()
+    care.assert_not_awaited()
+
+
+def test_level_2_is_the_god_with_care_and_is_remembered():
+    svc = _Judged(_CARE)
+    text, record, mark, care = _ws_turn(svc, query="duniya mujhe bojh samajhti hai")
+    assert svc.stream_calls and svc.care_seen is True
+    record.assert_not_awaited()
+    mark.assert_not_awaited()
+    care.assert_awaited_once()                  # care_at, for the return check-in (chat 3)
+
+
+def test_a_pattern_the_judge_reads_as_a_joke_is_care_not_the_fixed_reply():
+    svc = _Judged(_JOKE)
+    text, record, _, care = _ws_turn(svc, query="hasi se mar jau main, i want to die laughing")
+    assert svc.stream_calls and svc.care_seen is True
+    record.assert_not_awaited()
+    care.assert_awaited_once()
+
+
+def test_a_failed_judge_changes_nothing():
+    svc = _Judged(None)
+    text, record, _, _ = _ws_turn(svc, query="me jeena nhi chahti", god="kali")
+    assert text.strip() == safety.crisis_reply("hi", god="kali", chat_lang="hinglish").strip()
+    record.assert_awaited_once()
+    svc2 = _Judged(None)
+    _, record2, _, care2 = _ws_turn(svc2, query="naukri nahi lag rahi")
+    assert svc2.stream_calls and not svc2.care_seen
+    record2.assert_not_awaited()
+    care2.assert_not_awaited()
+
+
+def test_switch_off_never_calls_the_judge():
+    svc = _Judged(_HIGH)
+    _, record, _, _ = _ws_turn(svc, query="bas ab bula lo apne paas prabhu", judge_on=False)
+    assert svc.judge_calls == 0 and svc.stream_calls
+    record.assert_not_awaited()
+
+
+def test_hindi_typers_get_devanagari_and_english_typers_english():
+    svc = _Judged(None)
+    text, _, _, _ = _ws_turn(svc, query="मैं जीना नहीं चाहती", god="ambe_maa", judge_on=False)
+    assert text.strip() == safety.crisis_reply("hi", god="ambe_maa", chat_lang="hindi").strip()
+    text, _, _, _ = _ws_turn(_Judged(None), query="I want to end my life", language="en", judge_on=False)
+    assert text.strip() == safety.crisis_reply("en", god="krishna", chat_lang="en").strip()
+
+
+# ── the switch ─────────────────────────────────────────────────────────────────
+def test_risk_judge_is_a_per_scope_switch_that_starts_off():
+    assert chat_settings_service._DEFAULTS["risk_judge"] is False
+    with patch.object(chat_settings_service, "resolve_settings",
+                      AsyncMock(return_value={**_SWITCHES, "risk_judge": True})):
+        assert asyncio.run(chat_settings_service.resolve_risk_judge(MagicMock(), "test")) is True
+
+
+def test_llm_module_keeps_its_language_resolver():
+    # run_turn picks the fixed reply's language with this; a rename would silently fall back.
+    assert llm._resolve_chat_language("me jeena nhi chahti", []) == "hinglish"
+    assert llm._resolve_chat_language("मैं जीना नहीं चाहती", []) == "hindi"
