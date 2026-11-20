@@ -67,8 +67,22 @@ SHIVA_KINDS = {  # [R-H35]
     "warning": "hells, the fate of sinners, punishment or condemnation of other paths",
     "narrative": "story events, who speaks to whom, the war with Ravana or the weapons given to Rama",
 }
+DEVI_MAHATMYA_KINDS = {  # [R-H51] Kali
+    "teaching": "something the Goddess says or promises that could comfort or guide a person today "
+                "(she protects those who remember her, she returns whenever evil rises, her care for devotees)",
+    "hymn": "praise of the Goddess, her names or a description of her form",
+    "ritual": "worship, offerings, animal or bali offerings, fire offerings or festivals",
+    "yoga_technique": "posture, breath or other body technique",
+    "place_list": "lists of names or places",
+    "transmission": "the merit of hearing or reciting this text (wealth, safety, no poverty) or who may hear it",
+    "warning": "hells, punishment or condemnation",
+    "narrative": "story events, who speaks to whom, her battle cries and taunts to the demons, "
+                 "her killing or devouring of them, or her vow about a husband",
+}
 ABOUT = {"gita v2": ("the Bhagavad Gita (Krishna teaching Arjuna)", GITA_KINDS),
-         "shiva gita": ("the Shiva Gita (Shiva teaching Rama)", SHIVA_KINDS)}
+         "shiva gita": ("the Shiva Gita (Shiva teaching Rama)", SHIVA_KINDS),
+         "devi mahatmya v2": ("the Devi Mahatmya (the Goddess's own words in her battles)", DEVI_MAHATMYA_KINDS),
+         "devi mahatmya hymns": ("the Devi Mahatmya (the gods' hymns to the Goddess)", DEVI_MAHATMYA_KINDS)}
 DEVI_ABOUT = ("the Devi Gita (the Goddess teaching Himavan)", KINDS)
 RS_PER_M_IN, RS_PER_M_OUT = 0.10 * 88, 0.40 * 88
 PLANNED_OUT_PER_VERSE = 20
