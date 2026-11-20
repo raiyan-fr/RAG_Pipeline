@@ -230,6 +230,17 @@ async def mark_crisis(db: AsyncClient, uid: str) -> None:
         logger.warning("crisis_hold_save_failed", uid=uid, error=str(exc))
 
 
+async def mark_care(db: AsyncClient, uid: str) -> None:
+    """[R-H69] A level-2 turn (the god answered with care and gave the number): care_at = now.
+    No hold; the return check-in (chat 3) reads it."""
+    if not uid:
+        return
+    try:
+        await _ref(db, uid).set({"care_at": datetime.now(timezone.utc)}, merge=True)
+    except Exception as exc:  # noqa: BLE001 — never break the reply
+        logger.warning("care_mark_save_failed", uid=uid, error=str(exc))
+
+
 def crisis_hold_on(profile: dict, now: datetime | None = None) -> bool:
     """True while the last crisis is younger than CRISIS_HOLD_HOURS."""
     at = (profile or {}).get("crisis_at")
