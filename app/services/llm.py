@@ -403,6 +403,9 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # Ganesh's Gita. Deliberately NO bare "gita"/"गीता": his Gita echoes the Bhagavad Gita, so only
     # "Ganesh Gita" forms may pass, or a Bhagavad Gita quote in his voice would survive the sanitizer.
     "ganesh gita": ("ganesh geeta", "ganesha gita", "गणेश गीता", "गणेशगीता"),
+    # [R-H35] Shiva's verse book. Same rule as Ganesh: no bare "gita"/"गीता", or a Bhagavad Gita
+    # quote in his voice would pass. "शिव गीता" also covers "श्री शिव गीता".
+    "shiva gita": ("shiv gita", "shiva geeta", "shiv geeta", "शिव गीता", "शिवगीता"),
 }
 
 
