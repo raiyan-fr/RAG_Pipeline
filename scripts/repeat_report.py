@@ -8,7 +8,8 @@ This makes that count repeatable and free (Firestore reads only, no model call).
 
 Reads god replies only, never user text. A chat's god comes from the RAG chat doc
 (harehare-ai chat_sessions/{sid}), else from the server's users/*/chat_sessions/{sid}.
-A chat with neither is a panel preview or QA test and is left out.
+A chat with neither is a panel preview or QA test and is left out, and so is any chat
+from runtime_config/test_accounts (the owner's and team's test phones, eval17-; R-H72).
 
 Usage:
     venv/bin/python -m scripts.repeat_report --since 2026-10-01 --until 2026-11-18
@@ -22,6 +23,7 @@ import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 
+from app.services import testers
 from scripts.replay_switches import _NOT_WORD, repeat_rate
 
 PROJECT = "harehare-d441a"
@@ -125,8 +127,14 @@ def god_report(chats: list[dict]) -> dict[str, dict]:
 
 # ── Firestore ─────────────────────────────────────────────────────────────────
 
-async def load(since: datetime, until: datetime) -> list[dict]:
-    """God replies in [since, until), grouped per chat, oldest first. Never user text."""
+def real_chats(chats: list[dict], accounts: testers.Accounts) -> list[dict]:
+    """Chats with a god (none = panel preview or QA test) from people who are not test accounts."""
+    return [c for c in chats if c["god"] and not testers.is_test(c["uid"], accounts)]
+
+
+async def load(since: datetime, until: datetime) -> tuple[list[dict], testers.Accounts]:
+    """God replies in [since, until), grouped per chat, oldest first, and the test accounts.
+    Never user text."""
     from google.cloud.firestore_v1 import AsyncClient  # noqa: PLC0415
 
     rag = AsyncClient(project=PROJECT, database=RAG_DB)
@@ -161,7 +169,7 @@ async def load(since: datetime, until: datetime) -> list[dict]:
         {"sid": sid, "uid": (meta.get(sid) or {}).get("uid"), "god": (meta.get(sid) or {}).get("god"),
          "replies": sorted(rs, key=lambda r: r["ts"])}
         for sid, rs in replies.items()
-    ]
+    ], await testers.load(rag)
 
 
 # ── entry point ───────────────────────────────────────────────────────────────
@@ -177,11 +185,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="last day + 1, UTC (exclusive)")
     args = ap.parse_args(argv)
 
-    chats = asyncio.run(load(_day(args.since), _day(args.until)))
-    real = [c for c in chats if c["god"]]
+    chats, accounts = asyncio.run(load(_day(args.since), _day(args.until)))
+    real = real_chats(chats, accounts)
     print(f"God replies {args.since} to {args.until} (exclusive): {len(real)} chats, "
           f"{len({c['uid'] for c in real if c['uid']})} people; "
-          f"{len(chats) - len(real)} chats without a god left out (panel/QA tests)")
+          f"{len(chats) - len(real)} chats left out (no god = panel/QA tests, or a test account)")
     print(f"{'god':<12}{'chats':>6}{'repeat':>8}{'verse':>7}{'top5':>7}{'practice':>10}  most given")
     rep = god_report(real)
     for god, r in sorted(rep.items(), key=lambda kv: -kv[1]["chats"]):
