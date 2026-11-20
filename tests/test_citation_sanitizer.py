@@ -938,3 +938,28 @@ class TestSSECorrectionEvent:
         types = [e["type"] for e in events]
         assert "correction" not in types
         assert "done" in types
+
+
+# [R-H51] Kali's two books share the title "Devi Mahatmya". Her hymns book ("devi mahatmya
+# hymns") holds the gods' and Brahma's hymns TO her; without a voice in the passage label the
+# model can't tell them from her own words and quotes a hymn as "Maine kaha" (report F7).
+def _verse(cid, chapter, verse, **meta):
+    return DocumentChunk(chunk_id=cid, doc_id="d", text="श्लोक", language="mul", chunk_index=0, char_start=0,
+                         char_end=1, metadata={"title": "Devi Mahatmya", "chapter": chapter, "verse": verse, **meta})
+
+
+def test_context_label_shows_a_hymns_voice():
+    from app.services.llm import LLMService
+    ctx = LLMService._build_context(None, [
+        _verse("h", "11", "24", speaker="the gods", voice="a hymn the gods sang to you, not your own words"),
+        _verse("o", "11", "54-55", speaker="Devi"),
+    ])
+    assert "Devi Mahatmya Ch.11 v.24 (a hymn the gods sang to you, not your own words):" in ctx
+    assert "Devi Mahatmya Ch.11 v.54-55:" in ctx                 # her own words: label unchanged
+
+
+def test_context_label_unchanged_without_a_voice():
+    # every other god's verse books carry only the god as speaker and no voice: today's label
+    from app.services.llm import LLMService
+    ctx = LLMService._build_context(None, [_verse("k", "2", "47", speaker="Krishna", addressed_to="Arjuna")])
+    assert "Devi Mahatmya Ch.2 v.47:\n" in ctx and "Krishna" not in ctx.split(":\n")[1].split("\n")[0]
