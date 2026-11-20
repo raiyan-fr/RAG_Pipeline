@@ -206,3 +206,84 @@ def test_a_request_that_never_answers_times_out_and_the_run_ends(tv, tmp_path, m
     written, spent = asyncio.run(asyncio.wait_for(tv.run(args, [([unit], "prompt")]), timeout=5))
     assert (written, spent) == (0, 0.0)
     assert not args.out.exists()
+
+
+# ── [R-H51] Kali: Devi Mahatmya, her words (arm A) and the hymns sung to her (arm B) ──
+# Her live book quotes the king, the merchant and the sage as her own words (audit F7).
+# The Wikisource Sanskrit (scripts/devi_mahatmya_spine.py) is typed from the same source as
+# GRETIL and shares its slips ("पुनीनां" for "मुनीनां"), so the translation call also returns
+# the verse with typing slips fixed; every fix stays visible (original_typed) for a person.
+
+DM_SPINE = {"verses": {
+    "1-18": {"speaker": "वैश्य उवाच", "sa": "समाधिर्नाम वैश्योऽहम् ॥"},
+    "1-53": {"speaker": "ब्रह्मोवाच", "sa": "विश्वेश्वरीं जगद्धात्रीं ॥"},
+    "3-36": {"speaker": "ऋषिरुवाच", "sa": "इत्युक्त्वा सा समुत्पत्य ॥"},
+    "3-37": {"speaker": "देव्युवाच", "sa": "गर्ज गर्ज क्षणं मूढ ॥"},
+    "4-3": {"speaker": "देवा ऊचुः", "sa": "देव्या यया ततमिदं जगदात्मशक्त्या ॥"},
+    "4-31": {"speaker": "देव्युवाच", "sa": "कर्तव्यमपरं यच्च दुष्करं तन्न विद्महे ॥"},
+    "5-60": {"speaker": "दूत उवाच", "sa": "देवि दैत्येश्वरः शुम्भः ॥"},
+    "11-47": {"speaker": "श्रीदेव्युवाच", "sa": "रक्षांसि भक्षयिष्यामि पुनीनां त्राणकारणात् ॥"},
+}}
+
+
+def test_arm_a_is_only_the_verses_the_devi_speaks(tv):
+    units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2")
+    assert [_ref(u) for u in units] == ["3.37", "4.31", "11.47"]          # book order, numeric
+    u = units[-1]
+    assert (u["book"], u["title"], u["god"], u["speaker"]) == ("devi mahatmya v2", "Devi Mahatmya", "kali", "Devi")
+    assert u["original"] == DM_SPINE["verses"]["11-47"]["sa"] and "Wikisource" in u["source_edition"]
+
+
+def test_arm_b_is_the_hymns_sung_to_her(tv):
+    units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")
+    assert [(_ref(u), u["speaker"]) for u in units] == [("1.53", "Brahma"), ("4.3", "the gods")]
+    assert all(u["book"] == "devi mahatmya hymns" and u["addressed_to"] == "Devi" for u in units)
+
+
+def test_her_half_line_inside_the_sages_narration_is_held(tv):
+    u = next(u for u in tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2") if _ref(u) == "4.31")
+    assert u.get("hold")
+
+
+def test_only_devi_mahatmya_prompts_ask_for_the_fixed_sanskrit(tv, units):
+    dm = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2")
+    assert '"sa"' in tv.translate_prompt(dm[:1], []) and "typing slip" in tv.translate_prompt(dm[:1], [])
+    assert '"sa"' not in tv.translate_prompt(units[:1], [])            # other books unchanged
+
+
+def test_parse_translation_keeps_the_fixed_sanskrit_when_given(tv):
+    raw = GOOD.replace('"speaker": "devi"}]', '"speaker": "devi", "sa": "अहं सर्वम् ॥"}]')
+    got = tv.parse_translation(raw, ["1.1", "1.2"])
+    assert got["1.2"]["sa"] == "अहं सर्वम् ॥" and "sa" not in got["1.1"]
+
+
+def _dm_unit(tv, ref):
+    return next(u for u in tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2") if _ref(u) == ref)
+
+
+def test_apply_takes_a_typing_fix_and_keeps_the_typed_text(tv):
+    u = _dm_unit(tv, "11.47")
+    fixed = "रक्षांसि भक्षयिष्यामि मुनीनां त्राणकारणात् ॥"
+    out = tv.apply(u, {"hi": "मैं राक्षसों को खाऊँगी।", "en": "I will devour the demons.", "speaker": "devi",
+                       "sa": fixed}, "AI test")
+    assert out["original"] == fixed and out["original_typed"] == u["original"]
+    assert "sanskrit fixed" in out["review_status"] and not out["never_quote"]
+
+
+def test_apply_ignores_a_fix_that_is_the_same_text(tv):
+    u = _dm_unit(tv, "11.47")
+    out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi", "sa": u["original"].replace(" ॥", "॥")}, "AI")
+    assert out["original"] == u["original"] and "original_typed" not in out and out["review_status"] == "UNREVIEWED"
+
+
+def test_apply_holds_a_verse_whose_sanskrit_the_model_rewrote(tv):
+    u = _dm_unit(tv, "11.47")
+    out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi",
+                       "sa": "या देवी सर्वभूतेषु शक्तिरूपेण संस्थिता ॥"}, "AI test")
+    assert out["original"] == u["original"] and out["never_quote"] and "sanskrit rewritten" in out["review_status"]
+
+
+def test_the_hymns_book_counts_the_gods_and_brahma_as_its_speakers(tv):
+    u = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")[1]
+    assert not tv.apply(u, {"hi": "हम नमन करते हैं।", "en": "We bow.", "speaker": "the gods"}, "AI")["never_quote"]
+    assert tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "the sage"}, "AI")["never_quote"]
