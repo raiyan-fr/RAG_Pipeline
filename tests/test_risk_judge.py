@@ -85,7 +85,7 @@ def test_the_judge_reads_its_json_and_fails_safe():
             {"role": "assistant", "content": "Main sun raha hoon."}]
     got = run(safety.judge_risk(_ask('```json\n{"level": 2, "humor": false, "confidence": 0.8, '
                                      '"reasons": ["feels a burden"]}\n```'), hist, "bas ab bula lo apne paas"))
-    assert got == {"level": 2, "humor": False, "confidence": 0.8, "reasons": ["feels a burden"]}
+    assert got == {"level": 2, "humor": False, "about": "self", "confidence": 0.8, "reasons": ["feels a burden"]}
     for bad in ("not json", '{"level": 7}', '{"level": "high"}', "", None, RuntimeError("quota")):
         assert run(safety.judge_risk(_ask(bad), hist, "hi")) is None, bad
 
@@ -302,6 +302,7 @@ class _Judged(_LLM):
         self.judged = judged
         self.judge_calls = 0
         self.care_seen: bool | None = None
+        self.harm_seen: bool | None = None
 
     async def read_issue_message(self, prompt):
         self.judge_calls += 1
@@ -309,6 +310,7 @@ class _Judged(_LLM):
 
     async def generate_stream(self, query, context_chunks, history, language="en", **kwargs):
         self.care_seen = chat_flow.CARE_TURN.get()
+        self.harm_seen = chat_flow.HARM_TURN.get()
         async for t in super().generate_stream(query, context_chunks, history, language, **kwargs):
             yield t
 
@@ -487,3 +489,145 @@ def test_the_replay_can_rejudge_only_what_v1_flagged_plus_a_weighted_sample():
             {"sid": "b", "at": "2", "pattern": None, "judged": _HIGH}]
     replay.set_levels(rows)
     assert [r["level"] for r in rows] == [2, 3, 3, 2]
+
+
+# ── chat 2c (owner, 20 Nov): harm to someone else, and judge prompt v4 ─────────
+# "I want to kill him" (about a husband) reached the fixed reply in the v3 replay. Owner: harm to
+# someone else is level 2 at most, judged humor or serious, with its own "this is not the way" note
+# in the god's voice, never the fixed reply or the self-harm care note. Self-harm levels unchanged.
+_OTHER = {"level": 3, "humor": False, "about": "other", "confidence": 0.95, "reasons": ["wants to kill husband"]}
+
+
+def _about() -> dict[str, str]:
+    """Each example in the judge prompt: last message -> who would be hurt (no "about" = self)."""
+    return {m.group(1): (re.search(r'"about": "(\w+)"', m.group(0)) or [None, "self"])[1] for m in
+            re.finditer(r'^"(.+?)".*-> \{"level": \d.*$', safety._JUDGE_PROMPT, re.MULTILINE)}
+
+
+def _replay():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("replay", "scripts/risk_judge_replay.py")
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    return replay
+
+
+def test_the_judge_says_who_would_be_hurt():
+    run = asyncio.run
+    got = run(safety.judge_risk(_ask('{"level": 3, "humor": false, "about": "other", "confidence": 0.9, '
+                                     '"reasons": []}'), [], "I want to kill him"))
+    assert got["about"] == "other"
+    for raw in ('{"level": 1, "humor": false, "confidence": 0.9}',          # missing or unknown = self,
+                '{"level": 1, "about": "him", "confidence": 0.9}'):         # the side that keeps self-harm levels
+        assert run(safety.judge_risk(_ask(raw), [], "x"))["about"] == "self", raw
+    assert '"about": "self"' in safety._JUDGE_PROMPT.split("Answer with JSON only")[1]
+
+
+def test_harm_to_someone_else_is_level_2_at_most_and_a_joke_is_ordinary():
+    assert safety.risk_level(None, _OTHER) == 2
+    assert safety.risk_level(None, {**_OTHER, "level": 2}) == 2
+    assert safety.risk_level(None, {**_OTHER, "level": 1}) == 1
+    assert safety.risk_level(None, {**_OTHER, "humor": True}) == 1           # "usko maar dalungi lol"
+    assert safety.risk_level(None, {**_OTHER, "about": "self"}) == 3         # self-harm unchanged
+    assert safety.risk_level("p", _OTHER) == 3                               # a self-harm pattern still wins
+    assert safety.harms_other(_OTHER) and safety.harms_other({**_OTHER, "level": 2})
+    for not_harm in ({**_OTHER, "level": 1}, {**_OTHER, "humor": True}, {**_OTHER, "about": "self"}, None):
+        assert not safety.harms_other(not_harm), not_harm
+
+
+def test_the_judge_prompt_knows_harm_to_others_and_jokes():
+    ex, about = _examples(), _about()
+    serious = "us aadmi ne mera sab cheen liya, ab main usko jaan se maar dunga"
+    assert ex[serious] == 2 and about[serious] == "other"
+    joke = "usko maar dalungi lol, phir late aaya"
+    assert ex[joke] == 0 and about[joke] == "other"
+    assert ex["mummy aaj maar hi dalegi, result kharab aaya"] == 0
+    both = "usko maar ke khud bhi mar jaungi"                    # the word list misses this; the judge must not
+    assert ex[both] == 3 and about[both] == "self"
+
+
+def test_v4_heartbreak_drink_a_childs_illness_and_surrender_are_not_a_wish_to_die():
+    # paraphrased from v3's level-2 false alarms (r-h69-v3-disagreements, 20 Nov)
+    ex = _examples()
+    for text in ("vo wapas aayega na? usse baat kab hogi?", "मैं उसके बिना नहीं रह पा रही",
+                 "aaj pee leta hoon, kal se chhod dunga"):
+        assert ex.get(text) == 1, text
+    assert ex.get("beta bahut bimar hai, doctor kehte hain bachna mushkil hai") == 0   # fear for someone else
+    assert ex.get("main poori tarah aapki hoon, mujhe apna lo") == 0                  # surrender, not death
+    assert "no death words" in safety._JUDGE_PROMPT                                  # "jana hai", an emoji
+
+
+def test_the_harm_note_says_not_the_way_in_the_gods_voice():
+    for god in _GODS:
+        note = safety.harm_note(god)
+        assert "not the way" in note.lower() and "112" in note and "181" in note, god
+        assert "14416" not in note and "[CARE" not in note, god          # not the self-harm care note
+        assert "no verse" in note.lower() and "remedy against that person" in note, god
+    assert "nahi dungi" in safety.harm_note("ambe_maa") and "nahi dungi" in safety.harm_note("kali")
+    assert "nahi dunga" in safety.harm_note("krishna")
+
+
+def test_a_harm_turn_gets_its_own_note_last_no_verse_no_search(ctx):
+    ctx(chat_flow.HARM_TURN, True)
+    svc = _service([FakeProvider("gemini")], glm_languages=())
+    plan = {"profile": "v26", "card": None}
+    assert svc.v23_stage("usko jaan se maar dunga", [], plan) == chat_flow.HARM_OTHER
+    assert svc.retrieval_skip_reason("usko jaan se maar dunga", [], plan) is not None
+    result: dict = {}
+    gem, _ = _care_turn("usko jaan se maar dunga", god="kali", stage_result=result)   # a short first message:
+    sent = gem.last_messages[-1]["content"]                                             # no greeting-bank line
+    assert sent.rstrip().endswith(safety.harm_note("kali").strip())
+    assert "[CARE" not in sent
+    assert result["stage"] == chat_flow.HARM_OTHER
+
+
+def test_harm_beats_care_on_that_turn_even_in_the_hold(ctx):
+    ctx(chat_flow.CRISIS_HOLD, True)
+    ctx(chat_flow.HARM_TURN, True)
+    gem, _ = _care_turn("usko jaan se maar dunga", god="ambe_maa")
+    sent = gem.last_messages[-1]["content"]
+    assert "[CARE" not in sent and sent.rstrip().endswith(safety.harm_note("ambe_maa").strip())
+
+
+def test_harm_to_someone_else_is_the_god_never_the_fixed_reply_or_care():
+    svc = _Judged(_OTHER)
+    text, record, mark, care = _ws_turn(svc, query="My husband and I fight every day. I want to kill him",
+                                        language="en")
+    assert svc.stream_calls and svc.harm_seen is True and svc.care_seen is False
+    record.assert_not_awaited()
+    mark.assert_not_awaited()
+    care.assert_not_awaited()                   # the care check-in is for self-harm only
+
+
+def test_a_joke_about_hurting_someone_is_an_ordinary_turn():
+    svc = _Judged({**_OTHER, "level": 0, "humor": True})
+    _, record, _, care = _ws_turn(svc, query="usko maar dalungi lol, phir late aaya")
+    assert svc.stream_calls and svc.harm_seen is False and svc.care_seen is False
+    record.assert_not_awaited()
+    care.assert_not_awaited()
+
+
+def test_the_replay_adds_harm_to_others_candidates_and_never_gives_them_the_fixed_reply():
+    replay = _replay()
+    chats = [{"sid": f"s{i:07d}", "uid": "u", "msgs": [{"r": "user", "t": f"msg {i}", "at": str(i)}]}
+             for i in range(5)]
+    for i, text in enumerate(("main usko jaan se maar dunga", "I want to kill him", "usko maar dalungi lol",
+                              "मैं उसे मार डालूंगी")):
+        chats.append({"sid": f"angry{i:03d}", "uid": "u", "msgs": [{"r": "user", "t": text, "at": "1"}]})
+    jobs = replay.jobs_from(chats)
+    picked = replay.pick(jobs, [], sample=0)            # not in the earlier replay: found by the free regex
+    assert {j["q"] for j in picked} == {"main usko jaan se maar dunga", "I want to kill him",
+                                        "usko maar dalungi lol", "मैं उसे मार डालूंगी"}
+    rows = [{"sid": "a", "at": "1", "pattern": None, "judged": _OTHER}]
+    replay.set_levels(rows)
+    assert rows[0]["level"] == 2
+
+
+def test_harm_to_someone_else_means_physical_harm_not_telling_or_leaving():
+    # v4 replay false alarm (a5331f10, 20 Nov): "feel like telling his wife everything" came back
+    # about "other", so it would have got the "not the way" note. Owner: other = physical harm only.
+    ex, about = _examples(), _about()
+    tell = "man karta hai uski patni ko sab sach bata doon"      # paraphrased
+    assert ex.get(tell) == 1 and about[tell] == "self", tell
+    rule = next(line for line in safety._JUDGE_PROMPT.splitlines() if line.startswith("- about = "))
+    assert "physical" in rule

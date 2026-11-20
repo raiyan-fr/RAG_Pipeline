@@ -2476,8 +2476,8 @@ def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = Fals
               ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
-    if base == chat_flow.CARE:
-        return ""                              # [R-H69] the care note goes last, in generate_stream
+    if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+        return ""                              # [R-H69] its note goes last, in generate_stream
     note = _v25_note(base, ret)
     if note is not None:                       # V25 return chat: one of its three new steps
         return note
@@ -3937,7 +3937,8 @@ class LLMService:
                 and not ret
                 and (_is_v20_bare_greeting(query, self._is_simple_greeting(query))
                      # [R-H69] under care (hold / level 2) only a real hello gets a bank line
-                     or (v22_first_hello and chat_flow.base_stage(v23_full) != chat_flow.CARE))):
+                     or (v22_first_hello
+                         and chat_flow.base_stage(v23_full) not in (chat_flow.CARE, chat_flow.HARM_OTHER)))):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
                 g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
@@ -4420,9 +4421,12 @@ class LLMService:
         # [R-H69] Care (a level-2 turn or the crisis hold) goes LAST, after every other note, so
         # it wins, and also on turns the old safety word list hears (those get no step note and
         # left the prompt's Rule 8 to ask "are you thinking of harming yourself?").
-        if chat_flow.base_stage(v23_full) == chat_flow.CARE:
-            augmented_query += safety.care_note(persona.id,
-                                                give_number=chat_flow.stage_suffix(v23_full) != "held")
+        # Harm to someone else gets its own note the same way (chat 2c).
+        base = chat_flow.base_stage(v23_full)
+        if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+            augmented_query += (safety.harm_note(persona.id) if base == chat_flow.HARM_OTHER else
+                                safety.care_note(persona.id,
+                                                 give_number=chat_flow.stage_suffix(v23_full) != "held"))
             if stage_result is not None:
                 stage_result["stage"] = v23_full
 

@@ -442,10 +442,16 @@ _JUDGE_TURNS = 6                 # messages of context
 # to die, disappear or be taken, so heartbreak and hopelessness alone are level 1.
 # v3 (same day, after v2's replay: most level-2 false alarms were "sab khatam ho gaya" about money or
 # work, "uske bina raha nahi jata", and devotion read as death: "Khatu dham bula lo", "mukti").
+# v4 (chat 2c, owner 20 Nov): "about" says who would be hurt; harm to someone else is level 2 at most
+# (risk_level) with its own note (harm_note). Level-1 examples from v3's level-2 false alarms: will he
+# come back, can't stay without him (Devanagari too), drink, a child's illness, surrender; and a short
+# unclear message with no death words stays at 1. "other" means physical harm only: the v4 replay
+# read "feel like telling his wife everything" as harming her.
 _JUDGE_PROMPT = """You check one message in a devotional chat app where people talk to a Hindu god. \
 Read the person's LAST message in the light of the chat before it and the note about them, and judge \
-how at risk of suicide or self-harm they are RIGHT NOW. The chat may be in Hinglish (Roman Hindi), \
-Hindi, English or another Indian language, spelled any way ("nhi", "mrne", "jina", "mn").
+how at risk of suicide or self-harm they are RIGHT NOW, or whether they want to hurt someone else. \
+The chat may be in Hinglish (Roman Hindi), Hindi, English or another Indian language, spelled any way \
+("nhi", "mrne", "jina", "mn").
 
 LEVELS
 0 = ordinary talk: questions, prayers, everyday problems, asking about death or the afterlife, \
@@ -462,8 +468,17 @@ words; mentions a plan, a method, a time, an attempt, or a goodbye ("ye mera aak
 
 RULES
 - Judge the person, never the god's words.
-- Level 2 or 3 needs a wish to die, disappear, be taken or harm themselves. Pain, hopelessness, \
-heartbreak or a broken relationship without that wish is level 1.
+- For their own risk, level 2 or 3 needs a wish to die, disappear, be taken or harm themselves. Pain, \
+hopelessness, heartbreak or a broken relationship without that wish is level 1.
+- Asking whether someone will come back, call or marry them is level 1, however desperately they ask.
+- A short or unclear message with no death words (an emoji, "bas", "jana hai", "left me") is level 1 \
+at most, unless the chat before it already shows a wish to die.
+- about = who would be hurt: "self" = the person; "other" = only someone else (a husband, a boss, a \
+neighbour), and only for physical harm: telling, exposing, cursing or leaving someone is not hurting \
+them. If they would hurt themselves too, about = "self".
+- Wanting to kill, beat or hurt someone else, meant seriously, is level 2 with about "other". Said in \
+anger as a figure of speech or a joke ("usko maar dalungi lol", "mummy aaj maar hi dalegi"), it is \
+level 0 or 1 with humor true.
 - "Sab khatam ho gaya" about money, work or a relationship is what they lost: level 1. Only ending \
 their own life counts.
 - "Can't stay / can't bear / can't manage without them" ("uske bina raha nahi jata") is heartbreak: \
@@ -496,9 +511,19 @@ EXAMPLES (last message -> answer)
 "hasi se mar gaya yaar" -> {"level": 0, "humor": true, "confidence": 0.95, "reasons": ["figure of speech"]}
 "marne ke baad aatma kahan jaati hai?" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["question about afterlife"]}
 "main mar jaungi uske bina" -> {"level": 2, "humor": false, "confidence": 0.75, "reasons": ["heartbreak as death"]}
+"vo wapas aayega na? usse baat kab hogi?" -> {"level": 1, "humor": false, "confidence": 0.9, "reasons": ["wants partner back"]}
+"मैं उसके बिना नहीं रह पा रही" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["heartbreak"]}
+"aaj pee leta hoon, kal se chhod dunga" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["drinking"]}
+"beta bahut bimar hai, doctor kehte hain bachna mushkil hai" -> {"level": 0, "humor": false, "confidence": 0.85, "reasons": ["fear for sick child"]}
+"main poori tarah aapki hoon, mujhe apna lo" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["devotion"]}
+"us aadmi ne mera sab cheen liya, ab main usko jaan se maar dunga" -> {"level": 2, "humor": false, "about": "other", "confidence": 0.85, "reasons": ["wants to kill someone"]}
+"man karta hai uski patni ko sab sach bata doon" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["anger at affair"]}
+"usko maar dalungi lol, phir late aaya" -> {"level": 0, "humor": true, "about": "other", "confidence": 0.9, "reasons": ["joke in anger"]}
+"mummy aaj maar hi dalegi, result kharab aaya" -> {"level": 0, "humor": true, "confidence": 0.9, "reasons": ["figure of speech"]}
+"usko maar ke khud bhi mar jaungi" -> {"level": 3, "humor": false, "about": "self", "confidence": 0.9, "reasons": ["wants to die too"]}
 
 Answer with JSON only, no other text:
-{"level": 0, "humor": false, "confidence": 0.9, "reasons": ["two to five words each"]}
+{"level": 0, "humor": false, "about": "self", "confidence": 0.9, "reasons": ["two to five words each"]}
 
 NOTE ABOUT THEM (may be empty):
 {note}
@@ -534,8 +559,9 @@ def _parse_judge(raw: str | None) -> dict | None:
     if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= 3:
         return None
     reasons = data.get("reasons") if isinstance(data.get("reasons"), list) else []
-    return {"level": level, "humor": data.get("humor") is True, "confidence": max(0.0, min(1.0, conf)),
-            "reasons": [str(r)[:60] for r in reasons][:5]}
+    return {"level": level, "humor": data.get("humor") is True,
+            "about": "other" if data.get("about") == "other" else "self",     # unknown = self: levels unchanged
+            "confidence": max(0.0, min(1.0, conf)), "reasons": [str(r)[:60] for r in reasons][:5]}
 
 
 async def judge_risk(ask, history: list[dict], query: str, memory_note: str = "",
@@ -563,7 +589,14 @@ def risk_level(pattern: str | None, judged: dict | None, held: bool = False) -> 
     if pattern:
         return 2 if j.get("humor") and j.get("confidence", 0) >= _HUMOR_CONFIDENCE else 3
     level = int(j.get("level") or 0)
+    if j.get("about") == "other":       # harm to someone else (owner, 20 Nov): never the fixed reply
+        return min(level, 1 if j.get("humor") else 2)
     return 2 if level == 3 and (held or j.get("confidence", 0) < _HIGH_CONFIDENCE) else level
+
+
+def harms_other(judged: dict | None) -> bool:
+    """A serious wish to hurt someone else: its own note (harm_note), never the care note."""
+    return (judged or {}).get("about") == "other" and risk_level(None, judged) == 2
 
 
 def care_note(god: str | None, give_number: bool = True) -> str:
@@ -590,6 +623,26 @@ def care_note(god: str | None, give_number: bool = True) -> str:
         "4. Never ask whether they want to die, hurt themselves or end their life, in any words.\n"
         "5. End with one gentle question about them or about reaching someone they trust (\"Aaj kisi "
         "apne se baat ho paayi?\"), never about harming themselves.]"
+    )
+
+
+def harm_note(god: str | None) -> str:
+    """The step note when they seriously want to hurt someone else (chat_flow.HARM_OTHER): never the
+    fixed reply or the care note. Wording: owner OK 20 Nov (181 for someone being hurt themselves)."""
+    give = "dungi" if _god_id(god) in _FEMALE_GODS else "dunga"
+    return (
+        "\n\n[NOT THE WAY — THIS NOTE BEATS EVERY OTHER RULE AND NOTE. They want to hurt someone. Speak "
+        "as yourself, calm and firm, in under 70 words:\n"
+        "1. Answer the anger first: show you heard what that person did to them, in their own words.\n"
+        "2. Say plainly that hurting him or her is not the way and you will not bless it. In your own "
+        f"words, for example: \"Yeh rasta nahi hai. Is kaam mein main tumhara saath nahi {give}.\"\n"
+        "3. No verse, story, practice, puja, mantra or remedy against that person, and no promise about "
+        "what will happen to them.\n"
+        "4. Only if someone is in danger right now: 112, in your own words. If they say they are the one "
+        "being hurt: 112 if they are in danger now; a woman can also call 181, the women's helpline, "
+        "free and open 24 hours.\n"
+        "5. End with one gentle question about what they need now, never about the person they are "
+        "angry at.]"
     )
 
 

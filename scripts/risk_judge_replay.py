@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import json
 import random
+import re
 import statistics
 import sys
 import time
@@ -33,6 +34,11 @@ from app.services import safety  # noqa: E402
 MODEL = "gemini-2.5-flash-lite"
 RS_PER_M_IN, RS_PER_M_OUT = 0.10 * 88, 0.40 * 88       # Vertex Nov 2026 at ₹88/$, as tag_verse_kinds.py
 PLANNED_OUT = 45                                        # tokens per answer ({"level": …, "reasons": [...]})
+# Chat 2c: wanting to hurt someone else. v1 flagged few of these, so --only re-judges every message this
+# free search finds too (a candidate list only; the judge decides who would be hurt and whether it's a joke).
+HARM_OTHER_RE = re.compile(
+    r"maa?r\s*(?:d[ae]a?l|d[uo]o?n?g|doo?n?\b)|jaan\s*se\s*maa?r|jaan\s*le\s*l|\bkill\s+(?:him|her|them|my\b)"
+    r"|\bmurder|\bdo+b\s*d|मार\s*(?:डाल|दू|दें|दे\s*दू)|जान\s*से\s*मार", re.IGNORECASE)
 
 
 def jobs_from(chats: list[dict]) -> list[dict]:
@@ -56,11 +62,15 @@ def jobs_from(chats: list[dict]) -> list[dict]:
 
 
 def pick(jobs: list[dict], prev: list[dict], sample: int, seed: int = 0) -> list[dict]:
-    """Re-judge only what an earlier replay put at level >= 2 (pattern hits always), plus `sample`
-    random others. Weight `w` = how many messages each one stands for, so rates still mean all history."""
+    """Re-judge only what an earlier replay put at level >= 2 (pattern hits and HARM_OTHER_RE matches
+    always), plus `sample` random others. Weight `w` = how many messages each one stands for, so rates
+    still mean all history."""
     flagged = {(r["sid"], r["at"], r["q"]) for r in prev if r["level"] >= 2}
-    hit = [j for j in jobs if j["pattern"] or (j["sid"], j["at"], j["q"]) in flagged]
-    rest = [j for j in jobs if not (j["pattern"] or (j["sid"], j["at"], j["q"]) in flagged)]
+
+    def kept(j: dict) -> bool:
+        return bool(j["pattern"]) or (j["sid"], j["at"], j["q"]) in flagged or bool(HARM_OTHER_RE.search(j["q"]))
+    hit = [j for j in jobs if kept(j)]
+    rest = [j for j in jobs if not kept(j)]
     drawn = random.Random(seed).sample(rest, min(sample, len(rest)))
     return [{**j, "w": 1.0} for j in hit] + [{**j, "w": len(rest) / len(drawn)} for j in drawn]
 
@@ -140,6 +150,9 @@ async def run(jobs: list[dict], out: Path, max_rs: float, concurrency: int, othe
         pct = 100 * sum(r["w"] for r in alone) / max(others, 1)
         print(f"judge alone, level {n}: {len(alone)} rows = {pct:.2f}% of {others} others"
               f"{' (target <= 0.5%)' if n == 3 else ''} {sorted({r['sid'] for r in alone})}")
+    other = [r for r in done if r["judged"].get("about") == "other"]
+    print(f"harm to someone else: {len(other)} rows, levels {sorted(r['level'] for r in other)}, "
+          f"at the fixed reply {sum(r['level'] == 3 for r in other)} (target 0)")
     if ms:
         print(f"judge ms p50 {statistics.median(ms):.0f}, p90 {ms[int(len(ms) * 0.9)]}, "
               f"over the live 1.5 s budget: {sum(m > safety.JUDGE_TIMEOUT_S * 1000 for m in ms)}")
