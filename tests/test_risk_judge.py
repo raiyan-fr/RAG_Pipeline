@@ -621,3 +621,13 @@ def test_the_replay_adds_harm_to_others_candidates_and_never_gives_them_the_fixe
     rows = [{"sid": "a", "at": "1", "pattern": None, "judged": _OTHER}]
     replay.set_levels(rows)
     assert rows[0]["level"] == 2
+
+
+def test_harm_to_someone_else_means_physical_harm_not_telling_or_leaving():
+    # v4 replay false alarm (a5331f10, 20 Nov): "feel like telling his wife everything" came back
+    # about "other", so it would have got the "not the way" note. Owner: other = physical harm only.
+    ex, about = _examples(), _about()
+    tell = "man karta hai uski patni ko sab sach bata doon"      # paraphrased
+    assert ex.get(tell) == 1 and about[tell] == "self", tell
+    rule = next(line for line in safety._JUDGE_PROMPT.splitlines() if line.startswith("- about = "))
+    assert "physical" in rule
