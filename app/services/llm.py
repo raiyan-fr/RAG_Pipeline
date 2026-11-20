@@ -4708,6 +4708,9 @@ class LLMService:
             if khatu_hold and v20_state["held"]:
                 checked, report = khatu_teachings.fix_reply("".join(v20_state["held"]), chat_lang)
                 logger.info("v21_khatu_quote", result=report)
+                cid = khatu_teachings.quoted_chunk_id(report, context_chunks)   # [R-M53]
+                if stage_result is not None and cid:
+                    stage_result["quoted_chunk_id"] = cid
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
             if verse_hold and v20_state["held"]:
                 passages = [c.text for c in (context_chunks or [])]
