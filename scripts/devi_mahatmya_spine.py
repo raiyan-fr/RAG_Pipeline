@@ -18,6 +18,8 @@ Output: data/translated_corpus/kali/devi_mahatmya/sanskrit_verses.json
 for scripts/translate_verses.py --book "devi mahatmya v2" (her words) / "devi mahatmya hymns".
 data/ is not in git: back the file up to GCS with the units.
 
+Needs `pip install indic-transliteration` (scripts only; not in the server image).
+
 Usage:
     venv/bin/python -m scripts.devi_mahatmya_spine --fetch     # download the 3 pages, then parse
     venv/bin/python -m scripts.devi_mahatmya_spine             # parse the pages already downloaded
