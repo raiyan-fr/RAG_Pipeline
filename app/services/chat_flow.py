@@ -62,11 +62,18 @@ CRISIS_HOLD: ContextVar[bool] = ContextVar("crisis_hold", default=False)
 # which used to get OPEN ("affirm another puja") and let the god promise "sab theek ho jayega".
 CARE = "care"
 CARE_TURN: ContextVar[bool] = ContextVar("care_turn", default=False)
+# [R-H69] Harm to someone else, meant seriously (owner, 20 Nov): the god answers the anger and says
+# plainly this is not the way (safety.harm_note); never the fixed reply or the care note. Per turn.
+HARM_OTHER = "harm_other"
+HARM_TURN: ContextVar[bool] = ContextVar("harm_turn", default=False)
 
 
 def care_stage(history: list[dict]) -> str | None:
     """CARE for this reply, "care:held" when one of the god's last two replies already gave the
-    number (so it is not repeated every turn), or None = no care this turn."""
+    number (so it is not repeated every turn), HARM_OTHER on a harm-to-others turn (it beats the
+    hold for that turn), or None = neither."""
+    if HARM_TURN.get():
+        return HARM_OTHER
     replies = [m for m in history if m.get("role") == "assistant"]
     if not (CARE_TURN.get() or _session_flagged(replies)):
         return None
