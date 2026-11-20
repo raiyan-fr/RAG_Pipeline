@@ -34,13 +34,19 @@ PUBLISHED = ("personality of godhead", "living entity", "living entities", "devo
 _MARKER = re.compile(r"\|\||॥")
 _EN_END = re.compile(r"[.!?][\"'”’)]*$")
 _HI_END = re.compile(r"[।॥.!?][\"'”’)]*$")
+_ELLIPSIS_END = re.compile(r"(?:\.\.\.|…)[\"'”’)]*$")   # the translation's "runs on" mark
+_ELLIPSIS_START = re.compile(r"^(?:\.\.\.|…)")
 LENGTH_BAND = {"en/hi": (0.6, 1.6), "en/sanskrit": (0.4, 2.5)}   # x the book's median
 MIN_FOR_LENGTH = 20   # fewer units: no usable median
 
 
+def _ends(text: str, end: re.Pattern) -> bool:
+    return bool(end.search(text)) and not _ELLIPSIS_END.search(text)
+
+
 def ends_sentence(u: dict) -> bool:
     """Both meanings end a sentence (a verse that doesn't continues into the next one)."""
-    return bool(_EN_END.search(str(u.get("en") or "").strip()) and _HI_END.search(str(u.get("hi") or "").strip()))
+    return _ends(str(u.get("en") or "").strip(), _EN_END) and _ends(str(u.get("hi") or "").strip(), _HI_END)
 
 
 def check_unit(u: dict) -> list[str]:
@@ -61,9 +67,9 @@ def check_unit(u: dict) -> list[str]:
         flags.append(f"published phrase: {', '.join(found)}")
     if _MARKER.search(en):
         flags.append("verse marker in en")
-    if en and (not _EN_END.search(en) or en[0].islower()):
+    if en and (not _ends(en, _EN_END) or en[0].islower() or _ELLIPSIS_START.match(en)):
         flags.append(f"fragment en: …{en[-25:]}")
-    if hi and not _HI_END.search(hi):
+    if hi and (not _ends(hi, _HI_END) or _ELLIPSIS_START.match(hi)):
         flags.append(f"fragment hi: …{hi[-20:]}")
     return flags
 

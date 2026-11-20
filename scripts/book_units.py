@@ -209,6 +209,13 @@ def ganesh_units(pages: list[dict], clean: list[dict]) -> list[dict]:
     return units
 
 
+def _joined(run: list[dict], key: str) -> str:
+    """The run's meanings in order, without the "..." the translation put at each joint."""
+    last = len(run) - 1
+    parts = [re.sub(r"\s*(?:\.\.\.|…)\s*$", "", u[key]) if i < last else u[key] for i, u in enumerate(run)]
+    return " ".join(re.sub(r"^\s*(?:\.\.\.|…)\s*", "", t) if i else t for i, t in enumerate(parts))
+
+
 def join_sentences(units: list[dict]) -> list[dict]:
     """[R-H67] A sentence translated over several verses becomes one passage ("6-7"), so a god never
     quotes half of it. Joins only consecutive stored verses of one chapter, at most MAX_LINES."""
@@ -221,7 +228,7 @@ def join_sentences(units: list[dict]) -> list[dict]:
             first, last = run[0], run[-1]
             joined = {**first, "verse": f"{first['verse']}-{last['verse']}",
                       "original": "\n".join(u["original"] for u in run),
-                      "hi": " ".join(u["hi"] for u in run), "en": " ".join(u["en"] for u in run),
+                      "hi": _joined(run, "hi"), "en": _joined(run, "en"),
                       "kind": Counter(u.get("kind") for u in run).most_common(1)[0][0]}
             if first.get("iast"):
                 joined["iast"] = "\n".join(u.get("iast", "") for u in run)
