@@ -948,7 +948,7 @@ async def test_practice_reply_in_hinglish_with_the_tu_gods(env):
 @pytest.mark.asyncio
 async def test_practice_reply_in_hindi(env):
     out, _, _ = await _practice(frame=_frame(), lang="hi")
-    assert "शुरू करने से पहले, देखो अभी तुम कहाँ खड़े हो:" in out and out.endswith("तुम्हें कैसा लगा।")
+    assert "शुरू करने से पहले, देखो अभी तुम कहाँ खड़े हो:" in out and out.endswith(astro_text.come_back_line("hi"))
     assert "- चंद्र: वृषभ राशि, कृत्तिका नक्षत्र, अग्नि देव का नक्षत्र, पवित्र अग्नि। यह रुकावट को जला देता है।" in out
 
 
