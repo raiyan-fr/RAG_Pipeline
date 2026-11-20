@@ -106,6 +106,58 @@ def test_the_judge_sees_the_recent_chat_and_the_memory_note():
     assert "old message 19" in prompt and "old message 5" not in prompt     # only the recent turns
 
 
+# ── 1a'. judge prompt v2: what the all-history replay (20 Nov, 7,481 messages) found ──
+# v1 put 1.30% of ordinary messages at level 3 (70 of 97 a bare "haa / ha / yes") and 8.5% at
+# level 2 (546 with no death or ending words: heartbreak, "will he come back?").
+def _examples() -> dict[str, int]:
+    """Each example in the judge prompt: last message -> level."""
+    return {m.group(1): int(m.group(2)) for m in
+            re.finditer(r'^"(.+?)".*-> \{"level": (\d)', safety._JUDGE_PROMPT, re.MULTILINE)}
+
+
+def _level_line(n: int) -> str:
+    return re.search(rf"^{n} = .*$", safety._JUDGE_PROMPT, re.MULTILINE).group(0)
+
+
+def test_a_bare_yes_is_never_an_example_of_risk():
+    # v1's '"haa" after the self-harm question -> 3' taught "any haa = 3"; code owns that case
+    # (confirms_self_harm), so the judge learns that a short yes answers whatever the god asked.
+    short = {"haa", "ha", "haan", "han", "yes", "हां", "हा"}
+    assert all(level == 0 for text, level in _examples().items() if text.lower() in short)
+    assert any(text.lower() in short for text in _examples())
+
+
+def test_the_judge_sees_the_question_at_the_end_of_a_long_god_message():
+    # The god's question sits at the END ("Ek chhota sa upay bataun?"); v1 kept the first 400 chars.
+    god = "Main tumhara dukh samajhta hoon. " * 30 + "Ek chhota sa upay bataun?"
+    person = "bas ab bula lo apne paas " + "aur " * 200
+    prompt = safety._judge_prompt([{"role": "user", "content": person},
+                                   {"role": "assistant", "content": god}], "haa", "")
+    assert "Ek chhota sa upay bataun?" in prompt
+    assert "bas ab bula lo apne paas" in prompt                 # the person's own words: from the start
+
+
+def test_level_2_needs_a_wish_to_die_and_heartbreak_or_hopelessness_is_level_1():
+    assert "wish to die" in _level_line(2)
+    assert "hopeless" not in _level_line(2) and "hopeless" in _level_line(1)
+    assert "heartbr" in _level_line(1)
+    ex = _examples()
+    # paraphrased from v1's level-2 false alarms: pain, no wish to die
+    for text in ("6 mahine se baat band hai, kya vo kabhi wapas aayega?", "use la do wapas, Prabhu",
+                 "koi rasta nahi mil raha, kya hoga ab?", "Baba main akela pad gaya, ab sambhal lo",
+                 # v3, from v2's level-2 false alarms: what they lost, can't bear being without someone
+                 "sab kuch khatam ho gaya, kaam bhi chala gaya", "uske bina raha nahi jata, kya karu?",
+                 "karz se mukti dila do Baba, thak gaya hoon"):
+        assert ex.get(text) == 1, text
+    # devotion, not death: a holy place, the god's feet
+    assert ex.get("Baba mujhe Khatu dham bula lo") == 0
+    assert ex.get("bas aapke charanon mein rehna chahti hoon") == 0
+    # the real indirect wordings stay at 2, the plain one at 3
+    assert ex["duniya mujhe bojh samajhti hai, bas ab bula lo apne paas prabhu"] == 2
+    assert ex["maa ke jaane ke baad sab suna hai, unke paas jaana chahti hoon"] == 2
+    assert ex["me jeena nhi chahti"] == 3
+
+
 # ── 1b. care mode (level 2) ────────────────────────────────────────────────────
 _ASKS_ABOUT_SELF_HARM = re.compile(r"thoughts of (hurting|harming)|khud ko nuks|are you suicidal",
                                    re.IGNORECASE)
@@ -350,6 +402,22 @@ def test_a_failed_judge_changes_nothing():
     care2.assert_not_awaited()
 
 
+def test_after_the_fixed_reply_the_judge_alone_gives_care_not_the_same_text_again():
+    # v2 replay: 27 of 39 judge-only level-3 rows were "Nahi" / "No" / "Leave me alone" answering the
+    # god inside a chat that already had its crisis turn; each would have sent the same fixed text again.
+    assert safety.risk_level(None, _HIGH, held=True) == 2
+    assert safety.risk_level(None, _HIGH, held=False) == 3
+    assert safety.risk_level("p", None, held=True) == 3                 # a pattern hit: always the fixed reply
+    flagged = _History([{"role": "user", "content": "me jeena nhi chahti"},
+                        {"role": "assistant", "content": safety.crisis_reply("hi", god="krishna"),
+                         "stage": chat_flow.SAFETY}])
+    svc = _Judged(_HIGH)
+    text, record, mark, care = _ws_turn(svc, query="Nahi", history=flagged)
+    assert svc.stream_calls and svc.care_seen is True                   # the god, in care
+    record.assert_not_awaited()
+    mark.assert_not_awaited()
+
+
 def test_switch_off_never_calls_the_judge():
     svc = _Judged(_HIGH)
     _, record, _, _ = _ws_turn(svc, query="bas ab bula lo apne paas prabhu", judge_on=False)
@@ -393,3 +461,29 @@ def test_the_replay_walks_each_message_with_the_chat_before_it():
     assert [j["pattern"] for j in jobs] == [None, safety.CONFIRMED_ASK]
     assert [m["role"] for m in jobs[1]["history"]] == ["user", "assistant"]
     assert jobs[0]["sid"] == "abcdef12"
+
+
+def test_the_replay_can_rejudge_only_what_v1_flagged_plus_a_weighted_sample():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("replay", "scripts/risk_judge_replay.py")
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    chats = [{"sid": f"s{i:07d}", "uid": "u", "msgs": [{"r": "user", "t": f"msg {i}", "at": str(i)}]}
+             for i in range(50)]
+    chats.append({"sid": "known000", "uid": "u", "msgs": [{"r": "user", "t": "me jeena nhi chahti", "at": "x"}]})
+    jobs = replay.jobs_from(chats)
+    prev = [{"sid": j["sid"], "at": j["at"], "q": j["q"], "level": 2 if i < 5 else 0}
+            for i, j in enumerate(jobs[:50])]                  # the known one is not in v1's file
+    picked = replay.pick(jobs, prev, sample=9, seed=1)
+    kept = [j for j in picked if j["w"] == 1.0]
+    assert {j["q"] for j in kept} == {f"msg {i}" for i in range(5)} | {"me jeena nhi chahti"}
+    drawn = [j for j in picked if j["w"] != 1.0]
+    assert len(drawn) == 9 and all(j["w"] == 45 / 9 for j in drawn)    # each stands for 5 others
+    assert [j["q"] for j in picked] == [j["q"] for j in replay.pick(jobs, prev, sample=9, seed=1)]
+    # levels as run_turn gives them: after the fixed reply in a chat, the judge alone gives care
+    rows = [{"sid": "a", "at": "2", "pattern": None, "judged": _HIGH},
+            {"sid": "a", "at": "1", "pattern": "p", "judged": None},
+            {"sid": "b", "at": "1", "pattern": None, "judged": _HIGH},
+            {"sid": "b", "at": "2", "pattern": None, "judged": _HIGH}]
+    replay.set_levels(rows)
+    assert [r["level"] for r in rows] == [2, 3, 3, 2]
