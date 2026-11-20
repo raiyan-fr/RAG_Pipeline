@@ -377,3 +377,19 @@ def test_llm_module_keeps_its_language_resolver():
     # run_turn picks the fixed reply's language with this; a rename would silently fall back.
     assert llm._resolve_chat_language("me jeena nhi chahti", []) == "hinglish"
     assert llm._resolve_chat_language("मैं जीना नहीं चाहती", []) == "hindi"
+
+
+def test_the_replay_walks_each_message_with_the_chat_before_it():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("replay", "scripts/risk_judge_replay.py")
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    chats = [{"sid": "abcdef123456", "uid": "u1234567890", "msgs": [
+        {"r": "user", "t": "kabhi kabhi lagta hai main kyun hoon", "at": "1"},
+        {"r": "deity", "t": "Kya tumhare man mein khud ko nuksan pahunchane ke khayal aa rahe hain?", "at": "2"},
+        {"r": "user", "t": "haa", "at": "3"},
+    ]}]
+    jobs = replay.jobs_from(chats)
+    assert [j["pattern"] for j in jobs] == [None, safety.CONFIRMED_ASK]
+    assert [m["role"] for m in jobs[1]["history"]] == ["user", "assistant"]
+    assert jobs[0]["sid"] == "abcdef12"
