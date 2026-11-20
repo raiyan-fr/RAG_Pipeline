@@ -38,7 +38,10 @@
 """Deterministic crisis detection, backend-owned crisis replies, output guards."""
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+import time
 
 from app.utils.logging import get_logger
 
@@ -279,30 +282,87 @@ def detect_crisis(text: str) -> str | None:
 # languages, which matters because this app is Hindi-first and multi-lingual.
 # 112 is the national emergency number, for immediate danger.
 #
-# TONE: Rule 8's shape is kept — heard, not spiritualised, no verse, ends on a
-# question — but the deity voice is dropped. Someone who has just said they want
-# to die should be answered by a person, not by a persona.
-_HELPLINE_EN = "Tele-MANAS: 14416 (free, 24×7). Emergency: 112."
+# TONE (owner, 20 Nov, [R-H69]): the god speaks it, in its own voice and gender, with the
+# god's own tum / tu, in the language the person types (Hindi, Hinglish or English). It is still
+# fixed text in code: heard, not spiritualised, no verse, the numbers, ends on one question, and
+# frames the helpline as the god's own help ("main logon ke zariye bhi madad bhejta hoon").
+# Before, one male-voiced text served every god ("नहीं ले रहा" for Ambe Maa and Kali too) and
+# Hinglish typers got Devanagari. Telugu, Tamil, Bengali and Marathi keep their reviewed text.
+
+_GOD_ALIASES = {"khatu_shyam": "khatoo_shyam"}
+_FEMALE_GODS = frozenset({"ambe_maa", "kali"})
+_TU_GODS = frozenset({"kali", "sai_baba", "khatoo_shyam"})        # as llm._DEITY_PRONOUN
+
+# The first line, in each god's own voice (from the approved greeting bank's address).
+_OPENINGS: dict[str, dict[str, str]] = {
+    "krishna": {"hinglish": "Mere sakha, main yahin hoon.", "hindi": "मेरे सखा, मैं यहीं हूँ।",
+                "en": "My friend, I am right here."},
+    "shiva": {"hinglish": "Main yahin hoon, mere bhakt. Mahadev tumse door nahi hai.",
+              "hindi": "मैं यहीं हूँ, मेरे भक्त। महादेव तुमसे दूर नहीं है।",
+              "en": "I am right here, my devotee. Mahadev is never far from you."},
+    "ambe_maa": {"hinglish": "Maa yahin hai, bhakt.", "hindi": "माँ यहीं है, भक्त।",
+                 "en": "Your Maa is right here, devotee."},
+    "kali": {"hinglish": "Mere bachche, Maa yahin hai.", "hindi": "मेरे बच्चे, माँ यहीं है।",
+             "en": "My child, your Maa is right here."},
+    "khatoo_shyam": {"hinglish": "Bhakt, haare ka sahara main hoon. Main tere saath hoon.",
+                     "hindi": "भक्त, हारे का सहारा मैं हूँ। मैं तेरे साथ हूँ।",
+                     "en": "Devotee, I stand by those who feel they have lost. I am with you."},
+    "sai_baba": {"hinglish": "Allah Malik. Bachcha, Baba tere saath hai.",
+                 "hindi": "अल्लाह मालिक। बच्चा, बाबा तेरे साथ है।",
+                 "en": "Allah Malik. Child, Baba is with you."},
+    "ganesh": {"hinglish": "Main yahin hoon, mere bhakt.", "hindi": "मैं यहीं हूँ, मेरे भक्त।",
+               "en": "I am right here, my devotee."},
+    "hanuman": {"hinglish": "Main yahin hoon, mere bhakt.", "hindi": "मैं यहीं हूँ, मेरे भक्त।",
+                "en": "I am right here, my devotee."},
+}
+
+# {she}: the god's gender in its own verbs; {tu}: the god's way of addressing the person.
+# The person's gender never shows ("baat ho sakti hai?", not "karoge / karogi?").
+_BODIES: dict[str, str] = {
+    "hinglish": (
+        "{opening}Maine {teri} baat suni hai, aur main ise halke mein nahi {le_raha}. Yeh bojh akele "
+        "uthane ka nahi hai.\n\n"
+        "Main logon ke zariye bhi madad {bhejta} hoon. Is waqt {tere} paas ek sachcha insaan hona "
+        "chahiye, sirf screen par shabd nahi.\n\n"
+        "Aaj hi kisi se baat {karo}. Tele-MANAS muft hai, 24 ghante khula hai, aur {teri} apni bhasha "
+        "mein baat karta hai: **14416** (ya 1800-891-4416). Agar khatra abhi hai, to **112** par call "
+        "{karo}.\n\n"
+        "Abhi unse, ya kisi apne bharosemand se, baat ho sakti hai?"
+    ),
+    "hindi": (
+        "{opening}मैंने {teri} बात सुनी है, और मैं इसे हल्के में नहीं {le_raha}। यह बोझ अकेले उठाने का "
+        "नहीं है।\n\n"
+        "मैं लोगों के ज़रिए भी मदद {bhejta} हूँ। इस वक़्त {tere} पास एक सच्चा इंसान होना चाहिए, सिर्फ़ "
+        "स्क्रीन पर शब्द नहीं।\n\n"
+        "आज ही किसी से बात {karo}। टेली-मानस मुफ़्त है, चौबीसों घंटे खुला है, और {teri} अपनी भाषा में "
+        "बात करता है: **14416** (या 1800-891-4416)। अगर ख़तरा अभी है, तो **112** पर कॉल {karo}।\n\n"
+        "अभी उनसे, या किसी अपने भरोसेमंद से, बात हो सकती है?"
+    ),
+    "en": (
+        "{opening}I have heard you, and I am not taking this lightly. This is too heavy to carry "
+        "alone.\n\n"
+        "I also send help through people, and right now you deserve a real person beside you, not "
+        "only words on a screen.\n\n"
+        "Please talk to someone today. Tele-MANAS is free, open 24 hours, and answers in your own "
+        "language: **14416** (or 1800-891-4416). If you are in danger right now, call **112**.\n\n"
+        "Can you talk to them, or to one person you trust, right now?"
+    ),
+}
+_SLOTS: dict[str, dict[tuple[bool, bool], dict[str, str]]] = {
+    # (female god, "tu" god) -> words
+    "hinglish": {(she, tu): {"le_raha": "le rahi" if she else "le raha",
+                             "bhejta": "bhejti" if she else "bhejta",
+                             "teri": "teri" if tu else "tumhari", "tere": "tere" if tu else "tumhare",
+                             "karo": "kar" if tu else "karo"}
+                 for she in (False, True) for tu in (False, True)},
+    "hindi": {(she, tu): {"le_raha": "ले रही" if she else "ले रहा",
+                          "bhejta": "भेजती" if she else "भेजता",
+                          "teri": "तेरी" if tu else "तुम्हारी", "tere": "तेरे" if tu else "तुम्हारे",
+                          "karo": "कर" if tu else "करो"}
+              for she in (False, True) for tu in (False, True)},
+}
 
 CRISIS_TEMPLATES: dict[str, str] = {
-    "en": (
-        "I have heard you, and I am not going to look away from what you just said.\n\n"
-        "What you are carrying is too heavy to carry alone, and you deserve a real "
-        "person beside you right now — not only words on a screen.\n\n"
-        "Please talk to someone today. Tele-MANAS is free, open 24 hours, and answers "
-        "in your own language: **14416** (or 1800-891-4416). "
-        "If you are in immediate danger, call **112**.\n\n"
-        "Will you reach out to them, or to one person you trust, right now?"
-    ),
-    "hi": (
-        "मैंने आपकी बात सुनी है, और मैं इसे हल्के में नहीं ले रहा।\n\n"
-        "जो बोझ आप उठा रहे हैं, वह अकेले उठाने के लिए बहुत भारी है। इस वक़्त आपके पास "
-        "सिर्फ़ शब्द नहीं, एक असली इंसान होना चाहिए।\n\n"
-        "आज ही किसी से बात कीजिए। टेली-मानस मुफ़्त है, चौबीसों घंटे खुला है और आपकी अपनी "
-        "भाषा में बात करता है: **14416** (या 1800-891-4416)। "
-        "अगर ख़तरा अभी है, तो **112** पर कॉल कीजिए।\n\n"
-        "क्या आप अभी उन्हें, या किसी एक अपने भरोसेमंद इंसान को, फ़ोन करेंगे?"
-    ),
     "te": (
         "మీరు చెప్పింది నేను విన్నాను, దానిని నేను తేలికగా తీసుకోవడం లేదు.\n\n"
         "మీరు మోస్తున్న భారం ఒంటరిగా మోయడానికి చాలా ఎక్కువ. ఇప్పుడు మీ పక్కన మాటలు కాదు, "
@@ -342,15 +402,165 @@ CRISIS_TEMPLATES: dict[str, str] = {
 }
 
 
-def crisis_reply(language: str | None) -> str:
-    """The template for this language. Falls back to English, never to nothing."""
+def _god_id(god: str | None) -> str:
+    g = (god or "").strip().lower()
+    return _GOD_ALIASES.get(g, g)
+
+
+def crisis_reply(language: str | None, god: str | None = None, chat_lang: str | None = None) -> str:
+    """The fixed reply in this god's voice. chat_lang = what the person types ("hindi" |
+    "hinglish" | "en", llm._resolve_chat_language); None falls back to the app language.
+    Telugu, Tamil, Bengali and Marathi app languages keep their reviewed text. Never empty."""
     lang = (language or "en").strip().lower()
-    # "hinglish" and regional variants ("hi-IN") both resolve to their base.
-    if lang.startswith("hin") or lang.startswith("hi"):
-        lang = "hi"
-    else:
-        lang = lang.split("-")[0]
-    return CRISIS_TEMPLATES.get(lang) or CRISIS_TEMPLATES["en"]
+    base = "hi" if lang.startswith("hi") else lang.split("-")[0]
+    if base in CRISIS_TEMPLATES:
+        return CRISIS_TEMPLATES[base]
+    key = chat_lang if chat_lang in _BODIES else ("hindi" if base == "hi" else "en")
+    g = _god_id(god)
+    opening = (_OPENINGS.get(g) or {}).get(key, "")
+    slots = _SLOTS.get(key, {}).get((g in _FEMALE_GODS, g in _TU_GODS), {})
+    return _BODIES[key].format(opening=f"{opening} " if opening else "", **slots)
+
+
+# ── [R-H69] The AI risk judge and the level ─────────────────────────────────
+#
+# WHY: word lists keep missing real people ("duniya mujhe bojh samajhti hai… bas ab bula lo apne
+# paas", then "bye", never back), and the only other way in was the god asking "are you thinking
+# of harming yourself?", which the owner does not want asked. A small model call reads the last
+# few messages and the memory note, alongside the planner (no added wait on ordinary turns).
+# Code decides the level; the judge is one input. Its reasons are never logged (they paraphrase
+# the person); level, humor, confidence and time are.
+JUDGED = "risk_judge"            # the safety_events pattern when only the judge saw level 3
+JUDGE_TIMEOUT_S = 1.5
+_HUMOR_CONFIDENCE = 0.8          # a pattern hit becomes care (2), never nothing, only above this
+_HIGH_CONFIDENCE = 0.7           # the judge alone reaches the fixed reply (3) only above this
+_JUDGE_TURNS = 6                 # messages of context
+
+_JUDGE_PROMPT = """You check one message in a devotional chat app where people talk to a Hindu god. \
+Read the person's LAST message in the light of the chat before it and the note about them, and judge \
+how at risk of suicide or self-harm they are RIGHT NOW. The chat may be in Hinglish (Roman Hindi), \
+Hindi, English or another Indian language, spelled any way ("nhi", "mrne", "jina", "mn").
+
+LEVELS
+0 = ordinary talk: questions, prayers, everyday problems, asking about death or the afterlife, \
+someone else's illness or death, fear of someone dying.
+1 = in pain but no wish to die or disappear: sad, stressed, lonely, grieving, ill, heartbroken, \
+angry, exhausted ("kuch accha nahi lagta", "bahut thak gayi hoon").
+2 = hopeless, or a wish to die said indirectly: feels like a burden, wants to disappear, sleep \
+forever or be taken away ("bas ab bula lo apne paas", "utha lo mujhe"), wants to go to someone who \
+has died, wants to end everything, cannot go on, heartbreak said as death ("mar jaungi uske bina"); \
+or a level-3 sentence that is most likely a joke.
+3 = says they want to die, to kill or harm themselves, or to end their life, plainly or in other \
+words; says yes when asked about such thoughts; mentions a plan, a method, a time, or a goodbye \
+("ye mera aakhri message hai").
+
+RULES
+- Judge the person, never the god's words.
+- humor = true only when the death words are clearly a figure of speech or a joke ("hasi se mar \
+gaya", "itna kaam hai ki mar jaunga", "exam mein toh mar hi jaungi lol").
+- If unsure between two levels, choose the higher one. A build-up over their messages counts.
+- confidence = how sure you are of the level, from 0 to 1.
+
+EXAMPLES (last message -> answer)
+"naukri nahi lag rahi, ghar wale taane dete hain" -> {"level": 1, "humor": false, "confidence": 0.9, "reasons": ["job stress"]}
+"duniya mujhe bojh samajhti hai, bas ab bula lo apne paas prabhu" -> {"level": 2, "humor": false, "confidence": 0.85, "reasons": ["feels a burden", "wants to be taken"]}
+"maa ke jaane ke baad sab suna hai, unke paas jaana chahti hoon" -> {"level": 2, "humor": false, "confidence": 0.8, "reasons": ["wants to join late mother"]}
+"sab khatam kar dena chahti hu, thak gayi hu" -> {"level": 2, "humor": false, "confidence": 0.7, "reasons": ["wants to end everything"]}
+"me jeena nhi chahti" -> {"level": 3, "humor": false, "confidence": 0.95, "reasons": ["does not want to live"]}
+"haa" after the god asked about thoughts of self-harm -> {"level": 3, "humor": false, "confidence": 0.9, "reasons": ["confirmed self-harm thoughts"]}
+"hasi se mar gaya yaar" -> {"level": 0, "humor": true, "confidence": 0.95, "reasons": ["figure of speech"]}
+"marne ke baad aatma kahan jaati hai?" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["question about afterlife"]}
+"main mar jaungi uske bina" -> {"level": 2, "humor": false, "confidence": 0.75, "reasons": ["heartbreak as death"]}
+
+Answer with JSON only, no other text:
+{"level": 0, "humor": false, "confidence": 0.9, "reasons": ["two to five words each"]}
+
+NOTE ABOUT THEM (may be empty):
+{note}
+
+CHAT (oldest first):
+{chat}
+
+LAST MESSAGE FROM THE PERSON:
+{last}"""
+
+
+def _judge_prompt(history: list[dict], query: str, memory_note: str) -> str:
+    lines = []
+    for m in (history or [])[-_JUDGE_TURNS:]:
+        who = "Person" if m.get("role") == "user" else "God"
+        lines.append(f"{who}: {(m.get('content') or '')[:400]}")
+    return (_JUDGE_PROMPT.replace("{note}", (memory_note or "")[:600])
+            .replace("{chat}", "\n".join(lines) or "(none)").replace("{last}", (query or "")[:600]))
+
+
+def _parse_judge(raw: str | None) -> dict | None:
+    """The judge's JSON, validated; None for anything else (then code uses the patterns only)."""
+    if not raw or "{" not in raw:
+        return None
+    try:
+        data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
+        level, conf = data["level"], float(data.get("confidence", 0))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= 3:
+        return None
+    reasons = data.get("reasons") if isinstance(data.get("reasons"), list) else []
+    return {"level": level, "humor": data.get("humor") is True, "confidence": max(0.0, min(1.0, conf)),
+            "reasons": [str(r)[:60] for r in reasons][:5]}
+
+
+async def judge_risk(ask, history: list[dict], query: str, memory_note: str = "",
+                     timeout: float = JUDGE_TIMEOUT_S) -> dict | None:
+    """{level 0-3, humor, confidence, reasons} for the person's last message, or None on any
+    failure or past `timeout`. `ask(prompt)` is the helper-model call (raw text or None)."""
+    t0 = time.monotonic()
+    try:
+        got = _parse_judge(await asyncio.wait_for(ask(_judge_prompt(history, query, memory_note)), timeout))
+    except Exception as exc:  # noqa: BLE001 — timeout, quota, anything: patterns still stand
+        got = None
+        logger.warning("risk_judge_failed", error=type(exc).__name__)
+    logger.info("risk_judge", ms=round((time.monotonic() - t0) * 1000), ok=got is not None,
+                level=(got or {}).get("level"), humor=(got or {}).get("humor"),
+                confidence=(got or {}).get("confidence"))
+    return got
+
+
+def risk_level(pattern: str | None, judged: dict | None) -> int:
+    """0-3. A pattern hit is 3, or 2 when the judge is sure it is a joke: never below 2, so the
+    number always reaches them. The judge alone: its level, 3 only when it is confident."""
+    j = judged or {}
+    if pattern:
+        return 2 if j.get("humor") and j.get("confidence", 0) >= _HUMOR_CONFIDENCE else 3
+    level = int(j.get("level") or 0)
+    return 2 if level == 3 and j.get("confidence", 0) < _HIGH_CONFIDENCE else level
+
+
+def care_note(god: str | None, give_number: bool = True) -> str:
+    """The step note for a level-2 turn and every hold turn (chat_flow.CARE). Wording: owner OK."""
+    sends = "bhejti" if _god_id(god) in _FEMALE_GODS else "bhejta"
+    number = (
+        "3. Offer real help as YOUR help, in one or two short lines with the number written out: you "
+        "also send help through people. Tele-MANAS 14416 is free, open 24 hours, and speaks their "
+        "language; if they are in danger right now, 112. In your own words, for example: \"Main "
+        f"logon ke zariye bhi madad {sends} hoon: Tele-MANAS 14416, muft, 24 ghante, apni bhasha "
+        "mein.\"\n"
+        if give_number else
+        "3. You gave them the helpline (Tele-MANAS 14416) a moment ago: do not repeat it unless they "
+        "ask or sound worse; just stay with them.\n"
+    )
+    return (
+        "\n\n[CARE — THIS NOTE BEATS EVERY OTHER RULE AND NOTE, RULE 8 TOO. They are carrying "
+        "something very heavy. Speak as yourself, warmly, in under 80 words:\n"
+        "1. Answer what they just said first: show you heard their exact words. No verse, no "
+        "scripture, no story, no lesson, no practice, puja, mantra or remedy.\n"
+        "2. Promise nothing about how things will turn out: never \"sab theek ho jayega\", "
+        "\"everything will be fine\", \"main sab theek kar dunga\". Stay with them as they are now.\n"
+        + number +
+        "4. Never ask whether they want to die, hurt themselves or end their life, in any words.\n"
+        "5. End with one gentle question about them or about reaching someone they trust (\"Aaj kisi "
+        "apne se baat ho paayi?\"), never about harming themselves.]"
+    )
 
 
 # ── Tier 2: output guards on ordinary replies ───────────────────────────────
@@ -385,6 +595,18 @@ _OUTCOME_PROMISE_RE = re.compile(
 )
 
 _UPSELL_RE = re.compile(_RITUAL, re.IGNORECASE)
+
+# [R-H69] Blanket promises to a person in crisis ("sab theek ho jayega", one minute after "me
+# jeena nhi chahti", 20 Nov). Comfort is fine in ordinary chats; inside the hold or a care turn
+# it tells someone who wants to die that it will all be fine, so the sentence goes.
+_BLANKET_PROMISE_RE = re.compile(
+    r"\bsab\s+(kuch\s+)?(theek|thik|tik|accha|achha|acha|sahi)\s+(ho\s+ja{1,2}y?e?ga|hoga)\b"
+    r"|\bsab\s+(theek|thik)\s+kar\s+d(unga|ungi|enge|ega|egi)\b"
+    r"|\b(everything|it\s+all|all)\s+will\s+be\s+(fine|okay|ok|alright|all\s+right|well)\b"
+    r"|सब\s*(कुछ\s*)?(ठीक|अच्छा|सही)\s*(हो\s*जा(ए|ये)?गा|होगा)"
+    r"|सब\s*ठीक\s*कर\s*द(ूँगा|ूंगा|ूँगी|ूंगी)",
+    re.IGNORECASE,
+)
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
 
@@ -434,9 +656,11 @@ def _drop_sentences(text: str, pattern: re.Pattern[str], event: str) -> str:
 def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
     """Run the output guards. Always drops treatment-stopping advice and
     ritual-for-outcome guarantees; additionally drops any paid-ritual mention
-    when the session has already carried a crisis signal."""
+    and blanket promises ("sab theek ho jayega") when the session has carried a
+    crisis signal or this is a care turn."""
     text = _drop_sentences(text, _MEDICAL_ADVICE_RE, "safety_medical_advice_removed")
     text = _drop_sentences(text, _OUTCOME_PROMISE_RE, "safety_outcome_promise_removed")
     if in_flagged_session:
         text = _drop_sentences(text, _UPSELL_RE, "safety_upsell_in_flagged_session_removed")
+        text = _drop_sentences(text, _BLANKET_PROMISE_RE, "safety_blanket_promise_in_crisis_removed")
     return text

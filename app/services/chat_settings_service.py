@@ -39,6 +39,9 @@
 #       the chat's language (practice_source_hi / _hinglish), English when missing.
 #   verse_choice_v2 (bool, default OFF) — a passage this person was already quoted (this
 #       god, any chat) is swapped for a fresh one that fits about as well ([R-H21]).
+#   risk_judge (bool, default OFF) — a small model call per message judges suicide risk
+#       alongside the crisis patterns ([R-H69]): level 3 = the fixed helpline reply, level 2 =
+#       the god answers with care and gives the number. Off = patterns only, as before.
 #
 # resolve_*(db, scope) — selectors called on each chat turn, cached in-process for
 #   _CACHE_TTL_SECONDS; any write busts the cache. Fails safe to defaults on any
@@ -64,7 +67,7 @@ SCOPES = ("test", "live")
 _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
                               "verse_retry": False, "early_search": False, "verse_books": False,
                               "verse_stream": False, "practice_lang": False,
-                              "verse_choice_v2": False}
+                              "verse_choice_v2": False, "risk_judge": False}
 # The panel preview tries the return chat before real users do.
 _SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
@@ -130,6 +133,7 @@ async def update_settings(
     verse_stream: Optional[bool] = None,
     practice_lang: Optional[bool] = None,
     verse_choice_v2: Optional[bool] = None,
+    risk_judge: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -160,6 +164,8 @@ async def update_settings(
         doc_data[scope]["practice_lang"] = bool(practice_lang)
     if verse_choice_v2 is not None:
         doc_data[scope]["verse_choice_v2"] = bool(verse_choice_v2)
+    if risk_judge is not None:
+        doc_data[scope]["risk_judge"] = bool(risk_judge)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -177,6 +183,7 @@ async def update_settings(
         verse_stream=verse_stream,
         practice_lang=practice_lang,
         verse_choice_v2=verse_choice_v2,
+        risk_judge=risk_judge,
         by=by,
     )
     return await get_settings(db)
@@ -244,3 +251,8 @@ async def resolve_verse_choice_v2(db: AsyncClient, scope: str = "live") -> bool:
     """[R-H21] Skip passages this person was already quoted. A settings failure leaves
     it off (today's search)."""
     return (await resolve_settings(db, scope))["verse_choice_v2"]
+
+
+async def resolve_risk_judge(db: AsyncClient, scope: str = "live") -> bool:
+    """[R-H69] The AI risk judge for a scope. A settings failure leaves it off (patterns only)."""
+    return (await resolve_settings(db, scope))["risk_judge"]

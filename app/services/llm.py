@@ -43,7 +43,7 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, verse_check
+from app.services import astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, safety, verse_check
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -2476,6 +2476,8 @@ def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = Fals
               ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
+    if base == chat_flow.CARE:
+        return ""                              # [R-H69] the care note goes last, in generate_stream
     note = _v25_note(base, ret)
     if note is not None:                       # V25 return chat: one of its three new steps
         return note
@@ -3496,6 +3498,11 @@ class LLMService:
         only the practice step reads the Practice Map. Pure code, the same decision
         generate_stream uses, so the two always agree. None = not V23, or a greeting /
         safety turn (no step)."""
+        # [R-H69] A level-2 turn or the crisis hold: care, before anything else (no verse, no
+        # practice, no search). On older flows the hold keeps OPEN, as before.
+        care = chat_flow.care_stage(history)
+        if care and (v20_plan or {}).get("profile") in _V23_FLOW_PROFILES:
+            return care
         ret = (v20_plan or {}).get("ret")
         if ((v20_plan or {}).get("profile") in _RETURN_CHAT_PROFILES and ret and ret.get("mode") == "return"
                 and ret.get("stage") and not chat_flow.is_safety_signal(query)):
@@ -3928,7 +3935,9 @@ class LLMService:
                            and not chat_flow.is_safety_signal(query))
         if (v20_flow and not history and greeting_bank.has_bank(persona.id) and not v22_returning
                 and not ret
-                and (_is_v20_bare_greeting(query, self._is_simple_greeting(query)) or v22_first_hello)):
+                and (_is_v20_bare_greeting(query, self._is_simple_greeting(query))
+                     # [R-H69] under care (hold / level 2) only a real hello gets a bank line
+                     or (v22_first_hello and chat_flow.base_stage(v23_full) != chat_flow.CARE))):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
                 g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
@@ -4407,6 +4416,15 @@ class LLMService:
                 # C13: no practice outside the practice step (the offer comes first).
                 augmented_query = augmented_query.replace(
                     " You may still give a practice from your Practice Map if the moment calls for it.", "")
+
+        # [R-H69] Care (a level-2 turn or the crisis hold) goes LAST, after every other note, so
+        # it wins, and also on turns the old safety word list hears (those get no step note and
+        # left the prompt's Rule 8 to ask "are you thinking of harming yourself?").
+        if chat_flow.base_stage(v23_full) == chat_flow.CARE:
+            augmented_query += safety.care_note(persona.id,
+                                                give_number=chat_flow.stage_suffix(v23_full) != "held")
+            if stage_result is not None:
+                stage_result["stage"] = v23_full
 
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})

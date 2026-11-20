@@ -56,6 +56,23 @@ SAFETY = "safety"
 # in one session's last 20 messages, so a long session un-flagged itself and the next
 # god knew nothing. Per turn (a ContextVar, like request_id_var), never shared.
 CRISIS_HOLD: ContextVar[bool] = ContextVar("crisis_hold", default=False)
+# [R-H69] Care: the god answers the pain, gives Tele-MANAS 14416 in its own voice, never asks
+# whether they want to die, no verse, no practice (safety.care_note). Used on a level-2 turn
+# (the risk judge, CARE_TURN, set per turn by run_turn) and on every turn of the crisis hold,
+# which used to get OPEN ("affirm another puja") and let the god promise "sab theek ho jayega".
+CARE = "care"
+CARE_TURN: ContextVar[bool] = ContextVar("care_turn", default=False)
+
+
+def care_stage(history: list[dict]) -> str | None:
+    """CARE for this reply, "care:held" when one of the god's last two replies already gave the
+    number (so it is not repeated every turn), or None = no care this turn."""
+    replies = [m for m in history if m.get("role") == "assistant"]
+    if not (CARE_TURN.get() or _session_flagged(replies)):
+        return None
+    if any("14416" in (m.get("content") or "") for m in replies[-2:]):
+        return f"{CARE}:held"
+    return CARE
 # A short reply to a bare "ok" / "haan" / "thank you". It sits OUTSIDE the arc:
 # decide_stage() skips these replies, so the next real message gets exactly the
 # stage that was due. Product exception (2026-09-28): the arc forced a full

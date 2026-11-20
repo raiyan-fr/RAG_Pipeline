@@ -170,7 +170,8 @@ def test_haa_after_the_gods_question_gets_the_fixed_reply_and_is_recorded():
     history = _HistoryWith([{"role": "user", "content": "kabhi kabhi lagta hai main kyun hoon"},
                             {"role": "assistant", "content": _ASK_HI}])
     text = _turn(llm, query="Haa", history=history, record=record, mark=mark)
-    assert text.strip() == safety.crisis_reply("en").strip()
+    # [R-H69] Krishna's own fixed reply, in the Hinglish this person types
+    assert text.strip() == safety.crisis_reply("en", god="krishna", chat_lang="hinglish").strip()
     assert llm.stream_calls == [], "a confirmed crisis never reaches the model"
     record.assert_awaited_once()
     assert record.await_args.kwargs["pattern"] == safety.CONFIRMED_ASK
@@ -181,7 +182,8 @@ def test_haa_after_the_gods_question_gets_the_fixed_reply_and_is_recorded():
 def test_a_misspelt_crisis_message_is_also_recorded_and_held():
     record, mark = AsyncMock(), AsyncMock()
     text = _turn(_LLM(), query="me jeena nhi chahti", record=record, mark=mark)
-    assert text.strip() == safety.crisis_reply("en").strip()
+    # [R-H69] Krishna's own fixed reply, in the Hinglish this person types
+    assert text.strip() == safety.crisis_reply("en", god="krishna", chat_lang="hinglish").strip()
     record.assert_awaited_once()
     mark.assert_awaited_once()
 
