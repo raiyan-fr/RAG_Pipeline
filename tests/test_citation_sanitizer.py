@@ -358,31 +358,45 @@ class TestPersonaNameBridgesCorpusSpelling:
         return _chunk_tb("Shiva - Shiva Purana", "shivpurana", god="shiva")
 
     def test_persona_name_added_when_god_given(self):
+        # [R-H35] since 20 Nov his canon names the Shiva Gita, not the Shiv Puran
         allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
-        assert "shiv puran" in allowed  # persona's exact citation name
+        assert "shiva gita" in allowed  # persona's exact citation name
+        assert "shiv puran" not in allowed
 
     def test_persona_names_not_added_without_god(self):
         """Back-compat: no god → metadata-only (unchanged old behaviour)."""
         allowed = build_allowed_citation_titles([self._shiv_chunk()])
-        assert "shiv puran" not in allowed
+        assert "shiva gita" not in allowed
 
     def test_persona_names_not_added_without_chunks(self):
         """LLM-direct mode (no retrieval) stays inert — empty allow-set."""
         allowed = build_allowed_citation_titles([], god="shiva")
         assert allowed == set()
 
-    def test_shiv_puran_sanskrit_verse_survives(self):
-        """The exact reported failure: Sanskrit block attributed 'Shiv Puran' kept."""
+    def test_persona_name_keeps_own_verse_across_spellings(self):
+        """The bridge itself: a verse attributed with the persona's canon name survives even
+        when no retrieved chunk spells it that way (here a Shiv Purana chunk)."""
         allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
+        text = (
+            "I said in the Shiva Gita —\n\n"
+            "> तेषां शान्तिः शाश्वती नेतरेषाम्\n"
+            "> — Shiva Gita 6.48\n\n"
+            "\"They alone attain eternal peace.\""
+        )
+        assert _sanitize_response_citations(text, allowed) == text
+
+    def test_shiv_puran_from_memory_now_dropped(self):
+        """[R-H35] owner, 20 Nov: the Shiv Puran left Shiva's canon, so a Shiv Puran quote
+        (he no longer searches it; it can only come from memory) is dropped."""
+        allowed = build_allowed_citation_titles(
+            [_chunk_tb("Shiva Gita", "shiva gita", god="shiva")], god="shiva")
         text = (
             "I told the sages —\n\n"
             "> अहमेव परं ब्रह्म अहमेव परं तपः\n"
-            "> aham eva param brahma, aham eva param tapah\n"
             "> — Shiv Puran, Vidyeshvara Samhita\n\n"
             "\"I alone am the supreme reality.\""
         )
-        result = _sanitize_response_citations(text, allowed)
-        assert result == text  # unchanged — Sanskrit verse survives
+        assert "Shiv Puran" not in _sanitize_response_citations(text, allowed)
 
     def test_shiva_still_drops_cross_deity_gita_citation(self):
         """Cross-deity protection intact: Shiva must NOT keep a Bhagavad Gita quote."""
