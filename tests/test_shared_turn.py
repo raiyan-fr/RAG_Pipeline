@@ -198,7 +198,7 @@ def test_a_crisis_message_in_the_preview_gets_the_fixed_crisis_reply():
     with patch("app.routers.chat._record_safety_event", AsyncMock()) as record:
         events = _preview(llm, query=_CRISIS, history=history)
     text = "".join(e["content"] for e in events if e["type"] == "token")
-    assert text.strip() == safety.crisis_reply("en").strip()
+    assert text.strip() == safety.crisis_reply("en", god="krishna", chat_lang="en").strip()   # [R-H69]
     assert llm.stream_calls == [], "a crisis message must never reach the model"
     assert any(role == "assistant" and kw.get("stage") == chat_flow.SAFETY
                for role, _, kw in history.saved)
@@ -210,7 +210,7 @@ def test_the_live_chat_still_records_a_crisis():
     with patch("app.routers.chat._record_safety_event", AsyncMock()) as record:
         frames = _live(_LLM(), query=_CRISIS)
     assert "".join(f.get("content", "") for f in frames if f["type"] == "token").strip() == \
-        safety.crisis_reply("en").strip()
+        safety.crisis_reply("en", god="krishna", chat_lang="en").strip()   # [R-H69]
     record.assert_awaited_once()
 
 

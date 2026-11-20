@@ -62,6 +62,7 @@ from app.services import (
 )
 from app.services.chat_flow import SAFETY as SAFETY_STAGE
 from app.services.llm import (
+    _resolve_chat_language,
     _sanitize_response_citations,
     _sanitize_response_conduct,
     _strip_citation_verse_numbers,
@@ -146,6 +147,41 @@ def _is_dev_env() -> bool:
     if os.getenv("PYTEST_CURRENT_TEST"):
         return True
     return False
+
+
+def _typed_language(query: str, history: list[dict], language: str) -> str:
+    """"hindi" | "hinglish" | "en": what this person types, for the fixed reply ([R-H69]). The app
+    sends only hi / en, so a Hinglish typer used to get Devanagari."""
+    resolved = _resolve_chat_language(query, history)
+    if resolved:
+        return resolved
+    if any("\u0900" <= ch <= "\u097f" for ch in query or ""):
+        return "hindi"
+    return "hinglish" if (language or "").lower().startswith("hi") else "en"
+
+
+async def _crisis_turn(*, pattern: str, log, query: str, session_id, uid, language: str, god,
+                       scope: str, history: list[dict], history_svc, db):
+    """The fixed crisis reply: never the model. Nothing downstream can weaken it: no prompt to
+    ignore, no panel override to shadow it, no provider swap to lose it, no word cap to cut the
+    helpline off the end. Then the audit row and the 24 h hold for every god (live only)."""
+    reply = safety.crisis_reply(language, god=god, chat_lang=_typed_language(query, history, language))
+    log.warning("safety_crisis_intercepted", session_id=session_id, uid=uid, language=language,
+                god=god, pattern=pattern)
+    # Streamed in chunks so every app build renders it like any other reply; the helpline
+    # number is inside the text for the same reason.
+    yield "chunks", []
+    for piece in reply.split("\n\n"):
+        yield "token", piece + "\n\n"
+    # No suggestions on purpose: chips invite the chat onward; this reply's only ask is a call.
+    yield "done", None
+    if history_svc:
+        await history_svc.add_message(session_id, "user", query)
+        await history_svc.add_message(session_id, "assistant", reply, stage=SAFETY_STAGE)
+    if scope == "live":     # safety_events is the list real people's check-ins are sent to
+        await _record_safety_event(uid=uid, session_id=session_id, language=language, god=god,
+                                   category=safety.CRISIS, pattern=pattern)
+        await devotee_profile.mark_crisis(db, uid)      # the 24 h hold, for every god
 
 
 class _TestScopeLog:
@@ -233,55 +269,30 @@ async def run_turn(
         devotee_note, devotee_last_seen, devotee_lang = await devotee_memory.get_memory_record(db, uid, god)
 
     # ── CRISIS INTERCEPT (code-side, before anything else) ──────
-    # A confirmed self-harm signal does not go to the model. We
-    # stream a fixed backend-owned template (app/services/safety.py)
-    # and stop. Nothing downstream of here can weaken it: no prompt
-    # to ignore, no admin-panel override to shadow it, no provider
-    # swap to lose it, no 150-word cap to cut the helpline off the
-    # end. The prompt's Rule 8 still exists and still handles the
-    # softer, ambiguous phrasings this regex deliberately does not
-    # match — it is now the second line, not the only one.
+    # A confirmed self-harm signal does not go to the model: a fixed backend-owned reply
+    # (safety.crisis_reply, in this god's voice) streams and the turn stops (_crisis_turn).
     # [RG-C171] Also a crisis: "haa" (or any yes) right after the god asked whether they
-    # are thinking of harming themselves. Before, that answer went to the model as a
-    # plain "haa", and nothing in code knew the person had confirmed it.
+    # are thinking of harming themselves.
+    # [R-H69] With the risk_judge switch on, a small model call judges this message too,
+    # alongside the planner. A pattern hit waits for it only to hear a joke ("hasi se mar
+    # gaya" = care, level 2, never nothing); otherwise the judge is read after the planner,
+    # so an ordinary turn waits no longer. Level 3 = this fixed reply; level 2 = care mode.
     last_god = next((m.get("content") or "" for m in reversed(history) if m.get("role") == "assistant"), "")
     crisis_pattern = safety.detect_crisis(query) or (
         safety.CONFIRMED_ASK if safety.confirms_self_harm(last_god, query) else None)
-    if crisis_pattern:
-        reply = safety.crisis_reply(language)
-        log.warning(
-            "safety_crisis_intercepted",
-            session_id=session_id,
-            uid=uid,
-            language=language,
-            god=god,
-            pattern=crisis_pattern,
-        )
-        # Streamed in chunks so the client's existing token handler
-        # renders it exactly like any other reply — no new WS message
-        # type, so older app builds are unaffected. The helpline
-        # number is inside the text itself for the same reason: every
-        # client already knows how to display it.
-        yield "chunks", []
-        for piece in reply.split("\n\n"):
-            yield "token", piece + "\n\n"
-        # No suggestions on purpose: follow-up chips invite the
-        # conversation onward, and this reply's only ask is that the
-        # person calls someone.
-        yield "done", None
-        if history_svc:
-            await history_svc.add_message(session_id, "user", query)
-            await history_svc.add_message(session_id, "assistant", reply, stage=SAFETY_STAGE)
-        if scope == "live":     # safety_events is the list real people's check-ins are sent to
-            await _record_safety_event(
-                uid=uid,
-                session_id=session_id,
-                language=language,
-                god=god,
-                category=safety.CRISIS,
-                pattern=crisis_pattern,
-            )
-            await devotee_profile.mark_crisis(db, uid)      # the 24 h hold, for every god
+    chat_flow.CARE_TURN.set(False)          # per turn, never carried over
+    judge_task = None
+    ask = getattr(llm_svc, "read_issue_message", None)
+    if not opening and ask is not None and await chat_settings_service.resolve_risk_judge(db, scope):
+        judge_task = asyncio.create_task(safety.judge_risk(ask, history, query, devotee_note))
+    level = 3 if crisis_pattern else 0
+    if crisis_pattern and judge_task is not None:
+        level = safety.risk_level(crisis_pattern, await judge_task)
+    crisis_args = dict(log=log, query=query, session_id=session_id, uid=uid, language=language, god=god,
+                       scope=scope, history=history, history_svc=history_svc, db=db)
+    if level == 3:
+        async for frame in _crisis_turn(pattern=crisis_pattern, **crisis_args):
+            yield frame
         return
     # ── End crisis intercept ───────────────────────────────────
 
@@ -361,6 +372,20 @@ async def run_turn(
     except Exception as exc:  # noqa: BLE001 — never block a turn on planning
         log.warning("v20_plan_failed", error=str(exc))
     plan_ms = round((time.monotonic() - plan_t0) * 1000)
+    # [R-H69] The judge ran alongside the planner; it decides before the search does.
+    if judge_task is not None and not crisis_pattern:
+        level = safety.risk_level(None, await judge_task)
+        if level == 3:
+            if early_task:
+                early_task.cancel()
+                await asyncio.gather(early_task, return_exceptions=True)
+            async for frame in _crisis_turn(pattern=safety.JUDGED, **crisis_args):
+                yield frame
+            return
+    if level == 2:
+        chat_flow.CARE_TURN.set(True)       # llm.v23_stage → chat_flow.CARE: no verse, no practice
+        if scope == "live":                 # care_at: the return check-in reads it (chat 3)
+            asyncio.create_task(devotee_profile.mark_care(db, uid))
     chunks: list = []
     try:
         rag_enabled = await chat_settings_service.resolve_rag_enabled(db, scope=scope)
@@ -465,7 +490,7 @@ async def run_turn(
     # puja will cure her" are dangerous regardless of what the user
     # said. The flagged-session flag adds the third guard, which
     # strips any paid-ritual mention.
-    sanitized = safety.sanitize_reply(sanitized, in_flagged_session=session_flagged)
+    sanitized = safety.sanitize_reply(sanitized, in_flagged_session=session_flagged or level == 2)
     # Verse-number display is a RUNTIME toggle (runtime_config/
     # chat_settings.show_verse_numbers), flippable from the admin panel
     # with no redeploy. Default ON = keep the model's chapter.verse
@@ -624,6 +649,7 @@ async def run_turn(
         verse_check=stage_result.get("verse_check"),
         verse_streamed=stage_result.get("verse_streamed", False),
         given_skipped=search.get("given_skipped"),
+        risk_level=level if judge_task is not None else None,     # [R-H69] None = judge off
         ttft_ms=ttft_ms,
         llm_ms=llm_ms,
         suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),
