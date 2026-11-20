@@ -112,25 +112,27 @@ def shiva_gita_units(spine: dict) -> list[dict]:
 # [R-H51] Arm A = the Devi's own words; arm B = the hymns Brahma and the gods sing to her.
 _DM_SPEAKERS = {"devi mahatmya v2": {"देव्युवाच": "Devi", "श्रीदेव्युवाच": "Devi"},
                 "devi mahatmya hymns": {"ब्रह्मोवाच": "Brahma", "देवा ऊचुः": "the gods"}}
-_DM_HOLD = {"4-31": "half of this verse is the sage's narration"}
 _FIX_MIN_SIMILARITY = 0.85    # a "typing fix" further from the typed verse than this is a rewrite: hold it
 
 
 def devi_mahatmya_units(spine: dict, book: str) -> list[dict]:
+    """Numbered as the Durga Saptashati (owner, 20 Nov: never a wrong number); a verse with no
+    clear Saptashati match (half narration, a stanza the Saptashati lacks) is left out."""
     units = []
     for key, v in spine["verses"].items():
         speaker = _DM_SPEAKERS[book].get(v["speaker"])
-        if not speaker:
+        if not speaker or not v.get("saptashati"):
             continue
-        ch, n = key.split("-")
+        ch, n = v["saptashati"].split(".")
+        mp_ch, mp_v = key.split("-")
         units.append({"book": book, "title": "Devi Mahatmya", "god": "kali", "chapter": ch, "verse": n,
                       "speaker": speaker, "addressed_to": "" if speaker == "Devi" else "Devi",
+                      "source_ref": f"Markandeya Purana {int(mp_ch) + 80}.{mp_v}",
                       "original": v["sa"], "source_type": "scripture",
-                      "source_edition": "Devi Mahatmya (Markandeya Purana ch. 81-93), typed by Sanskrit "
-                                        "Wikisource (CC BY-SA 4.0); typing slips fixed, see original_typed"})
-        if key in _DM_HOLD:
-            units[-1]["hold"] = _DM_HOLD[key]
-    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
+                      "source_edition": "Devi Mahatmya, the Markandeya Purana text typed by Sanskrit Wikisource "
+                                        "(CC BY-SA 4.0), numbered as the Durga Saptashati (700 mantras); "
+                                        "typing slips fixed, see original_typed"})
+    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"].split("-")[0])))
 
 
 _DM = {"work": "the Devi Mahatmya (Markandeya Purana, chapters 81-93)",

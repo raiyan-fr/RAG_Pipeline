@@ -113,3 +113,95 @@ def test_no_markandeya_number_is_left_in_the_sanskrit(verses):
     for v in verses.values():
         assert v["sa"].endswith("॥")
         assert not any(c in "०१२३४५६७८९0123456789" for c in v["sa"])
+
+
+# ── [R-H51] Saptashati numbers (owner, 20 Nov: "we don't show a wrong number") ──
+# Devotees know the Durga Saptashati's 700 mantra numbers (Gita Press; speaker lines and some
+# half-verses count as mantras), not the Markandeya Purana's. Each Purana verse gets the
+# Saptashati number(s) of the text it holds, or none when it has no clear match; a verse
+# without a number is held back (translate_verses), never given a guessed one.
+#
+# Contract (scripts/devi_mahatmya_spine.py):
+# - saptashati_units(itx) -> [{"chapter", "first", "last", "text", "speaker"}] from a numbered
+#   ITRANS Saptashati ("|| 1\.21||", ranges "|| 5\.14\-16||"); % / \ / # lines skipped;
+# - saptashati_numbers(verses, units) -> {key: "1.21-22" | "5.68-70" | "4.32" | None}:
+#   a verse over two half-line mantras gets the range; a verse not in the Saptashati, one
+#   that fits two places about equally, or one that loses a mantra to a closer verse -> None.
+
+ITX = r"""% Text title : Devi Mahatmyam / Durga Saptashati || 9\.9||
+\documentstyle[11pt]{article}
+ityAkarNya vachastasya bhUpateH praNayoditam || 1\.18||
+pratyuvAcha sa taM vaishyaH prashrayAvanato nR^ipam || 1\.19||
+vaishya uvAcha || 1\.20||
+samAdhirnAma vaishyo.ahamutpanno dhaninAM kule || 1\.21||
+putradArairnirastashcha dhanalobhAdasAdhubhiH |
+vihInashcha dhanairdAraiH putrairAdAya me dhanam || 1\.22||
+        devyuvAcha || 4\.31||
+vriyatAM tridashAH sarve yadasmatto.abhivA~nChitam || 4\.32||
+yA devI sarvabhUteShu kShAntirUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.38\-40||
+yA devI sarvabhUteShu kAntirUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.53\-55||
+yA devI sarvabhUteShu vR^ittirUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.59\-61||
+yA devI sarvabhUteShu smR^itirUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.62\-64||
+yA devI sarvabhUteShu tuShTirUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.68\-70||
+yA devI sarvabhUteShu mAtR^irUpeNa saMsthitA |
+namastasyai namastasyai namastasyai namo namaH || 5\.71\-73||
+"""
+
+NAMAH = "\nनमस्तस्यै नमस्तस्यै नमस्तस्यै नमो नमः ॥"
+MP = {
+    "1-18": {"speaker": "वैश्य उवाच", "sa": "समाधिर्नाम वैश्योऽहमुत्पन्नो धनिना कुले ।\nपुत्रदारैर्निरस्तश्च धनलोभादसाधुभिः ॥"},
+    "4-30": {"speaker": "देव्युवाच", "sa": "व्रियतां त्रिदशाः सर्वे यदस्मत्तोऽभिवाञ्छितम् ।\nददाम्यहमतिप्रीत्या स्तवैरेभिः सुपूजिता ॥"},
+    "5-20": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु क्षान्तिरूपेण संस्थिता ।" + NAMAH},
+    "5-25": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु कान्तिरूपेण संस्थिता ।" + NAMAH},
+    "5-27": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु धृतिरूपेण संस्थिता ।" + NAMAH},
+    "5-32": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु तुष्टिरूपेण संस्थिता ।" + NAMAH},
+    "5-33": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु पुष्टिरूपेण संस्थिता ।" + NAMAH},
+    "5-34": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु मातृरूपेण संस्थिता ।" + NAMAH},
+}
+
+
+@pytest.fixture
+def sp():
+    from scripts import devi_mahatmya_spine
+    return devi_mahatmya_spine
+
+
+def test_saptashati_units_read_numbers_ranges_and_speakers(sp):
+    us = sp.saptashati_units(ITX)
+    assert [(u["chapter"], u["first"], u["last"]) for u in us] == [
+        (1, 18, 18), (1, 19, 19), (1, 20, 20), (1, 21, 21), (1, 22, 22), (4, 31, 31), (4, 32, 32),
+        (5, 38, 40), (5, 53, 55), (5, 59, 61), (5, 62, 64), (5, 68, 70), (5, 71, 73)]
+    assert [u["speaker"] for u in us].count(True) == 2           # vaishya uvAcha, devyuvAcha
+
+
+@pytest.fixture
+def numbers(sp):
+    return sp.saptashati_numbers(MP, sp.saptashati_units(ITX))
+
+
+def test_a_verse_over_two_half_line_mantras_gets_the_range(numbers):
+    assert numbers["1-18"] == "1.21-22"                          # "धनिना" for "धनिनां" still matches
+
+
+def test_a_stanza_counted_as_three_mantras_gets_its_range(numbers):
+    assert numbers["5-32"] == "5.68-70"
+    assert numbers["5-34"] == "5.71-73"
+
+
+def test_an_exact_match_wins_over_a_stanza_one_letter_away(numbers):
+    assert numbers["5-20"] == "5.38-40"                          # क्षान्ति, not कान्ति
+    assert numbers["5-25"] == "5.53-55"
+
+
+def test_a_verse_only_half_in_the_saptashati_gets_no_number(numbers):
+    assert numbers["4-30"] is None
+
+
+def test_a_stanza_the_saptashati_lacks_never_borrows_a_neighbours_number(numbers):
+    assert numbers["5-33"] is None        # पुष्टि: one letter from तुष्टि, which 5-32 matches exactly
+    assert numbers["5-27"] is None        # धृति: स्मृति is close, but so are the other stanzas
