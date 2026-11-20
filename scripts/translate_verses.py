@@ -205,6 +205,7 @@ def translate_prompt(batch: list[dict], context: list[dict]) -> str:
     ctx = "\n\n".join(show(u) for u in context) or "(start of the chapter)"
     verses = "\n\n".join(show(u) for u in batch)
     refs = ", ".join(f'"{_ref(u)}"' for u in batch)
+    sa_field = ', "sa": ...' if b.get("fix_sa") else ""     # no backslash in the f-string: CI runs Python 3.11
     return (
         f"You translate {b['work']} from the Sanskrit. {b['story']}.\n\n"
         f"Context only, do not translate:\n{ctx}\n\n"
@@ -223,7 +224,7 @@ def translate_prompt(batch: list[dict], context: list[dict]) -> str:
         "(for example Prabhupada's, Gita Press or Easwaran), and never use these phrases: "
         f"{', '.join(PUBLISHED)}.\n\n"
         f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...'
-        f'{", \"sa\": ..." if b.get("fix_sa") else ""}}}]}} '
+        f"{sa_field}}}]}} "
         f"with exactly these refs, in order: {refs}."
     )
 
