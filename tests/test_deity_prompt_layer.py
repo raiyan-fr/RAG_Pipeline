@@ -80,12 +80,14 @@ def test_krishna_gita_addressed_to_arjun():
     assert gita.addressed_to == "Arjun"
 
 
-def test_shiva_shiv_puran_attributed_to_text_not_listener():
-    # 2026-07 tuning: the Shiv Puran has several interlocutors, so pinning one
-    # (Parvati) produced garbled attribution. It is now attributed to the TEXT.
-    puran = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if "Shiv Puran" in s.name)
-    assert puran.addressed_to == ""
-    assert puran.spoken_in_book is True
+def test_shiva_gita_attributed_to_text_not_listener():
+    # [R-H35] owner, 20 Nov: Shiva's verse book is the Shiva Gita, cited by the TEXT
+    # ("I said in the Shiva Gita"), like the Shiv Puran before it; the Shiv Puran left his canon.
+    names = [s.name for s in DEITY_PERSONAS["shiva"].allowed_scriptures]
+    assert "Shiv Puran" not in names
+    gita = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if s.name == "Shiva Gita")
+    assert gita.addressed_to == ""
+    assert gita.spoken_in_book is True
 
 
 def test_ambe_devi_gita_attributed_to_text_not_listener():
