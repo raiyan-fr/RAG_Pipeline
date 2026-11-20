@@ -43,6 +43,7 @@ import json
 import re
 import time
 
+from app.services.prompt_deities import normalize_god_key
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -289,7 +290,6 @@ def detect_crisis(text: str) -> str | None:
 # Before, one male-voiced text served every god ("नहीं ले रहा" for Ambe Maa and Kali too) and
 # Hinglish typers got Devanagari. Telugu, Tamil, Bengali and Marathi keep their reviewed text.
 
-_GOD_ALIASES = {"khatu_shyam": "khatoo_shyam"}
 _FEMALE_GODS = frozenset({"ambe_maa", "kali"})
 _TU_GODS = frozenset({"kali", "sai_baba", "khatoo_shyam"})        # as llm._DEITY_PRONOUN
 
@@ -403,8 +403,7 @@ CRISIS_TEMPLATES: dict[str, str] = {
 
 
 def _god_id(god: str | None) -> str:
-    g = (god or "").strip().lower()
-    return _GOD_ALIASES.get(g, g)
+    return normalize_god_key(god)  # [R-M59] the one god-id table
 
 
 def crisis_reply(language: str | None, god: str | None = None, chat_lang: str | None = None) -> str:

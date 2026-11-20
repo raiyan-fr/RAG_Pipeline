@@ -41,6 +41,7 @@ from google.cloud.firestore_v1.vector import Vector
 
 from app.models.document import DocumentChunk
 from app.services.embedding import EmbeddingService
+from app.services.prompt_deities import normalize_god_key
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -314,7 +315,10 @@ class RetrievalService:
                         used["demote_cautions"] = the doc's switch ([R-H51])
         """
         try:
-            doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity).get()
+            # [R-M59] the doc id is the canonical god id: the app sends "khatu_shyam", the doc
+            # is "khatoo_shyam", and without this Khatu's books were never read.
+            doc_id = normalize_god_key(deity)
+            doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(doc_id).get()
             if doc.exists:
                 data = doc.to_dict() or {}
                 # Fall back to the alias table, NOT to `deity`, when the document
