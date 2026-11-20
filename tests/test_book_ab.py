@@ -60,3 +60,43 @@ def test_dry_run_makes_no_network_call(ab, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "80 problems" in out and "₹" in out
     assert 0 < float(out.split("₹")[1].split()[0]) <= 5
+
+
+# [R-H51] Kali: old "devi mahatmya" vs her own words (arm A), alone or with the gods' hymns
+# (arm B), and with caution-tagged verses ranked last (owner 21 Nov) to see what safety costs in fit.
+def _c(cid, kind, cautions=None):
+    from app.models.document import DocumentChunk
+    return DocumentChunk(chunk_id=cid, doc_id="d", text=cid, language="mul", chunk_index=0, char_start=0,
+                         char_end=1, metadata={"kind": kind, **({"cautions": cautions} if cautions else {})})
+
+
+def test_kali_books(ab):
+    assert ab.BOOKS["devi mahatmya v2"][:2] == ("devi mahatmya", "kali")
+    assert ab.BOOKS["devi mahatmya hymns"][:2] == ("devi mahatmya", "kali")
+    assert ab.NAMES["kali"] == "Kali"
+
+
+def test_merge_books_like_the_chats_multi_book_search(ab):
+    # the chat merges per-book candidates by distance, then puts teachings first
+    a = [(0.30, _c("a1", "teaching", ["wealth"])), (0.50, _c("a2", "narrative"))]
+    b = [(0.20, _c("b1", "hymn")), (0.40, _c("b2", "teaching"))]
+    chunks, dist = ab.merge_books([a, b], demote_cautions=False)
+    assert [c.chunk_id for c in chunks] == ["a1", "b2", "b1", "a2"] and dist == [0.30, 0.40, 0.20, 0.50]
+    chunks, _ = ab.merge_books([a, b], demote_cautions=True)
+    assert [c.chunk_id for c in chunks] == ["b2", "b1", "a2", "a1"]
+
+
+def test_summary_counts_cautioned_verses_in_top3(ab):
+    row = {"ids": ["x", "y", "z"], "distances": [0.2, 0.3, 0.4], "refs": ["1.1", "1.2", "1.3"],
+           "tokens_top3": 10, "fit": 4, "cautions_top3": 2}
+    out = ab.summarize({"old": [row], "new": [{**row, "cautions_top3": 0}]})
+    assert out[0].split()[-2:] == ["caution", "top3"]
+    assert out[1].split()[-1] == "2" and out[2].split()[-1] == "0"
+
+
+def test_dry_run_kali_both_books_demoted(ab, monkeypatch, capsys):
+    monkeypatch.setattr(socket.socket, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    assert ab.main(["--dry-run", "--book", "devi mahatmya v2", "--also", "devi mahatmya hymns", "--demote-cautions"]) == 0
+    out = capsys.readouterr().out
+    assert "'devi mahatmya' vs 'devi mahatmya v2 + devi mahatmya hymns'" in out and "kali" in out
+    assert "cautions last" in out and 0 < float(out.split("₹")[1].split()[0]) <= 5
