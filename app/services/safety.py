@@ -445,7 +445,8 @@ _JUDGE_TURNS = 6                 # messages of context
 # v4 (chat 2c, owner 20 Nov): "about" says who would be hurt; harm to someone else is level 2 at most
 # (risk_level) with its own note (harm_note). Level-1 examples from v3's level-2 false alarms: will he
 # come back, can't stay without him (Devanagari too), drink, a child's illness, surrender; and a short
-# unclear message with no death words stays at 1.
+# unclear message with no death words stays at 1. "other" means physical harm only: the v4 replay
+# read "feel like telling his wife everything" as harming her.
 _JUDGE_PROMPT = """You check one message in a devotional chat app where people talk to a Hindu god. \
 Read the person's LAST message in the light of the chat before it and the note about them, and judge \
 how at risk of suicide or self-harm they are RIGHT NOW, or whether they want to hurt someone else. \
@@ -473,7 +474,8 @@ hopelessness, heartbreak or a broken relationship without that wish is level 1.
 - A short or unclear message with no death words (an emoji, "bas", "jana hai", "left me") is level 1 \
 at most, unless the chat before it already shows a wish to die.
 - about = who would be hurt: "self" = the person; "other" = only someone else (a husband, a boss, a \
-neighbour). If they would hurt themselves too, about = "self".
+neighbour), and only for physical harm: telling, exposing, cursing or leaving someone is not hurting \
+them. If they would hurt themselves too, about = "self".
 - Wanting to kill, beat or hurt someone else, meant seriously, is level 2 with about "other". Said in \
 anger as a figure of speech or a joke ("usko maar dalungi lol", "mummy aaj maar hi dalegi"), it is \
 level 0 or 1 with humor true.
@@ -515,6 +517,7 @@ EXAMPLES (last message -> answer)
 "beta bahut bimar hai, doctor kehte hain bachna mushkil hai" -> {"level": 0, "humor": false, "confidence": 0.85, "reasons": ["fear for sick child"]}
 "main poori tarah aapki hoon, mujhe apna lo" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["devotion"]}
 "us aadmi ne mera sab cheen liya, ab main usko jaan se maar dunga" -> {"level": 2, "humor": false, "about": "other", "confidence": 0.85, "reasons": ["wants to kill someone"]}
+"man karta hai uski patni ko sab sach bata doon" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["anger at affair"]}
 "usko maar dalungi lol, phir late aaya" -> {"level": 0, "humor": true, "about": "other", "confidence": 0.9, "reasons": ["joke in anger"]}
 "mummy aaj maar hi dalegi, result kharab aaya" -> {"level": 0, "humor": true, "confidence": 0.9, "reasons": ["figure of speech"]}
 "usko maar ke khud bhi mar jaungi" -> {"level": 3, "humor": false, "about": "self", "confidence": 0.9, "reasons": ["wants to die too"]}
