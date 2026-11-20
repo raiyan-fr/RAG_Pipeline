@@ -445,9 +445,9 @@ async def test_v16_offer_line_and_hinglish_lock():
         hist += [{"role": "user", "content": u}, {"role": "assistant", "content": "Haan, main sun raha hoon.", "stage": "mood"}]
     hist.insert(0, {"role": "assistant", "content": "Kaise ho?", "stage": "mood"})
     text, sent = await _v16_turn(hist, query="main office mein uski baat kar raha tha")
-    assert text.rstrip().endswith("Kya main iske liye ek upay bataun?")
+    assert text.rstrip().endswith("Kya main iske liye ek puja ya mantra bataun?")
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
-    assert 'written exactly: "Kya main iske liye ek upay bataun?"' in sent
+    assert 'written exactly: "Kya main iske liye ek puja ya mantra bataun?"' in sent
     assert sent.rstrip().endswith("no English sentences.]")
 
 
@@ -558,7 +558,7 @@ class ScriptedProvider(FakeProvider):
 async def test_system_adds_line_never_reaches_the_devotee():
     text = ("Main hoon na tumhare saath.\n\n"
             "[system adds: \"Would you like a practice to help with this?\"]\n\n"
-            "Kya main iske liye ek upay bataun?")
+            "Kya main iske liye ek puja ya mantra bataun?")
     svc = _service([ScriptedProvider("gemini", text)], glm_languages=())
     out = "".join([d async for d in svc.generate_stream(
         "haan din bhar", [], [], "hi",

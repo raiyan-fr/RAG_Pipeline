@@ -1471,9 +1471,9 @@ _V20_PRACTICE_LANG_NOTE: dict[str, str] = {
 }
 # V16 practice offer, appended by code after an OFFER reply (same line as Companion).
 _LIGHT_OFFER_LINES: dict[str, str] = {
-    "en": "Would you like a practice to help with this?",
-    "hi-en": "Kya main iske liye ek upay bataun?",
-    "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+    "en": "Would you like a puja or a chant to help you with this?",
+    "hi-en": "Kya main iske liye ek puja ya mantra bataun?",
+    "hi": "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
 }
 
 _NO_QUESTION_NOTE = (
@@ -1916,9 +1916,9 @@ _COMPANION_FIXED_LINES: dict[str, dict[str, str]] = {
         "hi": "पहले मुझे बताओ, हुआ क्या है?",
     },
     chat_flow.C_TALK_OFFER: {
-        "en": "Would you like a practice to help with this?",
-        "hi-en": "Kya main iske liye ek upay bataun?",
-        "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+        "en": "Would you like a puja or a chant to help you with this?",
+        "hi-en": "Kya main iske liye ek puja ya mantra bataun?",
+        "hi": "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
     },
 }
 
@@ -1949,28 +1949,28 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
 # questions to copy the STYLE from. Spec: "V20 Flow Spec v1 (2026-10-08)".
 _V20_OFFER_LINES: dict[str, list[str]] = {
     "en": [
-        "Would you like a practice to help with this?",
-        "There is something you can do each day for this. Shall I tell you?",
-        "Shall I give you a small practice for this?",
+        "Would you like a puja or a chant to help you with this?",
+        "There is a puja or a chant that can help with this. Shall I tell you?",
+        "Shall I give you a puja or a chant for this?",
     ],
     "hi-en": [
-        "Kya main iske liye ek upay bataun?",
-        "Iske liye roz karne ki ek cheez hai. Bataun?",
-        "Ek chhota sa upay bataun iske liye?",
+        "Kya main iske liye ek puja ya mantra bataun?",
+        "Iske liye ek puja ya mantra hai jo madad karega. Bataun?",
+        "Iske liye ek puja ya mantra bataun?",
     ],
     "hi": [
-        "क्या मैं इसके लिए एक उपाय बताऊँ?",
-        "इसके लिए रोज़ करने की एक चीज़ है। बताऊँ?",
-        "इसके लिए एक छोटा-सा उपाय बताऊँ?",
+        "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
+        "इसके लिए एक पूजा या मंत्र है जो मदद करेगा। बताऊँ?",
+        "इसके लिए एक पूजा या मंत्र बताऊँ?",
     ],
 }
 
 # V21: said by code before the offer is repeated to someone unsure. Neutral on
 # purpose — the practice itself (a chant, water, a vrat…) is chosen later by the Map.
 _V21_OFFER_EXPLAIN: dict[str, str] = {
-    "en": "It is a simple practice for this, something small you can do yourself at home.",
-    "hi-en": "Yeh iske liye ek simple sa upay hai, jo tum ghar par khud kar sakte ho.",
-    "hi": "यह इसके लिए एक सरल-सा उपाय है, जो तुम घर पर ख़ुद कर सकते हो।",
+    "en": "It is a simple puja or chant that can help with this.",
+    "hi-en": "Yeh iske liye ek simple puja ya mantra hai jo madad karega.",
+    "hi": "यह इसके लिए एक सरल पूजा या मंत्र है जो मदद करेगा।",
 }
 
 # Each V20 step note says only WHAT this reply must do. HOW it sounds — the
