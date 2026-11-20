@@ -215,6 +215,11 @@ async def run_turn(
     devotee_name = devotee_profile.display_name(profile, user_name)
     if user_name and user_name != profile.get("registered_name"):
         asyncio.create_task(devotee_profile.save_registered_name(db, uid, user_name))
+    # [RG-C171] A crisis with any god in the last 24 h keeps this turn out of the
+    # teaching arc too (chat_flow._session_flagged reads it). Set every turn, so it
+    # never carries over to the next one.
+    crisis_hold = devotee_profile.crisis_hold_on(profile)
+    chat_flow.CRISIS_HOLD.set(crisis_hold)
 
     # CROSS-SESSION MEMORY: only at the START of a session (history
     # empty) do we load what THIS deity remembers about THIS devotee
@@ -236,7 +241,12 @@ async def run_turn(
     # end. The prompt's Rule 8 still exists and still handles the
     # softer, ambiguous phrasings this regex deliberately does not
     # match — it is now the second line, not the only one.
-    crisis_pattern = safety.detect_crisis(query)
+    # [RG-C171] Also a crisis: "haa" (or any yes) right after the god asked whether they
+    # are thinking of harming themselves. Before, that answer went to the model as a
+    # plain "haa", and nothing in code knew the person had confirmed it.
+    last_god = next((m.get("content") or "" for m in reversed(history) if m.get("role") == "assistant"), "")
+    crisis_pattern = safety.detect_crisis(query) or (
+        safety.CONFIRMED_ASK if safety.confirms_self_harm(last_god, query) else None)
     if crisis_pattern:
         reply = safety.crisis_reply(language)
         log.warning(
@@ -271,6 +281,7 @@ async def run_turn(
                 category=safety.CRISIS,
                 pattern=crisis_pattern,
             )
+            await devotee_profile.mark_crisis(db, uid)      # the 24 h hold, for every god
         return
     # ── End crisis intercept ───────────────────────────────────
 
@@ -279,11 +290,10 @@ async def run_turn(
     # for the rest of the session) and the reply guards below also
     # strip any paid-ritual mention — nobody gets sold a puja on the
     # turn after they said they wanted to die.
-    # ponytail: history is capped at max_turns*2, so a crisis far
-    # enough back scrolls out of the window and the session
-    # un-flags. The durable record is safety_events; read from there
-    # instead if a long-session gap ever shows up in the data.
-    session_flagged = any(m.get("stage") == SAFETY_STAGE for m in history)
+    # History is capped at max_turns*2, so a crisis far enough back scrolls
+    # out of the window; the 24 h hold ([RG-C171], devotee_profile.crisis_at)
+    # covers that, and every other god's session, until it ends.
+    session_flagged = crisis_hold or any(m.get("stage") == SAFETY_STAGE for m in history)
 
     # RAG MODE: fetch top-k scripture chunks for this deity via the
     # Firestore KNN retriever (deity_mappings resolves the corpus_god
