@@ -579,6 +579,66 @@ class TestShivaGitaSurvives:
         assert ">" not in _sanitize_response_citations(text, self._allowed())
 
 
+class TestKaliDeviMahatmyaSurvives:
+    """[R-H51] Kali's book is the Devi Mahatmya (chunks: title 'Devi Mahatmya'; the live
+    book 'devi mahatmya', the new 'devi mahatmya v2' / 'devi mahatmya hymns'). Her persona
+    calls it 'Devi Mahatmya (Durga Saptashati)', so in Hindi chats she writes
+    '— देवी महात्म्य 12.29' or '— दुर्गा सप्तशती 11.54', which contain neither name:
+    the sanitizer dropped her own verse live (log, 21 Nov). Verse numbers are Saptashati
+    numbers and can be ranges ('11.50-51', '5.14-16')."""
+
+    _CHUNK_SETS = {
+        "live": [_chunk_tb("Kaali - Devi Mahatmya", "devi mahatmya", god="kali")],
+        "v2": [_chunk_tb("Devi Mahatmya", "devi mahatmya v2", god="kali"),
+               _chunk_tb("Devi Mahatmya", "devi mahatmya hymns", god="kali")],
+    }
+
+    @pytest.mark.parametrize("books", ["live", "v2"])
+    @pytest.mark.parametrize("attribution", [
+        "— Devi Mahatmya 11.54",
+        "— Devi Mahatmyam 11.50-51",
+        "— Durga Saptashati 5.14-16",
+        "— Durga Saptshati 11.54",
+        "— देवी माहात्म्य 12.29",
+        "— देवी महात्म्य 12.29",
+        "— देवीमाहात्म्य 12.29",
+        "— दुर्गा सप्तशती 11.54-55",
+        "— श्री दुर्गासप्तशती 11.54",
+    ])
+    def test_own_verse_survives(self, books, attribution):
+        allowed = build_allowed_citation_titles(self._CHUNK_SETS[books], god="kali")
+        text = (
+            "Maine devtaon se kaha tha —\n"
+            "> इत्थं यदा यदा बाधा दानवोत्था भविष्यति ।\n"
+            f"> {attribution}\n\n"
+            "\"Jab jab baadha aayegi, main aaungi.\""
+        )
+        assert _sanitize_response_citations(text, allowed) == text
+
+    @pytest.mark.parametrize("forbidden", [
+        "— Bhagavad Gita 2.47",
+        "— गीता 2.47",
+        "— Shiv Mahatmya 1.1",
+        "— शिव महात्म्य 1.1",
+        "— गंगा माहात्म्य 1.1",
+    ])
+    def test_still_drops_other_books(self, forbidden):
+        """No bare 'mahatmya'/'माहात्म्य' alias: many books are a 'Mahatmya'."""
+        allowed = build_allowed_citation_titles(self._CHUNK_SETS["v2"], god="kali")
+        text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
+        assert ">" not in _sanitize_response_citations(text, allowed)
+
+    @pytest.mark.parametrize("line,expected", [
+        ("> — Devi Mahatmya 11.50-51", "> — Devi Mahatmya"),
+        ("> — Durga Saptashati 5.14-16", "> — Durga Saptashati"),
+        ("> — दुर्गा सप्तशती ११.५०-५१", "> — दुर्गा सप्तशती"),
+        ("> — Devi Mahatmya 11.54 – 55", "> — Devi Mahatmya"),
+    ])
+    def test_range_number_stripped_whole(self, line, expected):
+        """With show_verse_numbers off, a range must go whole, not leave '11.'."""
+        assert _strip_citation_verse_numbers(line) == expected
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Schema: WSCorrectionMessage
 # ─────────────────────────────────────────────────────────────────────────────
