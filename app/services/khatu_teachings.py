@@ -99,3 +99,14 @@ def fix_reply(text: str, lang: str) -> tuple[str, list[str]]:
         else:
             out.extend(block)
     return "\n".join(out), report
+
+
+def quoted_chunk_id(report: list[str], chunks) -> str | None:
+    """[R-M53] The passage of the first teaching fix_reply kept ("kept #13 (...)"), so chat.py
+    saves it as quoted_ids. Block "13" (one passage per teaching, R-M65) or "a13"/"b13" (the
+    old one-language blocks). None when nothing was kept or the teaching wasn't retrieved."""
+    n = next((m[1] for r in report if (m := re.match(r"kept #(\d+)", r))), None)
+    if n is None:
+        return None
+    return next((c.chunk_id for c in chunks or []
+                 if str(c.metadata.get("block", "")).lstrip("ab") == n), None)
