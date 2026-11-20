@@ -14,6 +14,11 @@ Usage:
     venv/bin/python -m scripts.book_ab --dry-run
     venv/bin/python -m scripts.book_ab --out ab.json --spot spot.md
     venv/bin/python -m scripts.book_ab --book "gita v2" --out gita_ab.json
+    venv/bin/python -m scripts.book_ab --book "devi mahatmya v2" --also "devi mahatmya hymns" --demote-cautions
+
+[R-H51] Kali: --also searches a second new book with --book (her words + the gods' hymns),
+merged like the chat's multi-book search; --demote-cautions ranks caution-tagged verses last
+(owner 21 Nov) and the summary counts cautioned verses in each top 3.
 """
 from __future__ import annotations
 
@@ -27,16 +32,20 @@ import sys
 from pathlib import Path
 
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB
+from app.services.retrieval import _prefer_teaching
 from scripts.translate_verses import GITA_SPINE, SHIVA_SPINE
 from scripts.retrieval_spread import god_summary
 from scripts.verse_grouping import GODS, PROBLEMS, _env, judge_all, judge_prompt
 
+KALI_DIR = Path(__file__).resolve().parents[1] / "data" / "translated_corpus" / "kali" / "devi_mahatmya"
 BOOKS = {  # new book -> (old book, god, the new book's units)
     "devi gita v2": ("devi gita", "ambe_maa", DEFAULT_KB.parent / "devi_gita_v2_units.jsonl"),
     "gita v2": ("gita", "krishna", GITA_SPINE.parent / "gita_v2_units.jsonl"),
     "shiva gita": ("shiv purana", "shiva", SHIVA_SPINE.parent / "shiva_gita_units.jsonl"),   # [R-H35]
+    "devi mahatmya v2": ("devi mahatmya", "kali", KALI_DIR / "devi_mahatmya_v2_units_joined.jsonl"),   # [R-H51]
+    "devi mahatmya hymns": ("devi mahatmya", "kali", KALI_DIR / "devi_mahatmya_hymns_units_joined.jsonl"),
 }
-NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva"}
+NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva", "kali": "Kali"}
 CANDIDATES = 20
 RS_PER_SEARCH, RS_PER_JUDGE = 0.001, 0.01
 
@@ -57,28 +66,44 @@ def ab_sets(god: str, i: int, old: list[str], new: list[str]) -> list[tuple[str,
     return [(arm, {"old": old, "new": new}[arm]) for arm in arms]
 
 
+def merge_books(found: list[list[tuple[float, object]]], demote_cautions: bool) -> tuple[list, list[float]]:
+    """Per-book (distance, chunk) candidates as the chat merges them: by distance, then kind
+    (cautioned last when demoted). ponytail: each book's own top 20 only; fine at 20 = max_docs."""
+    ranked = sorted((x for book in found for x in book), key=lambda x: x[0])
+    dist = {id(c): d for d, c in ranked}
+    chunks = _prefer_teaching([c for _, c in ranked], demote_cautions)[:CANDIDATES]
+    return chunks, [dist[id(c)] for c in chunks]
+
+
 async def run(args) -> dict:
     _env()
     from app.dependencies import get_retrieval_service  # noqa: PLC0415
     from app.services.embedding import _estimate_tokens  # noqa: PLC0415
 
-    meaning = {f"{u['chapter']}.{u['verse']}": u["en"]
-               for u in map(json.loads, args.units.read_text(encoding="utf-8").splitlines()) if u.get("en")}
+    meaning = {f"{u['chapter']}.{u['verse']}": u["en"] for units in args.all_units
+               for u in map(json.loads, units.read_text(encoding="utf-8").splitlines()) if u.get("en")}
     svc, rows = get_retrieval_service(), {"old": [], "new": []}
     for _, msg in PROBLEMS:
-        for arm, book in (("old", args.old), ("new", args.book)):
-            for attempt in range(3):   # Vertex 429s under shared quota
-                try:
-                    stats: dict = {}
-                    chunks = await svc.retrieve(msg, top_k=CANDIDATES, god=args.god, book=book, stats=stats)
-                    break
-                except Exception as exc:  # noqa: BLE001
-                    print(f"  retry {arm}: {str(exc)[:80]}", file=sys.stderr)
-                    await asyncio.sleep(3 * (attempt + 1))
+        for arm, books in (("old", [args.old]), ("new", [args.book, *filter(None, [args.also])])):
+            found = []
+            for book in books:
+                for attempt in range(3):   # Vertex 429s under shared quota
+                    try:
+                        stats: dict = {}
+                        chunks = await svc.retrieve(msg, top_k=CANDIDATES, god=args.god, book=book, stats=stats,
+                                                    demote_cautions=args.demote_cautions and arm == "new")
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"  retry {arm}: {str(exc)[:80]}", file=sys.stderr)
+                        await asyncio.sleep(3 * (attempt + 1))
+                found.append(list(zip(stats.get("distances", []), chunks)))
+            chunks, distances = (merge_books(found, args.demote_cautions and arm == "new") if len(found) > 1
+                                 else ([c for _, c in found[0]], [d for d, _ in found[0]]))
             refs = [verse_ref(c.chunk_id, c.metadata) for c in chunks]
-            rows[arm].append({"ids": [c.chunk_id for c in chunks], "distances": stats.get("distances", []),
+            rows[arm].append({"ids": [c.chunk_id for c in chunks], "distances": distances,
                               "refs": refs, "top3": judge_texts(refs[:3], meaning, [c.text[:600] for c in chunks[:3]]),
-                              "tokens_top3": sum(_estimate_tokens(c.text) for c in chunks[:3])})
+                              "tokens_top3": sum(_estimate_tokens(c.text) for c in chunks[:3]),
+                              "cautions_top3": sum(bool(c.metadata.get("cautions")) for c in chunks[:3])})
     jobs = []
     for i, (_, msg) in enumerate(PROBLEMS):
         sets = ab_sets(args.god, i, rows["old"][i]["top3"], rows["new"][i]["top3"])
@@ -91,19 +116,20 @@ async def run(args) -> dict:
     if args.spot:
         pick = random.Random("r-h48-spot").sample(jobs, 20)
         args.spot.write_text("\n\n---\n\n".join(f"## {n}. problem {i}\n\n{p}" for n, (_, i, _, p) in enumerate(pick, 1)))
-    return {"god": args.god, "books": {"old": args.old, "new": args.book}, "spent_rs": round(paid, 2), "rows": rows,
-            "problems": PROBLEMS}
+    return {"god": args.god, "books": {"old": args.old, "new": args.new_label},
+            "demote_cautions": args.demote_cautions, "spent_rs": round(paid, 2), "rows": rows, "problems": PROBLEMS}
 
 
 def summarize(rows: dict) -> list[str]:
     pairs = [(o.get("fit"), n.get("fit")) for o, n in zip(rows["old"], rows["new"]) if o.get("fit") and n.get("fit")]
-    out = ["book  distinct p3  verses top3  hub top3  hub top5  best p50  tokens top3 p50  fit mean  fit>=4"]
+    out = ["book  distinct p3  verses top3  hub top3  hub top5  best p50  tokens top3 p50  fit mean  fit>=4  caution top3"]
     for arm, rs in rows.items():
         s, fit = god_summary(rs), [r["fit"] for r in rs if r.get("fit")]
         out.append(f"{arm:<4}  {s['distinct_top3']:>11}  {len({x for r in rs for x in r['refs'][:3]}):>11}  "
                    f"{s['hub_top3'][1]:>8}  {s['hub_top5'][1]:>8}  {s['best_p50'] or 0:>8.3f}  "
                    f"{statistics.median(r['tokens_top3'] for r in rs):>15}  "
-                   f"{statistics.mean(fit) if fit else 0:>8.2f}  {sum(f >= 4 for f in fit):>6}")
+                   f"{statistics.mean(fit) if fit else 0:>8.2f}  {sum(f >= 4 for f in fit):>6}  "
+                   f"{sum(r.get('cautions_top3', 0) for r in rs):>12}")
     out.append(f"per problem: new better {sum(n > o for o, n in pairs)} / tie {sum(n == o for o, n in pairs)} / "
                f"old better {sum(n < o for o, n in pairs)}")
     return out
@@ -116,14 +142,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--units", type=Path, help="the new book's units (for the English meanings); default per --book")
     ap.add_argument("--out", type=Path, default=Path("book_ab.json"))
     ap.add_argument("--spot", type=Path, help="write 20 blind sets for a by-hand check")
+    ap.add_argument("--also", choices=list(BOOKS), help="a second new book searched with --book ([R-H51] Kali A+B)")
+    ap.add_argument("--demote-cautions", action="store_true", help="new arm: caution-tagged verses rank last")
     ap.add_argument("--max-rs", type=float, default=5.0)
     ap.add_argument("--dry-run", action="store_true", help="print the plan and cost; no network")
     args = ap.parse_args(argv)
     args.old, god, units = BOOKS[args.book]
     args.god, args.units = args.god or god, args.units or units
+    args.all_units = [args.units, *([BOOKS[args.also][2]] if args.also else [])]
+    args.new_label = " + ".join(filter(None, [args.book, args.also]))
 
-    cost = len(PROBLEMS) * (2 * RS_PER_SEARCH + RS_PER_JUDGE)
-    print(f"{len(PROBLEMS)} problems x 2 books ('{args.old}' vs '{args.book}') for {args.god}; "
+    cost = len(PROBLEMS) * ((2 + bool(args.also)) * RS_PER_SEARCH + RS_PER_JUDGE)
+    print(f"{len(PROBLEMS)} problems x 2 arms ('{args.old}' vs '{args.new_label}'"
+          f"{', cautions last' if args.demote_cautions else ''}) for {args.god}; "
           f"planned cost ₹{cost:.2f} (cap ₹{args.max_rs:g})")
     if args.dry_run:
         return 0

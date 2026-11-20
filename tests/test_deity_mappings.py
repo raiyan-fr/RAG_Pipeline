@@ -123,6 +123,17 @@ async def test_resolve_deity_mapping_returns_corpus_god_and_books():
 
 
 @pytest.mark.asyncio
+async def test_resolve_deity_mapping_reports_demote_cautions():
+    # [R-H51] per-god switch on the same doc: caution-tagged verses rank last when true.
+    db = MagicMock()
+    db.collection.return_value.document.return_value.get = AsyncMock(return_value=_mapping_doc(
+        exists=True, data={"corpus_god": "kali", "allowed_books": ["devi mahatmya"], "demote_cautions": True}))
+    used: dict = {}
+    assert await _make_retrieval_svc(db)._resolve_deity_mapping("kali", used=used) == ("kali", ["devi mahatmya"])
+    assert used == {"demote_cautions": True}
+
+
+@pytest.mark.asyncio
 async def test_resolve_deity_mapping_not_found_returns_deity_key_and_empty():
     db = MagicMock()
     db.collection.return_value.document.return_value.get = AsyncMock(
