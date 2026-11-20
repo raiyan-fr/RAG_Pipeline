@@ -44,8 +44,12 @@ BOOKS = {  # new book -> (old book, god, the new book's units)
     "shiva gita": ("shiv purana", "shiva", SHIVA_SPINE.parent / "shiva_gita_units.jsonl"),   # [R-H35]
     "devi mahatmya v2": ("devi mahatmya", "kali", KALI_DIR / "devi_mahatmya_v2_units_joined.jsonl"),   # [R-H51]
     "devi mahatmya hymns": ("devi mahatmya", "kali", KALI_DIR / "devi_mahatmya_hymns_units_joined.jsonl"),
+    # [R-M65] one passage per teaching; no verse units, so the judge reads the passage itself
+    "khatu teachings v2": ("skanda puran", "khatu_shyam", None),
+    "sai teachings v2": ("shri sai satcharitra", "sai_baba", None),
 }
-NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva", "kali": "Kali"}
+NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva", "kali": "Kali",
+         "khatu_shyam": "Khatu Shyam", "sai_baba": "Sai Baba"}
 CANDIDATES = 20
 RS_PER_SEARCH, RS_PER_JUDGE = 0.001, 0.01
 
@@ -55,6 +59,12 @@ def verse_ref(chunk_id: str, meta: dict) -> str | None:
         return f"{meta['chapter']}.{meta['verse']}"
     m = re.fullmatch(r".+:(\d+):(\d+)", chunk_id)
     return f"{m[1]}.{m[2]}" if m else None
+
+
+def load_meanings(all_units: list) -> dict:
+    """"chapter.verse" -> our English meaning, from each book's units (None = a book without units)."""
+    return {f"{u['chapter']}.{u['verse']}": u["en"] for units in all_units if units
+            for u in map(json.loads, units.read_text(encoding="utf-8").splitlines()) if u.get("en")}
 
 
 def judge_texts(refs: list, meaning: dict, fallback: list[str]) -> list[str]:
@@ -80,8 +90,7 @@ async def run(args) -> dict:
     from app.dependencies import get_retrieval_service  # noqa: PLC0415
     from app.services.embedding import _estimate_tokens  # noqa: PLC0415
 
-    meaning = {f"{u['chapter']}.{u['verse']}": u["en"] for units in args.all_units
-               for u in map(json.loads, units.read_text(encoding="utf-8").splitlines()) if u.get("en")}
+    meaning = load_meanings(args.all_units)
     svc, rows = get_retrieval_service(), {"old": [], "new": []}
     for _, msg in PROBLEMS:
         for arm, books in (("old", [args.old]), ("new", [args.book, *filter(None, [args.also])])):
