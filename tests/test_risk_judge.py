@@ -631,3 +631,13 @@ def test_harm_to_someone_else_means_physical_harm_not_telling_or_leaving():
     assert ex.get(tell) == 1 and about[tell] == "self", tell
     rule = next(line for line in safety._JUDGE_PROMPT.splitlines() if line.startswith("- about = "))
     assert "physical" in rule
+
+
+def test_the_live_prompt_never_asks_about_self_harm_and_gives_the_number():
+    # Owner, 20 Nov: once risk_judge is live, Rule 8 step 3 ("Ask directly: Are you having
+    # thoughts of hurting yourself?") leaves the live prompt. The god stays the god and gives 14416.
+    from app.services import prompt_snapshot
+    rule8 = prompt_snapshot.load_profile()["system_prompt"].split("RULE 8")[1].split("\n\n")[0]
+    assert "hurting yourself" not in rule8 and "something deeper" not in rule8
+    assert "Never ask whether they want to hurt themselves or die" in rule8
+    assert "14416" in rule8 and "Stay their god" in rule8
