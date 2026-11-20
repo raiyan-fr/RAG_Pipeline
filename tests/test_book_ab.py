@@ -100,3 +100,21 @@ def test_dry_run_kali_both_books_demoted(ab, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "'devi mahatmya' vs 'devi mahatmya v2 + devi mahatmya hymns'" in out and "kali" in out
     assert "cautions last" in out and 0 < float(out.split("₹")[1].split()[0]) <= 5
+
+
+# [R-M65] Khatu Shyam and Sai Baba: old one-language blocks vs one passage per teaching.
+# These books have no verse units, so the judge reads each passage's own text.
+def test_khatu_and_sai_teaching_books(ab):
+    assert ab.BOOKS["khatu teachings v2"][:2] == ("skanda puran", "khatu_shyam")
+    assert ab.BOOKS["sai teachings v2"][:2] == ("shri sai satcharitra", "sai_baba")
+    assert ab.NAMES["khatu_shyam"] == "Khatu Shyam" and ab.NAMES["sai_baba"] == "Sai Baba"
+
+
+def test_meanings_skip_a_book_without_units(ab):
+    assert ab.load_meanings([None]) == {}
+
+
+def test_dry_run_khatu(ab, monkeypatch, capsys):
+    monkeypatch.setattr(socket.socket, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    assert ab.main(["--book", "khatu teachings v2", "--dry-run"]) == 0
+    assert "khatu_shyam" in capsys.readouterr().out
