@@ -38,6 +38,11 @@ LENGTH_BAND = {"en/hi": (0.6, 1.6), "en/sanskrit": (0.4, 2.5)}   # x the book's 
 MIN_FOR_LENGTH = 20   # fewer units: no usable median
 
 
+def ends_sentence(u: dict) -> bool:
+    """Both meanings end a sentence (a verse that doesn't continues into the next one)."""
+    return bool(_EN_END.search(str(u.get("en") or "").strip()) and _HI_END.search(str(u.get("hi") or "").strip()))
+
+
 def check_unit(u: dict) -> list[str]:
     flags = []
     missing = [k for k in REQUIRED if not str(u.get(k) or "").strip()]

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Turn each book's translation output into verse units (JSONL) for scripts/ingest_units.py.
 
-  python scripts/book_units.py tulsidas <translation-work>/out/tulsidas.jsonl  OUT.jsonl
-  python scripts/book_units.py ttd <translation-work>/out/ttd_hindi  OUT.jsonl
-  python scripts/book_units.py ganesh <translation-work>/out/ganesh.jsonl  OUT.jsonl
+  python -m scripts.book_units tulsidas <translation-work>/out/tulsidas.jsonl  OUT.jsonl
+  python -m scripts.book_units ttd <translation-work>/out/ttd_hindi  OUT.jsonl
+  python -m scripts.book_units ganesh <translation-work>/out/ganesh.jsonl  OUT.jsonl
+  python -m scripts.book_units join UNITS.jsonl  OUT.jsonl   # a sentence split over verses -> one passage
 """
 from __future__ import annotations
 
@@ -11,9 +12,12 @@ import json
 import re
 import sys
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
 from itertools import groupby
 from pathlib import Path
+
+from scripts.check_units import ends_sentence
 
 TULSIDAS = {"god": "hanuman", "translation_method": "AI (gpt-4.1), speaker tags by model",
             "review_status": "UNREVIEWED", "source_type": "scripture",
@@ -152,6 +156,7 @@ GANESH = {"god": "ganesh", "review_status": "UNREVIEWED", "source_type": "script
                             "Pt. Jwalaprasad Mishra",
           "sanskrit_source": "sanskritdocuments.org ganeshagita.itx (S. Hattangadi); commercial use needs permission",
           "translation_method": "Hindi: read from the book by AI (gpt-4.1); English: AI from that Hindi"}
+_VERSE_MARK = re.compile(r"\s*(?:\|\||॥)\s*[0-9०-९]*\s*(?:\|\||॥)?")   # printed "||18||", "॥5॥" (R-H67)
 WINDOW = 12  # how far ahead of the last placed verse to look (the page reads skip a verse now and then)
 
 
@@ -198,15 +203,53 @@ def ganesh_units(pages: list[dict], clean: list[dict]) -> list[dict]:
         units.append({**GANESH, "book": "ganesh gita" if mine else "ganesh gita katha",
                       "title": "Ganesh Gita" if mine else "Ganesh Gita (narration)",
                       "chapter": c["chapter"], "verse": str(c["verse"]), "speaker": c["speaker"],
-                      "original": c["devanagari"], "hi": hi, "en": en,
+                      "original": c["devanagari"], "hi": hi, "en": _VERSE_MARK.sub("", en).strip(),
                       "sanskrit_match": round(rec["match"], 2),  # book read vs clean text; low = check by eye
                       "never_quote": bool(SELF_HARM.search(hi) or SELF_HARM.search(en))})
     return units
 
 
+def join_sentences(units: list[dict]) -> list[dict]:
+    """[R-H67] A sentence translated over several verses becomes one passage ("6-7"), so a god never
+    quotes half of it. Joins only consecutive stored verses of one chapter, at most MAX_LINES."""
+    out, run = [], []
+
+    def flush():
+        if len(run) == 1:
+            out.append(run[0])
+        elif run:
+            first, last = run[0], run[-1]
+            joined = {**first, "verse": f"{first['verse']}-{last['verse']}",
+                      "original": "\n".join(u["original"] for u in run),
+                      "hi": " ".join(u["hi"] for u in run), "en": " ".join(u["en"] for u in run),
+                      "kind": Counter(u.get("kind") for u in run).most_common(1)[0][0]}
+            if first.get("iast"):
+                joined["iast"] = "\n".join(u.get("iast", "") for u in run)
+            if first.get("source_ref"):
+                joined["source_ref"] = f"{first['source_ref']}-{last['verse']}"
+            out.append({k: v for k, v in joined.items() if v is not None})
+        run.clear()
+
+    for u in units:
+        follows = (run and u["chapter"] == run[-1]["chapter"] and u.get("book") == run[-1].get("book")
+                   and str(u["verse"]).isdigit() and int(u["verse"]) == int(run[-1]["verse"]) + 1)
+        if run and (u.get("never_quote") or not follows or len(run) == MAX_LINES):
+            flush()
+        if u.get("never_quote"):
+            out.append(u)
+            continue
+        run.append(u)
+        if ends_sentence(u):
+            flush()
+    flush()
+    return out
+
+
 def main() -> None:
     book, src, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-    if book == "ttd":  # src = folder of chapter_XX/{english,hindi}.txt
+    if book == "join":  # src = any verse-units JSONL (R-H67)
+        units = join_sentences([json.loads(x) for x in src.read_text(encoding="utf-8").splitlines() if x.strip()])
+    elif book == "ttd":  # src = folder of chapter_XX/{english,hindi}.txt
         vfile = src.parent / "ttd_verses.json"  # from translation-work/scripts/ttd_sanskrit.py
         units = ttd_units([{"index": int(d.name.split("_")[1]),
                             "en": (d / "english.txt").read_text(encoding="utf-8"),
