@@ -40,6 +40,7 @@ SHIVA_SPINE = GITA_SPINE.parents[2] / "shiva" / "shiva_gita" / "sanskrit_verses.
 MODEL = "gemini-2.5-pro"
 BATCH, CONTEXT = 8, 3              # verses per call; earlier verses shown as context only
 THINKING = 1024                    # thinking-token cap per call
+REQUEST_TIMEOUT_S = 180            # a call that never answers goes to the normal retry (19 Nov: runs hung)
 METHOD = f"Hindi + English: AI ({MODEL}) from the Sanskrit, one verse at a time"
 # Vertex prices (Nov 2026) at ₹88/$; output includes thinking tokens.
 RS_PER_M_IN, RS_PER_M_OUT = 1.25 * 88, 10.0 * 88
@@ -262,7 +263,9 @@ async def run(args, jobs: list[tuple]) -> tuple[int, float]:
                     print(f"  stopped before {refs[0]}: ₹{spent[0]:.2f} spent", file=sys.stderr)
                     return
                 try:
-                    resp = await client.aio.models.generate_content(model=MODEL, contents=prompt, config=config)
+                    resp = await asyncio.wait_for(
+                        client.aio.models.generate_content(model=MODEL, contents=prompt, config=config),
+                        timeout=REQUEST_TIMEOUT_S)
                     u = resp.usage_metadata
                     spent[0] += ((u.prompt_token_count or 0) * RS_PER_M_IN + ((u.candidates_token_count or 0)
                                  + (u.thoughts_token_count or 0)) * RS_PER_M_OUT) / 1e6
@@ -277,7 +280,7 @@ async def run(args, jobs: list[tuple]) -> tuple[int, float]:
                         return
                     print(f"  {refs[0]}: bad answer, retry", file=sys.stderr)
                 except Exception as exc:  # noqa: BLE001 — 429 / 5xx under shared quota
-                    print(f"  {refs[0]}: {str(exc)[:80]}", file=sys.stderr)
+                    print(f"  {refs[0]}: {str(exc)[:80] or type(exc).__name__}", file=sys.stderr)
                 await asyncio.sleep(5 * (attempt + 1))
             print(f"  {refs[0]}–{refs[-1]} FAILED, rerun to retry", file=sys.stderr)
 
