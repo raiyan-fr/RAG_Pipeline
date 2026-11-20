@@ -120,3 +120,10 @@ def test_main_exits_0_when_clean(cu, tmp_path):
     f = tmp_path / "u.jsonl"
     f.write_text(json.dumps(unit(), ensure_ascii=False) + "\n", encoding="utf-8")
     assert cu.main([str(f)]) == 0
+
+
+def test_ellipsis_at_either_end_is_a_fragment(cu):
+    assert has(cu.check_unit(unit(en="One who worships the Goddess...", hi="जो देवी की पूजा करता है…")), "fragment en")
+    assert has(cu.check_unit(unit(en="One who worships the Goddess...", hi="जो देवी की पूजा करता है…")), "fragment hi")
+    assert has(cu.check_unit(unit(en="...for him nothing is hard.")), "fragment en")
+    assert has(cu.check_unit(unit(hi="...उसके लिए कुछ भी दुर्लभ नहीं।")), "fragment hi")

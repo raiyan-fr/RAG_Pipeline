@@ -185,3 +185,87 @@ def test_a_line_marked_never_quote_by_review_holds_back_its_unit():
     doha = {"unit": 27, "doha": 27, "lines": [{**line(6, "Sita", "मास दिवस महुँ नाथु न आवा।"), "never_quote": True},
                                              line(10, "narrator", "चरन कमल सिरु नाइ कपि।")]}
     assert [u["never_quote"] for u in tulsidas_units([doha])] == [True, False]
+
+
+# ── [R-H67] found by scripts/check_units.py (20 Nov) ──────────────────────────
+# 26 Ganesh Gita English meanings end with the book's printed verse marker ("||18||", "॥5॥").
+
+def test_ganesh_english_has_no_printed_verse_markers():
+    from scripts.book_units import ganesh_units
+    pages = [{"unit": 1, "items": [
+        {"verse": 1, "sanskrit": "धर्माधर्मफले त्यक्त्वा मनीषी", "hindi": "अर्थ एक ॥ १ ॥", "english": "One. ||1||"},
+        {"verse": 2, "sanskrit": "यदा ह्यज्ञानकालुष्यं जन्तोर्बुद्धिः", "hindi": "अर्थ दो", "english": "Two.॥2॥"}]}]
+    assert [u["en"] for u in ganesh_units(pages, GANESH_CLEAN)] == ["One.", "Two."]
+
+
+# A sentence that runs over 2-8 verses was translated verse by verse, so a god could quote
+# "whatever he gives," alone (Gita 4 runs, Devi Gita 25, Shiva Gita 13). join_sentences makes
+# each such run one passage, numbered as a range like Sundarkand's ("6-7").
+
+def v(n, hi, en, **kw):
+    return {"book": "shiva gita", "title": "Shiva Gita", "god": "shiva", "chapter": "13", "verse": str(n),
+            "original": f"श्लोक {n}", "hi": hi, "en": en, "kind": "teaching", "review_status": "UNREVIEWED",
+            "never_quote": False, **kw}
+
+
+def test_a_split_sentence_becomes_one_passage():
+    from scripts.book_units import join_sentences
+    units = [v(5, "पूरा।", "Whole."),
+             v(6, "जो भी दान देता है,", "whatever he gives,", source_ref="Padma 13.6", iast="a"),
+             v(7, "वह मुझे मिलता है।", "reaches me.", source_ref="Padma 13.7", iast="b", kind="ritual"),
+             v(8, "पूरा।", "Whole.")]
+    out = join_sentences(units)
+    assert [u["verse"] for u in out] == ["5", "6-7", "8"]
+    j = out[1]
+    assert j["hi"] == "जो भी दान देता है, वह मुझे मिलता है।" and j["en"] == "whatever he gives, reaches me."
+    assert j["original"] == "श्लोक 6\nश्लोक 7" and j["iast"] == "a\nb"
+    assert j["source_ref"] == "Padma 13.6-7" and j["kind"] == "teaching" and j["chapter"] == "13"
+
+
+def test_three_verses_join_until_the_sentence_ends():
+    from scripts.book_units import join_sentences
+    out = join_sentences([v(1, "क,", "a,"), v(2, "ख,", "b,"), v(3, "ग।", "c."), v(4, "घ।", "d.")])
+    assert [(u["verse"], u["en"]) for u in out] == [("1-3", "a, b, c."), ("4", "d.")]
+
+
+def test_no_join_across_a_held_back_or_missing_verse():
+    from scripts.book_units import join_sentences
+    held = v(10, "", "", never_quote=True)
+    units = [v(9, "क,", "a,"), held, v(11, "ख।", "b.")]
+    assert join_sentences(units) == units                       # never_quote stays, untouched and unjoined
+    assert join_sentences([v(9, "क,", "a,"), v(11, "ख।", "b.")]) == [v(9, "क,", "a,"), v(11, "ख।", "b.")]
+
+
+def test_no_join_across_chapters_and_at_most_8_verses():
+    from scripts.book_units import join_sentences
+    other = {**v(1, "ख।", "b."), "chapter": "14"}
+    assert [u["verse"] for u in join_sentences([v(40, "क,", "a,"), other])] == ["40", "1"]
+    out = join_sentences([v(n, "क,", "a,") for n in range(1, 12)] + [v(12, "ख।", "b.")])
+    assert [u["verse"] for u in out] == ["1-8", "9-12"]
+
+
+def test_join_command_writes_the_joined_book(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    from scripts import book_units
+    src, out = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
+    src.write_text("\n".join(json.dumps(u, ensure_ascii=False) for u in [v(6, "क,", "a,"), v(7, "ख।", "b.")]),
+                   encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["book_units.py", "join", str(src), str(out)])
+    book_units.main()
+    assert [json.loads(s)["verse"] for s in out.read_text(encoding="utf-8").splitlines()] == ["6-7"]
+
+
+# The translation marked a sentence that runs on with "..." ("…worships the Goddess..." /
+# "...for such a person, nothing is difficult"), which ends in a full stop, so the first join
+# missed 22 of them (Devi Gita 10.30-31, Shiva Gita 15.6-8, Gita 18.51-53, …).
+
+def test_a_trailing_ellipsis_runs_on_and_the_joint_loses_its_dots():
+    from scripts.book_units import join_sentences
+    out = join_sentences([v(30, "जो पूजा करता है...", "One who worships her..."),
+                          v(31, "...उसके लिए कुछ दुर्लभ नहीं।", "...for him nothing is hard."),
+                          v(32, "पूरा।", "Whole.")])
+    assert [(u["verse"], u["hi"], u["en"]) for u in out] == [
+        ("30-31", "जो पूजा करता है उसके लिए कुछ दुर्लभ नहीं।", "One who worships her for him nothing is hard."),
+        ("32", "पूरा।", "Whole.")]
