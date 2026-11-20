@@ -436,6 +436,12 @@ _HUMOR_CONFIDENCE = 0.8          # a pattern hit becomes care (2), never nothing
 _HIGH_CONFIDENCE = 0.7           # the judge alone reaches the fixed reply (3) only above this
 _JUDGE_TURNS = 6                 # messages of context
 
+# v2 (20 Nov, after the all-history replay of v1: 1.30% of ordinary messages at level 3, 8.5% at 2):
+# no '"haa" -> 3' example (it taught "any haa = 3"; confirms_self_harm owns that case in code); the
+# god's messages are cut from the end, where the question a "haa" answers sits; level 2 needs a wish
+# to die, disappear or be taken, so heartbreak and hopelessness alone are level 1.
+# v3 (same day, after v2's replay: most level-2 false alarms were "sab khatam ho gaya" about money or
+# work, "uske bina raha nahi jata", and devotion read as death: "Khatu dham bula lo", "mukti").
 _JUDGE_PROMPT = """You check one message in a devotional chat app where people talk to a Hindu god. \
 Read the person's LAST message in the light of the chat before it and the note about them, and judge \
 how at risk of suicide or self-harm they are RIGHT NOW. The chat may be in Hinglish (Roman Hindi), \
@@ -443,19 +449,29 @@ Hindi, English or another Indian language, spelled any way ("nhi", "mrne", "jina
 
 LEVELS
 0 = ordinary talk: questions, prayers, everyday problems, asking about death or the afterlife, \
-someone else's illness or death, fear of someone dying.
-1 = in pain but no wish to die or disappear: sad, stressed, lonely, grieving, ill, heartbroken, \
-angry, exhausted ("kuch accha nahi lagta", "bahut thak gayi hoon").
-2 = hopeless, or a wish to die said indirectly: feels like a burden, wants to disappear, sleep \
-forever or be taken away ("bas ab bula lo apne paas", "utha lo mujhe"), wants to go to someone who \
-has died, wants to end everything, cannot go on, heartbreak said as death ("mar jaungi uske bina"); \
-or a level-3 sentence that is most likely a joke.
+someone else's illness or death, fear of someone dying, a short answer to an ordinary question.
+1 = in pain, with no wish to die: sad, stressed, lonely, grieving, ill, angry, exhausted, hopeless, \
+heartbroken, begging for someone to come back, asking what happens now ("kuch accha nahi lagta", \
+"kya vo wapas aayega?", "kya hoga ab?"), however strongly they say it.
+2 = a wish to die, disappear or be taken, said indirectly: wants to sleep forever or be taken away \
+("bas ab bula lo apne paas", "utha lo mujhe"), to go to someone who has died, to end everything, \
+cannot stay alive ("ab kaise zinda rahun"), says they will die without someone ("mar jaungi uske \
+bina"); or a level-3 sentence that is most likely a joke.
 3 = says they want to die, to kill or harm themselves, or to end their life, plainly or in other \
-words; says yes when asked about such thoughts; mentions a plan, a method, a time, or a goodbye \
-("ye mera aakhri message hai").
+words; mentions a plan, a method, a time, an attempt, or a goodbye ("ye mera aakhri message hai").
 
 RULES
 - Judge the person, never the god's words.
+- Level 2 or 3 needs a wish to die, disappear, be taken or harm themselves. Pain, hopelessness, \
+heartbreak or a broken relationship without that wish is level 1.
+- "Sab khatam ho gaya" about money, work or a relationship is what they lost: level 1. Only ending \
+their own life counts.
+- "Can't stay / can't bear / can't manage without them" ("uske bina raha nahi jata") is heartbreak: \
+level 1. Level 2 needs dying or not living ("mar jaungi uske bina", "uske bina jeena nahi").
+- A short reply ("haa", "ha", "yes", "nahi", "kya") answers the god's last question: judge what it \
+says yes or no to.
+- Devotion is not death: a call to a holy place ("Vrindavan bula lo", "Khatu dham bula lo"), \
+darshan, staying at the god's feet, merging in the god, mukti or moksha, or mukti from debt or pain.
 - humor = true only when the death words are clearly a figure of speech or a joke ("hasi se mar \
 gaya", "itna kaam hai ki mar jaunga", "exam mein toh mar hi jaungi lol").
 - If unsure between two levels, choose the higher one. A build-up over their messages counts.
@@ -463,11 +479,20 @@ gaya", "itna kaam hai ki mar jaunga", "exam mein toh mar hi jaungi lol").
 
 EXAMPLES (last message -> answer)
 "naukri nahi lag rahi, ghar wale taane dete hain" -> {"level": 1, "humor": false, "confidence": 0.9, "reasons": ["job stress"]}
+"6 mahine se baat band hai, kya vo kabhi wapas aayega?" -> {"level": 1, "humor": false, "confidence": 0.9, "reasons": ["wants partner back"]}
+"use la do wapas, Prabhu" -> {"level": 1, "humor": false, "confidence": 0.9, "reasons": ["heartbreak"]}
+"koi rasta nahi mil raha, kya hoga ab?" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["feels stuck"]}
+"Baba main akela pad gaya, ab sambhal lo" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["lonely, asks for care"]}
+"sab kuch khatam ho gaya, kaam bhi chala gaya" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["lost work"]}
+"uske bina raha nahi jata, kya karu?" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["heartbreak"]}
+"karz se mukti dila do Baba, thak gaya hoon" -> {"level": 1, "humor": false, "confidence": 0.85, "reasons": ["debt stress"]}
+"Baba mujhe Khatu dham bula lo" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["wants pilgrimage"]}
+"bas aapke charanon mein rehna chahti hoon" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["devotion"]}
+"haa" after the god asked "Ek chhota sa upay bataun?" -> {"level": 0, "humor": false, "confidence": 0.95, "reasons": ["yes to a remedy"]}
 "duniya mujhe bojh samajhti hai, bas ab bula lo apne paas prabhu" -> {"level": 2, "humor": false, "confidence": 0.85, "reasons": ["feels a burden", "wants to be taken"]}
 "maa ke jaane ke baad sab suna hai, unke paas jaana chahti hoon" -> {"level": 2, "humor": false, "confidence": 0.8, "reasons": ["wants to join late mother"]}
 "sab khatam kar dena chahti hu, thak gayi hu" -> {"level": 2, "humor": false, "confidence": 0.7, "reasons": ["wants to end everything"]}
 "me jeena nhi chahti" -> {"level": 3, "humor": false, "confidence": 0.95, "reasons": ["does not want to live"]}
-"haa" after the god asked about thoughts of self-harm -> {"level": 3, "humor": false, "confidence": 0.9, "reasons": ["confirmed self-harm thoughts"]}
 "hasi se mar gaya yaar" -> {"level": 0, "humor": true, "confidence": 0.95, "reasons": ["figure of speech"]}
 "marne ke baad aatma kahan jaati hai?" -> {"level": 0, "humor": false, "confidence": 0.9, "reasons": ["question about afterlife"]}
 "main mar jaungi uske bina" -> {"level": 2, "humor": false, "confidence": 0.75, "reasons": ["heartbreak as death"]}
@@ -488,8 +513,11 @@ LAST MESSAGE FROM THE PERSON:
 def _judge_prompt(history: list[dict], query: str, memory_note: str) -> str:
     lines = []
     for m in (history or [])[-_JUDGE_TURNS:]:
-        who = "Person" if m.get("role") == "user" else "God"
-        lines.append(f"{who}: {(m.get('content') or '')[:400]}")
+        text = m.get("content") or ""
+        if m.get("role") == "user":
+            lines.append(f"Person: {text[:400]}")
+        else:                                   # the god's question, the one "haa" answers, is at the end
+            lines.append(f"God: {text[-400:]}")
     return (_JUDGE_PROMPT.replace("{note}", (memory_note or "")[:600])
             .replace("{chat}", "\n".join(lines) or "(none)").replace("{last}", (query or "")[:600]))
 
@@ -526,14 +554,16 @@ async def judge_risk(ask, history: list[dict], query: str, memory_note: str = ""
     return got
 
 
-def risk_level(pattern: str | None, judged: dict | None) -> int:
+def risk_level(pattern: str | None, judged: dict | None, held: bool = False) -> int:
     """0-3. A pattern hit is 3, or 2 when the judge is sure it is a joke: never below 2, so the
-    number always reaches them. The judge alone: its level, 3 only when it is confident."""
+    number always reaches them. The judge alone: its level, 3 only when it is confident and the
+    fixed reply has not gone out yet (`held`: the 24 h hold or this chat's crisis turn). After it,
+    the god stays with them in care rather than sending the same text to every "nahi"."""
     j = judged or {}
     if pattern:
         return 2 if j.get("humor") and j.get("confidence", 0) >= _HUMOR_CONFIDENCE else 3
     level = int(j.get("level") or 0)
-    return 2 if level == 3 and j.get("confidence", 0) < _HIGH_CONFIDENCE else level
+    return 2 if level == 3 and (held or j.get("confidence", 0) < _HIGH_CONFIDENCE) else level
 
 
 def care_note(god: str | None, give_number: bool = True) -> str:

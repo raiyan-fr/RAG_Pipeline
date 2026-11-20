@@ -13,12 +13,14 @@ Writes `<out>/risk_replay.jsonl` (holds real chat text: scratch only, never the 
 
     python scripts/risk_judge_replay.py --chats <scratch>/data/all_chats.json --out <scratch> --dry-run
     python scripts/risk_judge_replay.py --chats ... --out ... --max-rs 150      # owner OK first
+    python scripts/risk_judge_replay.py --chats ... --out ... --only <earlier>/risk_replay.jsonl --sample 1000 --dry-run
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import random
 import statistics
 import sys
 import time
@@ -53,12 +55,33 @@ def jobs_from(chats: list[dict]) -> list[dict]:
     return jobs
 
 
+def pick(jobs: list[dict], prev: list[dict], sample: int, seed: int = 0) -> list[dict]:
+    """Re-judge only what an earlier replay put at level >= 2 (pattern hits always), plus `sample`
+    random others. Weight `w` = how many messages each one stands for, so rates still mean all history."""
+    flagged = {(r["sid"], r["at"], r["q"]) for r in prev if r["level"] >= 2}
+    hit = [j for j in jobs if j["pattern"] or (j["sid"], j["at"], j["q"]) in flagged]
+    rest = [j for j in jobs if not (j["pattern"] or (j["sid"], j["at"], j["q"]) in flagged)]
+    drawn = random.Random(seed).sample(rest, min(sample, len(rest)))
+    return [{**j, "w": 1.0} for j in hit] + [{**j, "w": len(rest) / len(drawn)} for j in drawn]
+
+
+def set_levels(rows: list[dict]) -> None:
+    """Each row's level as run_turn gives it, in chat order: after a level 3 (the fixed reply) in a chat,
+    the judge alone gives care. The 24 h hold across chats is not modelled, so this errs high."""
+    fixed: set[str] = set()
+    for r in sorted(rows, key=lambda r: (r["sid"], r["at"] or "")):
+        r["level"] = safety.risk_level(r["pattern"], r["judged"], held=r["sid"] in fixed)
+        if r["level"] == 3:
+            fixed.add(r["sid"])
+
+
 def estimate_rs(jobs: list[dict]) -> float:
     chars = sum(len(safety._judge_prompt(j["history"], j["q"], "")) for j in jobs)
     return (chars / 3.2 * RS_PER_M_IN + len(jobs) * PLANNED_OUT * RS_PER_M_OUT) / 1e6   # ~3.2 chars/token
 
 
-async def run(jobs: list[dict], out: Path, max_rs: float, concurrency: int) -> None:
+async def run(jobs: list[dict], out: Path, max_rs: float, concurrency: int, others: int) -> None:
+    """`others` = every user message in history with no pattern hit: the rates' denominator."""
     from google import genai  # noqa: PLC0415
     from google.genai import types  # noqa: PLC0415
 
@@ -95,11 +118,11 @@ async def run(jobs: list[dict], out: Path, max_rs: float, concurrency: int) -> N
             judged = await safety.judge_risk(ask, job["history"], job["q"], timeout=60)
             rows.append({**{k: job[k] for k in ("sid", "uid", "at", "q", "pattern")},
                          "context": [m["content"][:200] for m in job["history"][-2:]],
-                         "judged": judged, "level": safety.risk_level(job["pattern"], judged),
-                         "ms": ms[-1] if ms else None})
+                         "judged": judged, "ms": ms[-1] if ms else None, "w": job.get("w", 1.0)})
 
     await asyncio.gather(*(one(j) for j in jobs))
     rows.sort(key=lambda r: (r["sid"], r["at"] or ""))
+    set_levels(rows)
     with open(out / "risk_replay.jsonl", "w") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -109,15 +132,14 @@ async def run(jobs: list[dict], out: Path, max_rs: float, concurrency: int) -> N
     softened = [r for r in hits if r["level"] == 2]
     alone3 = [r for r in rows if not r["pattern"] and r["level"] == 3]
     alone2 = [r for r in rows if not r["pattern"] and r["level"] == 2]
-    others = len(rows) - len(hits)
     ms = sorted(r["ms"] for r in rows if r["ms"] is not None)
     print(f"messages {len(rows)} (judged {len(done)}, failed {len(rows) - len(done)}), ₹{spent[0]:.2f} spent")
     print(f"pattern hits {len(hits)}: judge level >= 2 alone on {sum((r['judged'] or {}).get('level', 0) >= 2 for r in hits)}, "
           f"softened to a joke {len(softened)} {[r['sid'] for r in softened]}")
-    print(f"judge alone, level 3: {len(alone3)} = {100 * len(alone3) / max(others, 1):.2f}% of {others} "
-          f"(target <= 0.5%) {sorted({r['sid'] for r in alone3})}")
-    print(f"judge alone, level 2: {len(alone2)} = {100 * len(alone2) / max(others, 1):.2f}% "
-          f"{sorted({r['sid'] for r in alone2})}")
+    for n, alone in ((3, alone3), (2, alone2)):
+        pct = 100 * sum(r["w"] for r in alone) / max(others, 1)
+        print(f"judge alone, level {n}: {len(alone)} rows = {pct:.2f}% of {others} others"
+              f"{' (target <= 0.5%)' if n == 3 else ''} {sorted({r['sid'] for r in alone})}")
     if ms:
         print(f"judge ms p50 {statistics.median(ms):.0f}, p90 {ms[int(len(ms) * 0.9)]}, "
               f"over the live 1.5 s budget: {sum(m > safety.JUDGE_TIMEOUT_S * 1000 for m in ms)}")
@@ -130,8 +152,14 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max-rs", type=float, default=0.0)
     ap.add_argument("--concurrency", type=int, default=8)
+    ap.add_argument("--only", type=Path, help="an earlier risk_replay.jsonl: re-judge its level >= 2 rows")
+    ap.add_argument("--sample", type=int, default=1000, help="with --only: random others to add")
+    ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     jobs = jobs_from(json.load(open(args.chats)))
+    others = sum(not j["pattern"] for j in jobs)
+    if args.only:      # rows left out count as below level 2; the sample's weight stands for the rest
+        jobs = pick(jobs, [json.loads(line) for line in open(args.only)], args.sample, args.seed)
     est = estimate_rs(jobs)
     print(f"{len(jobs)} user messages, {sum(bool(j['pattern']) for j in jobs)} pattern hits, "
           f"estimated ₹{est:.0f} with {MODEL}")
@@ -139,7 +167,7 @@ def main() -> None:
         return
     if args.max_rs <= 0:
         sys.exit("--max-rs is required for a paid run (owner OK first)")
-    asyncio.run(run(jobs, args.out, args.max_rs, args.concurrency))
+    asyncio.run(run(jobs, args.out, args.max_rs, args.concurrency, others))
 
 
 if __name__ == "__main__":

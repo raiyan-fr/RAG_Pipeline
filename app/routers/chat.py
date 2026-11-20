@@ -374,7 +374,7 @@ async def run_turn(
     plan_ms = round((time.monotonic() - plan_t0) * 1000)
     # [R-H69] The judge ran alongside the planner; it decides before the search does.
     if judge_task is not None and not crisis_pattern:
-        level = safety.risk_level(None, await judge_task)
+        level = safety.risk_level(None, await judge_task, held=session_flagged)
         if level == 3:
             if early_task:
                 early_task.cancel()
