@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 from scripts.book_units import SELF_HARM
+from scripts.check_units import PUBLISHED
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB, parse_blocks
 
 BOOK, TITLE, GOD = "devi gita v2", "Devi Gita", "ambe"
@@ -166,11 +167,13 @@ def translate_prompt(batch: list[dict], context: list[dict]) -> str:
         f"Translate each of these verses on its own:\n{verses}\n\n"
         "For every verse give:\n"
         '- "hi": a faithful translation in simple modern Hindi (Devanagari) that a devotee understands; '
-        f"keep names ({b['names']}) as they are; add nothing the verse does not say.\n"
+        f"keep names ({b['names']}) as they are, written in Devanagari: the Hindi has no Latin letters at all; "
+        "add nothing the verse does not say.\n"
         '- "en": the same meaning in plain English.\n'
         f'- "speaker": {b["speaker"]}.\n\n'
         "Write both in your own words from the Sanskrit; never copy or closely echo a published translation "
-        "(for example Prabhupada's, Gita Press or Easwaran).\n\n"
+        "(for example Prabhupada's, Gita Press or Easwaran), and never use these phrases: "
+        f"{', '.join(PUBLISHED)}.\n\n"
         f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...}}]}} '
         f"with exactly these refs, in order: {refs}."
     )
