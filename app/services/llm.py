@@ -2940,6 +2940,9 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
+            # [R-H51] who speaks it, when it isn't the god (Kali's hymns sung TO her); set per unit
+            if voice := chunk.metadata.get("voice"):
+                ref += f" ({voice})"
             # Mark the top-ranked passage as MOST RELEVANT (for grounding a quote
             # when one is actually warranted) — deliberately NOT "prioritise this
             # for quoting", which nudged the model to quote prematurely during the
