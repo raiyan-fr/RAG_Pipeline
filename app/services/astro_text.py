@@ -401,14 +401,22 @@ def strip_chart_block(text: str) -> str:
     return text
 
 
-# ── the come-back line (end of every v24 practice reply) ──────────────────────────────────────
+# ── the come-back line (end of every v24 / v26 practice reply) ────────────────────────────────
+# Aryaman 2026-11-20: the line also says why to come back, to see what has changed with their
+# problem. Worded as "what changed", never "how much better", so it promises no outcome.
 COME_BACK = {
-    ("en", False): "When you have done this, come back to me and tell me how you feel.",
-    ("en", True): "When you have done this, come back to me and tell me how you feel.",
-    ("hi-en", False): "Ye karke mere paas laut aana, aur batana ki tumhe kaisa laga.",
-    ("hi-en", True): "Ye karke mere paas laut aana, aur batana ki tujhe kaisa laga.",
-    ("hi", False): "यह करके मेरे पास लौट आना, और बताना कि तुम्हें कैसा लगा।",
-    ("hi", True): "यह करके मेरे पास लौट आना, और बताना कि तुझे कैसा लगा।",
+    ("en", False): "When you have done this, come back to me and tell me how you feel. "
+                   "Then we will see how things are moving with your problem.",
+    ("en", True): "When you have done this, come back to me and tell me how you feel. "
+                  "Then we will see how things are moving with your problem.",
+    ("hi-en", False): "Ye karke mere paas laut aana, aur batana ki tumhe kaisa laga. "
+                      "Phir hum dekhenge ki tumhari pareshani mein kya badla.",
+    ("hi-en", True): "Ye karke mere paas laut aana, aur batana ki tujhe kaisa laga. "
+                     "Phir hum dekhenge ki teri pareshani mein kya badla.",
+    ("hi", False): "यह करके मेरे पास लौट आना, और बताना कि तुम्हें कैसा लगा। "
+                   "फिर हम देखेंगे कि तुम्हारी परेशानी में क्या बदला।",
+    ("hi", True): "यह करके मेरे पास लौट आना, और बताना कि तुझे कैसा लगा। "
+                  "फिर हम देखेंगे कि तेरी परेशानी में क्या बदला।",
 }
 
 
