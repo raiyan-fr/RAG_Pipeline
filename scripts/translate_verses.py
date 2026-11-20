@@ -252,6 +252,25 @@ def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
     return got if sorted(got) == sorted(refs) else None
 
 
+def keep_lines(typed: str, fixed: str) -> str:
+    """The typed verse with only the model's changed words swapped in, so its line breaks stay."""
+    parts = re.split(r"(\s+)", typed.strip())          # words at even indexes, the gaps between at odd
+    words, new = parts[0::2], fixed.split()
+    out, pos = [], 0                                    # pos: next index of parts to copy
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, words, new, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        out += parts[pos:2 * i1]
+        out.append(" ".join(new[j1:j2]))
+        if i1 == i2:                                    # inserted: its own gap, then the next word
+            out.append(" ")
+            pos = 2 * i1
+        else:                                           # replaced or deleted: keep the gap after it
+            pos = 2 * i2 - 1
+    out += parts[pos:]
+    return re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r"[ \t]+", " ", "".join(out))).strip()
+
+
 def apply(unit: dict, t: dict, method: str) -> dict:
     notes = [unit["hold"]] if unit.get("hold") else []
     if t["speaker"].strip().lower() not in BOOKS[unit["book"]]["mine"]:
@@ -264,7 +283,7 @@ def apply(unit: dict, t: dict, method: str) -> dict:
         if difflib.SequenceMatcher(None, typed, fixed, autojunk=False).ratio() < _FIX_MIN_SIMILARITY:
             notes.append("sanskrit rewritten by the model, typed text kept")
         else:
-            out |= {"original": t["sa"], "original_typed": unit["original"]}
+            out |= {"original": keep_lines(unit["original"], t["sa"]), "original_typed": unit["original"]}
             return {**out, "review_status": "; ".join(["UNREVIEWED", "sanskrit fixed", *notes]),
                     "never_quote": bool(notes)}
     return {**out, "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}

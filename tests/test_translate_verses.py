@@ -304,3 +304,11 @@ def test_the_hymns_book_counts_the_gods_and_brahma_as_its_speakers(tv):
     u = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")[1]
     assert not tv.apply(u, {"hi": "हम नमन करते हैं।", "en": "We bow.", "speaker": "the gods"}, "AI")["never_quote"]
     assert tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "the sage"}, "AI")["never_quote"]
+
+
+def test_a_typing_fix_keeps_the_verses_line_breaks(tv):
+    # The model returns its fixed verse on one line; only the changed words may change.
+    u = {**_dm_unit(tv, "11.50"), "original": "रक्षांसि भक्षयिष्यामि ।\nपुनीनां त्राणकारणात् ॥"}
+    out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi", "sa": "रक्षांसि भक्षयिष्यामि । मुनीनां त्राणकारणात् ॥"},
+                   "AI test")
+    assert out["original"] == "रक्षांसि भक्षयिष्यामि ।\nमुनीनां त्राणकारणात् ॥"
