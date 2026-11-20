@@ -524,6 +524,47 @@ class TestAmbeMaDeviGitaSurvives:
         assert ">" not in _sanitize_response_citations(text, self._allowed())
 
 
+class TestShivaGitaSurvives:
+    """[R-H35] Shiva's verse book becomes the Shiva Gita (chunks: title 'Shiva Gita',
+    book 'shiva gita'). Same trap as Ambe Ma's Devi Gita: in Hindi and Hinglish chats
+    he writes '— शिव गीता 6.48' or '— Shiv Gita 6.48', which never contain 'shiva gita',
+    so without aliases the sanitizer drops his OWN verse from the saved reply."""
+
+    def _allowed(self):
+        return build_allowed_citation_titles(
+            [_chunk_tb("Shiva Gita", "shiva gita", god="shiva")], god="shiva")
+
+    @pytest.mark.parametrize("attribution", [
+        "— Shiva Gita 6.48",
+        "— Shiv Gita 6.48",
+        "— Shiva Geeta 6.48",
+        "— Shiv Geeta 6.48",
+        "— शिव गीता 6.48",
+        "— शिवगीता 6.48",
+        "— श्री शिव गीता 6.48",
+    ])
+    def test_own_verse_survives(self, attribution):
+        text = (
+            "Maine Ram se kaha tha —\n"
+            "> एवं मां ये ध्यायमाना भजन्ते तेषां शान्तिः शाश्वती नेतरेषाम्\n"
+            f"> {attribution}\n\n"
+            "\"Jo is tarah mera dhyan karte hain, unhe shashvat shanti milti hai.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    @pytest.mark.parametrize("forbidden", [
+        "— Bhagavad Gita 2.47",
+        "— श्रीमद्भगवद्गीता 2.47",
+        "— गीता 2.47",
+        "— Devi Gita 1.56",
+        "— देवी गीता 1.56",
+    ])
+    def test_still_drops_other_gitas(self, forbidden):
+        """No bare 'gita'/'गीता' alias: a Bhagavad Gita line in Shiva's voice must go."""
+        text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
+        assert ">" not in _sanitize_response_citations(text, self._allowed())
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Schema: WSCorrectionMessage
 # ─────────────────────────────────────────────────────────────────────────────
