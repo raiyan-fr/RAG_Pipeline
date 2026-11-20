@@ -27,7 +27,7 @@ _OTHER = re.compile(r"[^\x00-\x7F -ɏḀ-ỿऀ-ॿ꣠-ꣿ -⁯]")
 _FRENCH = re.compile(r"\b(?:le|les|des|du|et|est|une|avec|pour|dans|qui|sont|mais|aussi|très)\b", re.I)
 # Phrases of Prabhupada's Gita that a fresh translation would not use (generic ones like
 # "supreme lord" left out). The translate prompt forbids echoing published translations.
-PUBLISHED = ("personality of godhead", "living entit", "devotional service", "transcendental",
+PUBLISHED = ("personality of godhead", "living entity", "living entities", "devotional service", "transcendental",
              "krishna consciousness", "krsna consciousness", "spiritual master", "modes of material nature",
              "sense gratification", "demigod", "conditioned soul", "fruitive", "supersoul",
              "degrade himself", "illusory energy")
