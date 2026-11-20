@@ -406,6 +406,14 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # [R-H35] Shiva's verse book. Same rule as Ganesh: no bare "gita"/"गीता", or a Bhagavad Gita
     # quote in his voice would pass. "शिव गीता" also covers "श्री शिव गीता".
     "shiva gita": ("shiv gita", "shiva geeta", "shiv geeta", "शिव गीता", "शिवगीता"),
+    # [R-H51] Kali's book (title "Devi Mahatmya" on the live and the v2 books). Her canon name
+    # adds "(Durga Saptashati)", and in Hindi she writes "— देवी महात्म्य 12.29" (dropped live,
+    # 21 Nov). "सप्तशती" covers every Saptashati spelling. No bare "माहात्म्य": Shiva, Ganga,
+    # Gita all have a "Mahatmya", and those must not pass in her voice.
+    "devi mahatmya": (
+        "saptashati", "saptshati", "सप्तशती",
+        "देवी माहात्म्य", "देवीमाहात्म्य", "देवी महात्म्य", "देवीमहात्म्य",
+    ),
 }
 
 
@@ -699,8 +707,11 @@ def _sanitize_response_conduct(text: str) -> str:
     return result
 
 
-# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७".
-_CITATION_VERSE_NUM_RE = re.compile(r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+\s*$")
+# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७", or a range
+# " 11.50-51" / " 5.14-16" (Kali's Saptashati numbers, Sundarkand ids [R-H51]).
+_CITATION_VERSE_NUM_RE = re.compile(
+    r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+(?:\s*[-–]\s*[\d०-९]+)?\s*$"
+)
 
 
 def _strip_citation_verse_numbers(text: str) -> str:
