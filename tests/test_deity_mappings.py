@@ -731,3 +731,59 @@ class TestPoojaGuideBooksMapping:
         ]
         normalized = [b.lower().strip() for b in input_books if b.strip()]
         assert normalized == ["rudrabhishek_guide", "somvar_vrat"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [R-M59] One god-id table: every id the app sends reads its own mapping doc
+# ─────────────────────────────────────────────────────────────────────────────
+
+# The deity_mappings doc ids in Firestore (read 21 Nov) and the ids the app sends
+# (frontend GodContext FALLBACK_GOD_IDS + the two not yet in the app).
+_MAPPING_DOC_IDS = ("ambe_maa", "ganesh", "hanuman", "kali", "khatoo_shyam",
+                    "krishna", "sai_baba", "shiva")
+_APP_GOD_IDS = ("krishna", "shiva", "ambe_maa", "kali", "khatu_shyam", "sai_baba",
+                "hanuman", "ganesh")
+
+
+def _db_with_docs(doc_ids) -> MagicMock:
+    db = MagicMock()
+
+    def _document(doc_id):
+        ref = MagicMock()
+        ref.get = AsyncMock(return_value=_mapping_doc(
+            exists=doc_id in doc_ids,
+            data={"corpus_god": f"corpus-{doc_id}", "allowed_books": [f"book-{doc_id}"],
+                  "verse_books": [f"verses-{doc_id}"]},
+        ))
+        return ref
+
+    db.collection.return_value.document.side_effect = _document
+    return db
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("app_id", _APP_GOD_IDS)
+async def test_every_app_god_reads_its_mapping_doc(app_id):
+    """F12: the app sends `khatu_shyam`, the doc is `khatoo_shyam`, so Khatu fell back to the
+    alias table and his doc's allowed_books / verse_books were never read."""
+    svc = _make_retrieval_svc(_db_with_docs(_MAPPING_DOC_IDS))
+    corpus_god, books = await svc._resolve_deity_mapping(app_id)
+    assert books and books[0].startswith("book-"), f"{app_id} never read a mapping doc"
+    used: dict = {}
+    _, verse = await svc._resolve_deity_mapping(app_id, verse_books=True, used=used)
+    assert verse[0].startswith("verses-") and used.get("verse_books") is True
+
+
+@pytest.mark.asyncio
+async def test_khatu_app_id_reads_khatoo_doc():
+    svc = _make_retrieval_svc(_db_with_docs(_MAPPING_DOC_IDS))
+    corpus_god, books = await svc._resolve_deity_mapping("khatu_shyam")
+    assert (corpus_god, books) == ("corpus-khatoo_shyam", ["book-khatoo_shyam"])
+
+
+@pytest.mark.parametrize("app_id,expected", [("khatu_shyam", "khatoo_shyam"),
+                                             ("sai", "sai_baba"), ("kaali", "kali")])
+def test_safety_uses_the_shared_god_table(app_id, expected):
+    """safety.py kept its own one-line copy of the table; it now uses prompt_deities'."""
+    from app.services import safety
+    assert safety._god_id(app_id) == expected
