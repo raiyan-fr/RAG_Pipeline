@@ -244,6 +244,26 @@ def test_no_join_across_chapters_and_at_most_8_verses():
     assert [u["verse"] for u in out] == ["1-8", "9-12"]
 
 
+# [R-H51] Kali's verses carry Saptashati numbers, and a Purana couplet can straddle two
+# mantras ("12.20-21", then "12.21-22"). A sentence over such verses is joined too, and the
+# joined source_ref keeps the source's own numbering (Purana), never the Saptashati number.
+
+def test_verses_numbered_as_ranges_join_when_they_touch_or_follow():
+    from scripts.book_units import join_sentences
+    units = [v("20-21", "क,", "a,", source_ref="Markandeya Purana 92.20"),
+             v("21-22", "ख।", "b.", source_ref="Markandeya Purana 92.21"),
+             v(3, "ग,", "c,", source_ref="Markandeya Purana 92.2"), v("4-5", "घ।", "d.", source_ref="Markandeya Purana 92.3")]
+    out = join_sentences(sorted(units, key=lambda u: int(u["verse"].split("-")[0])))
+    assert [(u["verse"], u["en"], u["source_ref"]) for u in out] == [
+        ("3-5", "c, d.", "Markandeya Purana 92.2-3"), ("20-22", "a, b.", "Markandeya Purana 92.20-21")]
+
+
+def test_ranges_with_a_gap_do_not_join():
+    from scripts.book_units import join_sentences
+    units = [v("20-21", "क,", "a,"), v("23-24", "ख।", "b.")]
+    assert join_sentences(units) == units
+
+
 def test_join_command_writes_the_joined_book(tmp_path, monkeypatch):
     import json
     import sys

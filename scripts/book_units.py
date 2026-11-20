@@ -216,6 +216,12 @@ def _joined(run: list[dict], key: str) -> str:
     return " ".join(re.sub(r"^\s*(?:\.\.\.|…)\s*", "", t) if i else t for i, t in enumerate(parts))
 
 
+def _span(verse) -> tuple[int, int] | None:
+    """"7" -> (7, 7), "20-21" -> (20, 21); anything else -> None."""
+    m = re.fullmatch(r"(\d+)(?:-(\d+))?", str(verse))
+    return (int(m[1]), int(m[2] or m[1])) if m else None
+
+
 def join_sentences(units: list[dict]) -> list[dict]:
     """[R-H67] A sentence translated over several verses becomes one passage ("6-7"), so a god never
     quotes half of it. Joins only consecutive stored verses of one chapter, at most MAX_LINES."""
@@ -226,20 +232,21 @@ def join_sentences(units: list[dict]) -> list[dict]:
             out.append(run[0])
         elif run:
             first, last = run[0], run[-1]
-            joined = {**first, "verse": f"{first['verse']}-{last['verse']}",
+            joined = {**first, "verse": f"{_span(first['verse'])[0]}-{_span(last['verse'])[1]}",
                       "original": "\n".join(u["original"] for u in run),
                       "hi": _joined(run, "hi"), "en": _joined(run, "en"),
                       "kind": Counter(u.get("kind") for u in run).most_common(1)[0][0]}
             if first.get("iast"):
                 joined["iast"] = "\n".join(u.get("iast", "") for u in run)
-            if first.get("source_ref"):
-                joined["source_ref"] = f"{first['source_ref']}-{last['verse']}"
+            if first.get("source_ref"):   # the source's own numbering, not ours (Kali: Purana vs Saptashati)
+                joined["source_ref"] = f"{first['source_ref']}-{last.get('source_ref', last['verse']).rsplit('.', 1)[-1]}"
             out.append({k: v for k, v in joined.items() if v is not None})
         run.clear()
 
     for u in units:
+        here, prev = _span(u["verse"]), run and _span(run[-1]["verse"])
         follows = (run and u["chapter"] == run[-1]["chapter"] and u.get("book") == run[-1].get("book")
-                   and str(u["verse"]).isdigit() and int(u["verse"]) == int(run[-1]["verse"]) + 1)
+                   and here and prev and here[0] in (prev[1], prev[1] + 1))   # [R-H51] straddling mantras touch
         if run and (u.get("never_quote") or not follows or len(run) == MAX_LINES):
             flush()
         if u.get("never_quote"):

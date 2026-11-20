@@ -214,35 +214,52 @@ def test_a_request_that_never_answers_times_out_and_the_run_ends(tv, tmp_path, m
 # GRETIL and shares its slips ("पुनीनां" for "मुनीनां"), so the translation call also returns
 # the verse with typing slips fixed; every fix stays visible (original_typed) for a person.
 
+# Keys are Markandeya Purana chapter-verse; "saptashati" is the number devotees know (None = no clear match).
 DM_SPINE = {"verses": {
-    "1-18": {"speaker": "वैश्य उवाच", "sa": "समाधिर्नाम वैश्योऽहम् ॥"},
-    "1-53": {"speaker": "ब्रह्मोवाच", "sa": "विश्वेश्वरीं जगद्धात्रीं ॥"},
-    "3-36": {"speaker": "ऋषिरुवाच", "sa": "इत्युक्त्वा सा समुत्पत्य ॥"},
-    "3-37": {"speaker": "देव्युवाच", "sa": "गर्ज गर्ज क्षणं मूढ ॥"},
-    "4-3": {"speaker": "देवा ऊचुः", "sa": "देव्या यया ततमिदं जगदात्मशक्त्या ॥"},
-    "4-31": {"speaker": "देव्युवाच", "sa": "कर्तव्यमपरं यच्च दुष्करं तन्न विद्महे ॥"},
-    "5-60": {"speaker": "दूत उवाच", "sa": "देवि दैत्येश्वरः शुम्भः ॥"},
-    "11-47": {"speaker": "श्रीदेव्युवाच", "sa": "रक्षांसि भक्षयिष्यामि पुनीनां त्राणकारणात् ॥"},
+    "1-18": {"speaker": "वैश्य उवाच", "sa": "समाधिर्नाम वैश्योऽहम् ॥", "saptashati": "1.21-22"},
+    "1-53": {"speaker": "ब्रह्मोवाच", "sa": "विश्वेश्वरीं जगद्धात्रीं ॥", "saptashati": "1.73"},
+    "3-36": {"speaker": "ऋषिरुवाच", "sa": "इत्युक्त्वा सा समुत्पत्य ॥", "saptashati": "3.37"},
+    "3-37": {"speaker": "देव्युवाच", "sa": "गर्ज गर्ज क्षणं मूढ ॥", "saptashati": "3.38"},
+    "4-3": {"speaker": "देवा ऊचुः", "sa": "देव्या यया ततमिदं जगदात्मशक्त्या ॥", "saptashati": "4.3"},
+    "4-31": {"speaker": "देव्युवाच", "sa": "कर्तव्यमपरं यच्च दुष्करं तन्न विद्महे ॥", "saptashati": None},
+    "5-12": {"speaker": "देवा ऊचुः", "sa": "या देवी सर्वभूतेषु विष्णुमायेति शब्दिता ॥", "saptashati": "5.14-16"},
+    "5-60": {"speaker": "दूत उवाच", "sa": "देवि दैत्येश्वरः शुम्भः ॥", "saptashati": "5.106"},
+    "11-47": {"speaker": "श्रीदेव्युवाच", "sa": "रक्षांसि भक्षयिष्यामि पुनीनां त्राणकारणात् ॥",
+              "saptashati": "11.50"},
 }}
 
 
 def test_arm_a_is_only_the_verses_the_devi_speaks(tv):
     units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2")
-    assert [_ref(u) for u in units] == ["3.37", "4.31", "11.47"]          # book order, numeric
+    assert [_ref(u) for u in units] == ["3.38", "11.50"]                  # book order, numeric
     u = units[-1]
     assert (u["book"], u["title"], u["god"], u["speaker"]) == ("devi mahatmya v2", "Devi Mahatmya", "kali", "Devi")
     assert u["original"] == DM_SPINE["verses"]["11-47"]["sa"] and "Wikisource" in u["source_edition"]
 
 
+def test_units_are_numbered_as_the_saptashati_with_the_purana_place_kept(tv):
+    # Owner, 20 Nov: "we don't show a wrong number". Devotees look verses up by Saptashati number.
+    u = next(u for u in tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2") if u["verse"] == "50")
+    assert (u["chapter"], u["verse"]) == ("11", "50")
+    assert u["source_ref"] == "Markandeya Purana 91.47"
+    assert "Saptashati" in u["source_edition"]
+
+
+def test_a_stanza_counted_as_three_mantras_keeps_its_range_and_its_place(tv):
+    units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")
+    assert [_ref(u) for u in units] == ["1.73", "4.3", "5.14-16"]
+
+
 def test_arm_b_is_the_hymns_sung_to_her(tv):
     units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")
-    assert [(_ref(u), u["speaker"]) for u in units] == [("1.53", "Brahma"), ("4.3", "the gods")]
+    assert [(_ref(u), u["speaker"]) for u in units] == [("1.73", "Brahma"), ("4.3", "the gods"), ("5.14-16", "the gods")]
     assert all(u["book"] == "devi mahatmya hymns" and u["addressed_to"] == "Devi" for u in units)
 
 
-def test_her_half_line_inside_the_sages_narration_is_held(tv):
-    u = next(u for u in tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2") if _ref(u) == "4.31")
-    assert u.get("hold")
+def test_a_verse_with_no_saptashati_number_is_left_out_not_guessed(tv):
+    # 4.31 (her half-line inside the sage's narration) has no clear Saptashati match.
+    units = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya v2")
+    assert not any("कर्तव्यमपरं" in u["original"] for u in units)
 
 
 def test_only_devi_mahatmya_prompts_ask_for_the_fixed_sanskrit(tv, units):
@@ -262,7 +279,7 @@ def _dm_unit(tv, ref):
 
 
 def test_apply_takes_a_typing_fix_and_keeps_the_typed_text(tv):
-    u = _dm_unit(tv, "11.47")
+    u = _dm_unit(tv, "11.50")
     fixed = "रक्षांसि भक्षयिष्यामि मुनीनां त्राणकारणात् ॥"
     out = tv.apply(u, {"hi": "मैं राक्षसों को खाऊँगी।", "en": "I will devour the demons.", "speaker": "devi",
                        "sa": fixed}, "AI test")
@@ -271,13 +288,13 @@ def test_apply_takes_a_typing_fix_and_keeps_the_typed_text(tv):
 
 
 def test_apply_ignores_a_fix_that_is_the_same_text(tv):
-    u = _dm_unit(tv, "11.47")
+    u = _dm_unit(tv, "11.50")
     out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi", "sa": u["original"].replace(" ॥", "॥")}, "AI")
     assert out["original"] == u["original"] and "original_typed" not in out and out["review_status"] == "UNREVIEWED"
 
 
 def test_apply_holds_a_verse_whose_sanskrit_the_model_rewrote(tv):
-    u = _dm_unit(tv, "11.47")
+    u = _dm_unit(tv, "11.50")
     out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi",
                        "sa": "या देवी सर्वभूतेषु शक्तिरूपेण संस्थिता ॥"}, "AI test")
     assert out["original"] == u["original"] and out["never_quote"] and "sanskrit rewritten" in out["review_status"]
@@ -287,3 +304,11 @@ def test_the_hymns_book_counts_the_gods_and_brahma_as_its_speakers(tv):
     u = tv.devi_mahatmya_units(DM_SPINE, "devi mahatmya hymns")[1]
     assert not tv.apply(u, {"hi": "हम नमन करते हैं।", "en": "We bow.", "speaker": "the gods"}, "AI")["never_quote"]
     assert tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "the sage"}, "AI")["never_quote"]
+
+
+def test_a_typing_fix_keeps_the_verses_line_breaks(tv):
+    # The model returns its fixed verse on one line; only the changed words may change.
+    u = {**_dm_unit(tv, "11.50"), "original": "रक्षांसि भक्षयिष्यामि ।\nपुनीनां त्राणकारणात् ॥"}
+    out = tv.apply(u, {"hi": "मैं।", "en": "I.", "speaker": "devi", "sa": "रक्षांसि भक्षयिष्यामि । मुनीनां त्राणकारणात् ॥"},
+                   "AI test")
+    assert out["original"] == "रक्षांसि भक्षयिष्यामि ।\nमुनीनां त्राणकारणात् ॥"

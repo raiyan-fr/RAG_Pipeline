@@ -112,25 +112,27 @@ def shiva_gita_units(spine: dict) -> list[dict]:
 # [R-H51] Arm A = the Devi's own words; arm B = the hymns Brahma and the gods sing to her.
 _DM_SPEAKERS = {"devi mahatmya v2": {"देव्युवाच": "Devi", "श्रीदेव्युवाच": "Devi"},
                 "devi mahatmya hymns": {"ब्रह्मोवाच": "Brahma", "देवा ऊचुः": "the gods"}}
-_DM_HOLD = {"4-31": "half of this verse is the sage's narration"}
 _FIX_MIN_SIMILARITY = 0.85    # a "typing fix" further from the typed verse than this is a rewrite: hold it
 
 
 def devi_mahatmya_units(spine: dict, book: str) -> list[dict]:
+    """Numbered as the Durga Saptashati (owner, 20 Nov: never a wrong number); a verse with no
+    clear Saptashati match (half narration, a stanza the Saptashati lacks) is left out."""
     units = []
     for key, v in spine["verses"].items():
         speaker = _DM_SPEAKERS[book].get(v["speaker"])
-        if not speaker:
+        if not speaker or not v.get("saptashati"):
             continue
-        ch, n = key.split("-")
+        ch, n = v["saptashati"].split(".")
+        mp_ch, mp_v = key.split("-")
         units.append({"book": book, "title": "Devi Mahatmya", "god": "kali", "chapter": ch, "verse": n,
                       "speaker": speaker, "addressed_to": "" if speaker == "Devi" else "Devi",
+                      "source_ref": f"Markandeya Purana {int(mp_ch) + 80}.{mp_v}",
                       "original": v["sa"], "source_type": "scripture",
-                      "source_edition": "Devi Mahatmya (Markandeya Purana ch. 81-93), typed by Sanskrit "
-                                        "Wikisource (CC BY-SA 4.0); typing slips fixed, see original_typed"})
-        if key in _DM_HOLD:
-            units[-1]["hold"] = _DM_HOLD[key]
-    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
+                      "source_edition": "Devi Mahatmya, the Markandeya Purana text typed by Sanskrit Wikisource "
+                                        "(CC BY-SA 4.0), numbered as the Durga Saptashati (700 mantras); "
+                                        "typing slips fixed, see original_typed"})
+    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"].split("-")[0])))
 
 
 _DM = {"work": "the Devi Mahatmya (Markandeya Purana, chapters 81-93)",
@@ -250,6 +252,25 @@ def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
     return got if sorted(got) == sorted(refs) else None
 
 
+def keep_lines(typed: str, fixed: str) -> str:
+    """The typed verse with only the model's changed words swapped in, so its line breaks stay."""
+    parts = re.split(r"(\s+)", typed.strip())          # words at even indexes, the gaps between at odd
+    words, new = parts[0::2], fixed.split()
+    out, pos = [], 0                                    # pos: next index of parts to copy
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, words, new, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        out += parts[pos:2 * i1]
+        out.append(" ".join(new[j1:j2]))
+        if i1 == i2:                                    # inserted: its own gap, then the next word
+            out.append(" ")
+            pos = 2 * i1
+        else:                                           # replaced or deleted: keep the gap after it
+            pos = 2 * i2 - 1
+    out += parts[pos:]
+    return re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r"[ \t]+", " ", "".join(out))).strip()
+
+
 def apply(unit: dict, t: dict, method: str) -> dict:
     notes = [unit["hold"]] if unit.get("hold") else []
     if t["speaker"].strip().lower() not in BOOKS[unit["book"]]["mine"]:
@@ -262,7 +283,7 @@ def apply(unit: dict, t: dict, method: str) -> dict:
         if difflib.SequenceMatcher(None, typed, fixed, autojunk=False).ratio() < _FIX_MIN_SIMILARITY:
             notes.append("sanskrit rewritten by the model, typed text kept")
         else:
-            out |= {"original": t["sa"], "original_typed": unit["original"]}
+            out |= {"original": keep_lines(unit["original"], t["sa"]), "original_typed": unit["original"]}
             return {**out, "review_status": "; ".join(["UNREVIEWED", "sanskrit fixed", *notes]),
                     "never_quote": bool(notes)}
     return {**out, "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}
