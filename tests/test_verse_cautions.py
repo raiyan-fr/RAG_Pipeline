@@ -125,6 +125,7 @@ class _DB:
             yield _Snap(r.id, self.stored.get(r.id))
 
 
+@pytest.mark.asyncio
 async def test_push_backs_up_then_writes_only_the_field(tk):
     db = _DB({"gita v2:2:20": {"metadata": {"kind": "teaching"}}, "gita v2:2:47": {"metadata": {"cautions": ["x"]}}})
     units = [_u(2, 20, cautions=["death"]), _u(2, 47, cautions=[]), _u(8, 70, never_quote=True, cautions=["death"])]
@@ -137,6 +138,7 @@ async def test_push_backs_up_then_writes_only_the_field(tk):
                           ("update", "gita v2:2:47", {"metadata.cautions": []})]
 
 
+@pytest.mark.asyncio
 async def test_push_skips_units_never_tagged(tk):
     db = _DB({})
     assert await tk.push_cautions(db, [_u(2, 20)], backup=lambda old: None) == 0

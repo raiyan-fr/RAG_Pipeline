@@ -163,7 +163,10 @@ def _dedup_by_text(chunks: list[DocumentChunk], limit: int) -> list[DocumentChun
 # stories rank EQUAL: ranking stories lower dropped the Devis' best fits (the
 # king who lost his kingdom, for a job loss) in the blind check. Untagged chunks
 # keep their place, so gods that aren't tagged are unaffected.
-_KIND_RANK = {"teaching": 0, "lesson_story": 0, "hymn": 1, "battle": 2}
+# [R-C68] The verse books' other kinds (scripts/tag_verse_kinds.py) never answer a problem, so
+# they rank after hymns, not level with them (a hell verse used to tie with praise).
+_KIND_RANK = {"teaching": 0, "lesson_story": 0, "hymn": 1, "battle": 2, "warning": 2, "ritual": 2,
+              "narrative": 2, "transmission": 2, "place_list": 2, "yoga_technique": 2}
 
 
 def _prefer_teaching(chunks: list[DocumentChunk], demote_cautions: bool = False) -> list[DocumentChunk]:
