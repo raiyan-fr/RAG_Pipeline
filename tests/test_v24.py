@@ -289,11 +289,22 @@ def test_tu_and_tum_variants_differ_only_in_the_pronoun_lines():
 
 
 def test_come_back_line_in_every_language_and_form():
-    assert astro_text.come_back_line("en") == "When you have done this, come back to me and tell me how you feel."
-    assert astro_text.come_back_line("hi-en") == "Ye karke mere paas laut aana, aur batana ki tumhe kaisa laga."
-    assert astro_text.come_back_line("hi-en", tu=True) == "Ye karke mere paas laut aana, aur batana ki tujhe kaisa laga."
-    assert astro_text.come_back_line("hi") == "यह करके मेरे पास लौट आना, और बताना कि तुम्हें कैसा लगा।"
-    assert astro_text.come_back_line("hi", tu=True) == "यह करके मेरे पास लौट आना, और बताना कि तुझे कैसा लगा।"
+    assert astro_text.come_back_line("en") == (
+        "When you have done this, come back to me and tell me how you feel. "
+        "Then we will see how things are moving with your problem.")
+    assert astro_text.come_back_line("en", tu=True) == astro_text.come_back_line("en")
+    assert astro_text.come_back_line("hi-en") == (
+        "Ye karke mere paas laut aana, aur batana ki tumhe kaisa laga. "
+        "Phir hum dekhenge ki tumhari pareshani mein kya badla.")
+    assert astro_text.come_back_line("hi-en", tu=True) == (
+        "Ye karke mere paas laut aana, aur batana ki tujhe kaisa laga. "
+        "Phir hum dekhenge ki teri pareshani mein kya badla.")
+    assert astro_text.come_back_line("hi") == (
+        "यह करके मेरे पास लौट आना, और बताना कि तुम्हें कैसा लगा। "
+        "फिर हम देखेंगे कि तुम्हारी परेशानी में क्या बदला।")
+    assert astro_text.come_back_line("hi", tu=True) == (
+        "यह करके मेरे पास लौट आना, और बताना कि तुझे कैसा लगा। "
+        "फिर हम देखेंगे कि तेरी परेशानी में क्या बदला।")
     assert astro_text.come_back_line("xx") == astro_text.come_back_line("en")
 
 
@@ -928,15 +939,16 @@ async def test_practice_reply_has_chart_lines_on_top_the_practice_and_the_come_b
 @pytest.mark.asyncio
 async def test_practice_reply_in_hinglish_with_the_tu_gods(env):
     out, _, _ = await _practice(frame=_frame(), lang="hi-en", god="krishna")
-    assert "dekho abhi tum kahan khade ho:" in out and out.endswith("tumhe kaisa laga.")
+    assert "dekho abhi tum kahan khade ho:" in out and out.endswith(astro_text.come_back_line("hi-en", tu=False))
     kali, _, _ = await _practice(frame=_frame(case="b"), lang="hi-en", god="kali")       # Kantaka Shani
-    assert "dekh abhi tu kahan khada hai:" in kali and kali.endswith("tujhe kaisa laga.") and "dheere le" in kali
+    assert ("dekh abhi tu kahan khada hai:" in kali and kali.endswith(astro_text.come_back_line("hi-en", tu=True))
+            and "dheere le" in kali)
 
 
 @pytest.mark.asyncio
 async def test_practice_reply_in_hindi(env):
     out, _, _ = await _practice(frame=_frame(), lang="hi")
-    assert "शुरू करने से पहले, देखो अभी तुम कहाँ खड़े हो:" in out and out.endswith("तुम्हें कैसा लगा।")
+    assert "शुरू करने से पहले, देखो अभी तुम कहाँ खड़े हो:" in out and out.endswith(astro_text.come_back_line("hi"))
     assert "- चंद्र: वृषभ राशि, कृत्तिका नक्षत्र, अग्नि देव का नक्षत्र, पवित्र अग्नि। यह रुकावट को जला देता है।" in out
 
 
@@ -986,7 +998,7 @@ async def test_gemini_never_receives_a_chart_fact(env):
     assert sr2["stage"] == chat_flow.V_PLAN
 
 
-COME_EN = "When you have done this, come back to me and tell me how you feel."
+COME_EN = astro_text.come_back_line("en")
 
 
 def _assert_plain_practice(out, ending):
@@ -1036,9 +1048,9 @@ async def test_time_not_known_gets_the_no_time_chart_lines(env):
 @pytest.mark.asyncio
 async def test_come_back_line_is_also_in_hinglish_and_hindi_fallbacks(env):
     out, _, _ = await _practice(frame=None, lang="hi-en", stages=_NO_BIRTH)
-    assert out.endswith("Ye karke mere paas laut aana, aur batana ki tumhe kaisa laga.")
+    assert out.endswith("Phir hum dekhenge ki tumhari pareshani mein kya badla.")
     out2, _, _ = await _practice(frame=None, lang="hi", stages=_NO_BIRTH)
-    assert out2.endswith("यह करके मेरे पास लौट आना, और बताना कि तुम्हें कैसा लगा।")
+    assert out2.endswith("फिर हम देखेंगे कि तुम्हारी परेशानी में क्या बदला।")
 
 
 @pytest.mark.asyncio
