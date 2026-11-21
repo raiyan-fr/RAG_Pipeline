@@ -321,6 +321,7 @@ _GENDER_RULE = (
 from app.services.prompt_deities import (  # noqa: E402
     DEITY_PERSONAS as _DEITY_PERSONAS,
     DEFAULT_PERSONA as _DEFAULT_PERSONA,
+    normalize_god_key as _normalize_god_key,
     render_identity_block as _render_identity_block,
     resolve_persona as _resolve_persona,
 )
@@ -474,6 +475,11 @@ def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
             if name:
                 allowed.add(name)
                 allowed.update(_CITATION_ALIASES.get(name, ()))
+        # [R-H78] Khatu's credit lines are written by khatu_teachings.fix_reply after it checks the
+        # quote is one of his 40 teachings. "Khatu Shyam katha" left his canon when canon moved to
+        # Firestore (R-H47, 19 Nov), so the sanitizer cut his KATHA quotes after sending.
+        if _normalize_god_key(god) == "khatoo_shyam":
+            allowed.update(khatu_teachings.CREDIT_LABELS)
     return allowed
 
 
