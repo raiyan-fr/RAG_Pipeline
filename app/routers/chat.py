@@ -654,6 +654,7 @@ async def run_turn(
         verse_check=stage_result.get("verse_check"),
         verse_streamed=stage_result.get("verse_streamed", False),
         given_skipped=search.get("given_skipped"),
+        hubs_skipped=search.get("hubs_skipped"),     # [R-H77]
         risk_level=level if judge_task is not None else None,     # [R-H69] None = judge off
         ttft_ms=ttft_ms,
         llm_ms=llm_ms,
