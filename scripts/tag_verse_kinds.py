@@ -159,7 +159,8 @@ def caution_prompt(batch: list[dict]) -> str:
     return (f"Each line is one verse of {about}, given by its English meaning. A chat may quote "
             "these verses to people in pain. List the cautions each verse itself carries:\n"
             f"{tags}\n"
-            "Tag only what the verse says, not what it could lead to. Most verses carry none: give [].\n\n"
+            "Tag only what the verse says, not what it could lead to. Use only these exact names. "
+            "Most verses carry none: give [].\n\n"
             f"{verses}\n\n"
             f'Reply with JSON only: {{"verses": [{{"ref": ..., "cautions": [...]}}]}} with exactly these refs: {refs}.')
 
