@@ -133,3 +133,23 @@ def test_prompt_asks_for_own_words_not_a_published_translation(tv, units):
     for batch in (units[:2], [{"book": "devi gita v2", "chapter": "1", "verse": "1", "original": "अहम्"}]):
         p = tv.translate_prompt(batch, []).lower()
         assert "own words" in p and "published translation" in p
+
+
+# ── found by the R-H67 check (20 Nov) ─────────────────────────────────────────
+# 11 Gita Hindi lines kept "Brahman" / "Yoga" in Latin letters (the prompt said "keep names
+# (Arjuna, Brahman, Yoga) as they are"), and 3 English lines used Prabhupada's words
+# (2.45 "modes of material nature", 6.46 "fruitive", 13.28 "degrade himself").
+# Every book's prompt must ask for Devanagari only in the Hindi, and name the phrases the
+# check flags (scripts/check_units.PUBLISHED) as ones never to use.
+
+def test_prompt_asks_for_no_latin_letters_in_the_hindi(tv, units):
+    others = [{"book": b, "chapter": "1", "verse": "1", "original": "अहम्"} for b in ("devi gita v2", "shiva gita")]
+    for u in [units[0], *others]:
+        p = tv.translate_prompt([u], []).lower()
+        assert "no latin letters" in p and "devanagari" in p
+
+
+def test_prompt_names_every_published_phrase_the_check_flags(tv, units):
+    from scripts.check_units import PUBLISHED
+    p = tv.translate_prompt(units[:2], []).lower()
+    assert all(phrase in p for phrase in PUBLISHED)

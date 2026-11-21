@@ -41,6 +41,7 @@ from google.cloud.firestore_v1.vector import Vector
 
 from app.models.document import DocumentChunk
 from app.services.embedding import EmbeddingService
+from app.services.prompt_deities import normalize_god_key
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -162,15 +163,23 @@ def _dedup_by_text(chunks: list[DocumentChunk], limit: int) -> list[DocumentChun
 # stories rank EQUAL: ranking stories lower dropped the Devis' best fits (the
 # king who lost his kingdom, for a job loss) in the blind check. Untagged chunks
 # keep their place, so gods that aren't tagged are unaffected.
-_KIND_RANK = {"teaching": 0, "lesson_story": 0, "hymn": 1, "battle": 2}
+# [R-C68] The verse books' other kinds (scripts/tag_verse_kinds.py) never answer a problem, so
+# they rank after hymns, not level with them (a hell verse used to tie with praise).
+_KIND_RANK = {"teaching": 0, "lesson_story": 0, "hymn": 1, "battle": 2, "warning": 2, "ritual": 2,
+              "narrative": 2, "transmission": 2, "place_list": 2, "yoga_technique": 2}
 
 
-def _prefer_teaching(chunks: list[DocumentChunk]) -> list[DocumentChunk]:
+def _prefer_teaching(chunks: list[DocumentChunk], demote_cautions: bool = False) -> list[DocumentChunk]:
     """Stable re-order of the KNN candidates by passage kind; similarity order is
-    kept within each kind. A no-op when no candidate is tagged."""
-    if not any(c.metadata.get("kind") for c in chunks):
+    kept within each kind. A no-op when no candidate is tagged.
+
+    [R-H51] demote_cautions (deity_mappings/{god}.demote_cautions, owner 21 Nov): a verse
+    with any `cautions` tag ranks after every verse without one, whatever its kind. It is
+    never dropped, so a verse still comes back when only cautioned ones match."""
+    if not demote_cautions and not any(c.metadata.get("kind") for c in chunks):
         return chunks
-    return sorted(chunks, key=lambda c: _KIND_RANK.get(c.metadata.get("kind"), 1))
+    return sorted(chunks, key=lambda c: (demote_cautions and bool(c.metadata.get("cautions")),
+                                         _KIND_RANK.get(c.metadata.get("kind"), 1)))
 
 
 # [R-H21] A passage this person was already quoted may only be swapped for one whose
@@ -305,10 +314,16 @@ class RetrievalService:
                         from the app deity key, e.g. "khatushyam" → "khatushaam")
         allowed_books — list of book IDs to restrict retrieval to; [] = all books
         used          — if given, used["verse_books"] = True when the verse-level books
-                        were returned ([R-H18]: the chat streams those verse replies)
+                        were returned ([R-H18]: the chat streams those verse replies), and
+                        used["demote_cautions"] = the doc's switch ([R-H51]). With the verse
+                        books also used["hub_ids"] and used["verse_hyde"] when the doc has
+                        them ([R-H77]); the old-book path never reads either.
         """
         try:
-            doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(deity).get()
+            # [R-M59] the doc id is the canonical god id: the app sends "khatu_shyam", the doc
+            # is "khatoo_shyam", and without this Khatu's books were never read.
+            doc_id = normalize_god_key(deity)
+            doc = await self._db.collection(_DEITY_MAPPINGS_COLLECTION).document(doc_id).get()
             if doc.exists:
                 data = doc.to_dict() or {}
                 # Fall back to the alias table, NOT to `deity`, when the document
@@ -322,10 +337,13 @@ class RetrievalService:
                     data.get("corpus_god") or _CORPUS_GOD_ALIASES.get(deity, deity)
                 ).lower().strip()
                 allowed_books = [b.lower().strip() for b in data.get("allowed_books", []) if b]
+                if used is not None:
+                    used["demote_cautions"] = bool(data.get("demote_cautions"))
                 if verse_books and data.get("verse_books"):
                     allowed_books = [b.lower().strip() for b in data["verse_books"] if b]
                     if used is not None:
                         used["verse_books"] = True
+                        used.update({k: data[k] for k in ("hub_ids", "verse_hyde") if k in data})
                 logger.info(
                     "deity_mapping_resolved",
                     deity=deity,
@@ -372,6 +390,8 @@ class RetrievalService:
         stats: dict | None = None,
         verse_books: bool = False,
         given: dict[str, str] | None = None,
+        demote_cautions: bool | None = None,
+        verse_hyde: bool | None = None,
     ) -> list[DocumentChunk]:
         """
         Embed query → KNN search (optionally filtered by god/books) → return top_k chunks.
@@ -389,6 +409,15 @@ class RetrievalService:
         chat turn log can show how much of the search was HyDE ([R-H11]), and
         distances: the cosine distance of each returned chunk, in order ([R-H13]).
 
+        `demote_cautions` ([R-H51]): caution-tagged verses rank last. None = the god's
+        deity_mappings switch (default off); True/False overrides it for an eval arm.
+        stats["demote_cautions"] records the value used.
+
+        [R-H77] With the verse books, deity_mappings/{god}.hub_ids join `given` as
+        "0000-00-00", so a hub gives way to a fresh passage inside the band (stats
+        "hubs_skipped"), and .verse_hyde (bool) turns HyDE on or off for those books (absent =
+        _HYDE_GODS). `verse_hyde` True/False overrides both paths, for book_ab's arms.
+
         If multiple books are allowed, a separate KNN query is issued per book
         and results are merge-sorted by dot product (== cosine similarity for
         unit-normalized embeddings) before returning top_k.
@@ -397,11 +426,24 @@ class RetrievalService:
         start = time.monotonic()
 
         # [R-H48]; off = today's call. [R-H18] stats learn whether the verse-level books were used.
-        mapping_args = {"verse_books": True, "used": stats} if verse_books and not book else {}
-        corpus_god, allowed_books = (await self._resolve_deity_mapping(god, **mapping_args)) if god else (None, [])
+        # [R-H51] demote_cautions: None = the god's deity_mappings switch; True/False = an eval arm.
+        found: dict = stats if stats is not None else {}
+        mapping_args = {"verse_books": True} if verse_books and not book else {}
+        corpus_god, allowed_books = (await self._resolve_deity_mapping(god, used=found, **mapping_args)
+                                     if god else (None, []))
+        if demote_cautions is None:
+            demote_cautions = bool(found.get("demote_cautions"))
+        found["demote_cautions"] = demote_cautions
+        # [R-H77] the mapping's hubs and HyDE choice for the verse books; never left in stats.
+        hubs = dict.fromkeys(found.pop("hub_ids", None) or [], "0000-00-00")
+        doc_hyde = found.pop("verse_hyde", None)
+        if verse_hyde is None:
+            verse_hyde = corpus_god in _HYDE_GODS if doc_hyde is None else bool(doc_hyde)
+        person = given or {}
+        given = {**hubs, **person}       # a verse the person got keeps their date
         embed_text = query
         hyde, hyde_ms = "off", 0
-        if god and corpus_god in _HYDE_GODS:
+        if god and verse_hyde:
             hyde_t0 = time.monotonic()
             try:
                 embed_text = await self._hyde(query, *_hyde_target(god, [book] if book else allowed_books))
@@ -470,15 +512,18 @@ class RetrievalService:
         emb = {d["chunk_id"]: d.get("embedding") for d in datas}
         if given:
             # [R-H21] choose over the whole deduped pool, not only today's top_k.
-            pool = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), len(datas))
+            pool = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas], demote_cautions), len(datas))
             pool_dist = [_cosine_distance(query_embedding, emb.get(c.chunk_id)) for c in pool]
             results = _skip_given(pool, pool_dist, given, top_k)
             if stats is not None:
                 kept = {c.chunk_id for c in results}
-                stats["given_skipped"] = sum(1 for c in pool[:top_k] if c.chunk_id in given
-                                             and c.chunk_id not in kept)
+                dropped = [c.chunk_id for c in pool[:top_k] if c.chunk_id in given and c.chunk_id not in kept]
+                if person:
+                    stats["given_skipped"] = sum(cid in person for cid in dropped)
+                if hubs:
+                    stats["hubs_skipped"] = sum(cid not in person for cid in dropped)
         else:
-            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas]), top_k)
+            results = _dedup_by_text(_prefer_teaching([_doc_to_chunk(d) for d in datas], demote_cautions), top_k)
         if stats is not None:
             stats["distances"] = [_cosine_distance(query_embedding, emb.get(c.chunk_id)) for c in results]
 

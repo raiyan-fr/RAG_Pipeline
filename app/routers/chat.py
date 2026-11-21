@@ -281,11 +281,13 @@ async def run_turn(
     crisis_pattern = safety.detect_crisis(query) or (
         safety.CONFIRMED_ASK if safety.confirms_self_harm(last_god, query) else None)
     chat_flow.CARE_TURN.set(False)          # per turn, never carried over
+    chat_flow.HARM_TURN.set(False)
     judge_task = None
     ask = getattr(llm_svc, "read_issue_message", None)
     if not opening and ask is not None and await chat_settings_service.resolve_risk_judge(db, scope):
         judge_task = asyncio.create_task(safety.judge_risk(ask, history, query, devotee_note))
     level = 3 if crisis_pattern else 0
+    judged = None
     if crisis_pattern and judge_task is not None:
         level = safety.risk_level(crisis_pattern, await judge_task)
     crisis_args = dict(log=log, query=query, session_id=session_id, uid=uid, language=language, god=god,
@@ -374,7 +376,8 @@ async def run_turn(
     plan_ms = round((time.monotonic() - plan_t0) * 1000)
     # [R-H69] The judge ran alongside the planner; it decides before the search does.
     if judge_task is not None and not crisis_pattern:
-        level = safety.risk_level(None, await judge_task, held=session_flagged)
+        judged = await judge_task
+        level = safety.risk_level(None, judged, held=session_flagged)
         if level == 3:
             if early_task:
                 early_task.cancel()
@@ -382,7 +385,9 @@ async def run_turn(
             async for frame in _crisis_turn(pattern=safety.JUDGED, **crisis_args):
                 yield frame
             return
-    if level == 2:
+    if level == 2 and safety.harms_other(judged):  # chat 2c: "this is not the way", never care
+        chat_flow.HARM_TURN.set(True)       # judged is set only when no pattern hit
+    elif level == 2:
         chat_flow.CARE_TURN.set(True)       # llm.v23_stage → chat_flow.CARE: no verse, no practice
         if scope == "live":                 # care_at: the return check-in reads it (chat 3)
             asyncio.create_task(devotee_profile.mark_care(db, uid))
@@ -649,6 +654,7 @@ async def run_turn(
         verse_check=stage_result.get("verse_check"),
         verse_streamed=stage_result.get("verse_streamed", False),
         given_skipped=search.get("given_skipped"),
+        hubs_skipped=search.get("hubs_skipped"),     # [R-H77]
         risk_level=level if judge_task is not None else None,     # [R-H69] None = judge off
         ttft_ms=ttft_ms,
         llm_ms=llm_ms,
