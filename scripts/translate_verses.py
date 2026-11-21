@@ -26,17 +26,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import difflib
 import json
 import re
 import sys
 from pathlib import Path
 
 from scripts.book_units import SELF_HARM
+from scripts.check_units import PUBLISHED
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB, parse_blocks
 
 BOOK, TITLE, GOD = "devi gita v2", "Devi Gita", "ambe"
 GITA_SPINE = Path(__file__).resolve().parents[1] / "data" / "translated_corpus" / "krishna" / "gita" / "sanskrit_verses.json"
 SHIVA_SPINE = GITA_SPINE.parents[2] / "shiva" / "shiva_gita" / "sanskrit_verses.json"   # scripts/shiva_gita_spine.py
+DM_SPINE = GITA_SPINE.parents[2] / "kali" / "devi_mahatmya" / "sanskrit_verses.json"  # scripts/devi_mahatmya_spine.py
 MODEL = "gemini-2.5-pro"
 BATCH, CONTEXT = 8, 3              # verses per call; earlier verses shown as context only
 THINKING = 1024                    # thinking-token cap per call
@@ -106,6 +109,36 @@ def shiva_gita_units(spine: dict) -> list[dict]:
     return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"])))
 
 
+# [R-H51] Arm A = the Devi's own words; arm B = the hymns Brahma and the gods sing to her.
+_DM_SPEAKERS = {"devi mahatmya v2": {"देव्युवाच": "Devi", "श्रीदेव्युवाच": "Devi"},
+                "devi mahatmya hymns": {"ब्रह्मोवाच": "Brahma", "देवा ऊचुः": "the gods"}}
+_FIX_MIN_SIMILARITY = 0.85    # a "typing fix" further from the typed verse than this is a rewrite: hold it
+
+
+def devi_mahatmya_units(spine: dict, book: str) -> list[dict]:
+    """Numbered as the Durga Saptashati (owner, 20 Nov: never a wrong number); a verse with no
+    clear Saptashati match (half narration, a stanza the Saptashati lacks) is left out."""
+    units = []
+    for key, v in spine["verses"].items():
+        speaker = _DM_SPEAKERS[book].get(v["speaker"])
+        if not speaker or not v.get("saptashati"):
+            continue
+        ch, n = v["saptashati"].split(".")
+        mp_ch, mp_v = key.split("-")
+        units.append({"book": book, "title": "Devi Mahatmya", "god": "kali", "chapter": ch, "verse": n,
+                      "speaker": speaker, "addressed_to": "" if speaker == "Devi" else "Devi",
+                      "source_ref": f"Markandeya Purana {int(mp_ch) + 80}.{mp_v}",
+                      "original": v["sa"], "source_type": "scripture",
+                      "source_edition": "Devi Mahatmya, the Markandeya Purana text typed by Sanskrit Wikisource "
+                                        "(CC BY-SA 4.0), numbered as the Durga Saptashati (700 mantras); "
+                                        "typing slips fixed, see original_typed"})
+    return sorted(units, key=lambda u: (int(u["chapter"]), int(u["verse"].split("-")[0])))
+
+
+_DM = {"work": "the Devi Mahatmya (Markandeya Purana, chapters 81-93)",
+       "story": "In it the sage Medhas tells King Suratha and the merchant Samadhi how the Goddess slew the demons",
+       "names": "Chandika, Ambika, Mahishasura, Shumbha, Nishumbha", "kb": DM_SPINE, "fix_sa": True}
+
 BOOKS = {
     "devi gita v2": {
         "work": "the Devi Gita (Devi Bhagavata Purana, book 7, chapters 31-40)",
@@ -134,6 +167,20 @@ BOOKS = {
         "kb": SHIVA_SPINE, "out": SHIVA_SPINE.parent / "shiva_gita_units.jsonl",
         "units": lambda text: shiva_gita_units(json.loads(text)),
     },
+    "devi mahatmya v2": {
+        **_DM, "out": DM_SPINE.parent / "devi_mahatmya_v2_units.jsonl",
+        "speaker": '"devi" if the Goddess herself speaks this verse; otherwise who speaks it '
+                   '(for example "the sage", "the gods", "the messenger")',
+        "mine": ("devi", "the devi", "goddess", "the goddess", "chandika", "ambika", "durga", "kali"),
+        "units": lambda text: devi_mahatmya_units(json.loads(text), "devi mahatmya v2"),
+    },
+    "devi mahatmya hymns": {
+        **_DM, "out": DM_SPINE.parent / "devi_mahatmya_hymns_units.jsonl",
+        "speaker": '"the gods" or "brahma" if they praise the Goddess in this verse; otherwise who speaks it '
+                   '(for example "the sage", "devi")',
+        "mine": ("the gods", "gods", "the devas", "devas", "brahma", "lord brahma"),
+        "units": lambda text: devi_mahatmya_units(json.loads(text), "devi mahatmya hymns"),
+    },
 }
 
 
@@ -160,18 +207,26 @@ def translate_prompt(batch: list[dict], context: list[dict]) -> str:
     ctx = "\n\n".join(show(u) for u in context) or "(start of the chapter)"
     verses = "\n\n".join(show(u) for u in batch)
     refs = ", ".join(f'"{_ref(u)}"' for u in batch)
+    sa_field = ', "sa": ...' if b.get("fix_sa") else ""     # no backslash in the f-string: CI runs Python 3.11
     return (
         f"You translate {b['work']} from the Sanskrit. {b['story']}.\n\n"
         f"Context only, do not translate:\n{ctx}\n\n"
         f"Translate each of these verses on its own:\n{verses}\n\n"
         "For every verse give:\n"
         '- "hi": a faithful translation in simple modern Hindi (Devanagari) that a devotee understands; '
-        f"keep names ({b['names']}) as they are; add nothing the verse does not say.\n"
+        f"keep names ({b['names']}) as they are, written in Devanagari: the Hindi has no Latin letters at all; "
+        "add nothing the verse does not say.\n"
         '- "en": the same meaning in plain English.\n'
-        f'- "speaker": {b["speaker"]}.\n\n'
+        f'- "speaker": {b["speaker"]}.\n'
+        + ('- "sa": the verse\'s Sanskrit exactly as given, except fix each plain typing slip (a wrong, missing '
+           "or extra letter, a word broken by a stray space) to the standard reading of the text; change "
+           "nothing else.\n" if b.get("fix_sa") else "")
+        + "\n"
         "Write both in your own words from the Sanskrit; never copy or closely echo a published translation "
-        "(for example Prabhupada's, Gita Press or Easwaran).\n\n"
-        f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...}}]}} '
+        "(for example Prabhupada's, Gita Press or Easwaran), and never use these phrases: "
+        f"{', '.join(PUBLISHED)}.\n\n"
+        f'Reply with JSON only: {{"verses": [{{"ref": ..., "hi": ..., "en": ..., "speaker": ...'
+        f"{sa_field}}}]}} "
         f"with exactly these refs, in order: {refs}."
     )
 
@@ -192,7 +247,28 @@ def parse_translation(text: str, refs: list[str]) -> dict[str, dict] | None:
         if ref in got or not (_DEVANAGARI.search(hi) and re.search(r"[A-Za-z]", en) and sp):
             return None
         got[ref] = {"hi": hi, "en": en, "speaker": sp}
+        if _DEVANAGARI.search(sa := str(it.get("sa") or "").strip()):
+            got[ref]["sa"] = sa
     return got if sorted(got) == sorted(refs) else None
+
+
+def keep_lines(typed: str, fixed: str) -> str:
+    """The typed verse with only the model's changed words swapped in, so its line breaks stay."""
+    parts = re.split(r"(\s+)", typed.strip())          # words at even indexes, the gaps between at odd
+    words, new = parts[0::2], fixed.split()
+    out, pos = [], 0                                    # pos: next index of parts to copy
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, words, new, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        out += parts[pos:2 * i1]
+        out.append(" ".join(new[j1:j2]))
+        if i1 == i2:                                    # inserted: its own gap, then the next word
+            out.append(" ")
+            pos = 2 * i1
+        else:                                           # replaced or deleted: keep the gap after it
+            pos = 2 * i2 - 1
+    out += parts[pos:]
+    return re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r"[ \t]+", " ", "".join(out))).strip()
 
 
 def apply(unit: dict, t: dict, method: str) -> dict:
@@ -201,8 +277,16 @@ def apply(unit: dict, t: dict, method: str) -> dict:
         notes.append(f"speaker? model says {t['speaker']}")
     if SELF_HARM.search(t["hi"]) or SELF_HARM.search(t["en"]):
         notes.append("self-harm wording")
-    return {**unit, "hi": t["hi"], "en": t["en"], "translation_method": method,
-            "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}
+    out = {**unit, "hi": t["hi"], "en": t["en"], "translation_method": method}
+    typed, fixed = (re.sub(r"\s+", "", x) for x in (unit.get("original", ""), t.get("sa") or ""))
+    if fixed and typed != fixed:
+        if difflib.SequenceMatcher(None, typed, fixed, autojunk=False).ratio() < _FIX_MIN_SIMILARITY:
+            notes.append("sanskrit rewritten by the model, typed text kept")
+        else:
+            out |= {"original": keep_lines(unit["original"], t["sa"]), "original_typed": unit["original"]}
+            return {**out, "review_status": "; ".join(["UNREVIEWED", "sanskrit fixed", *notes]),
+                    "never_quote": bool(notes)}
+    return {**out, "review_status": "; ".join(["UNREVIEWED", *notes]), "never_quote": bool(notes)}
 
 
 def finalize(lines: list[dict], units: list[dict]) -> list[dict]:

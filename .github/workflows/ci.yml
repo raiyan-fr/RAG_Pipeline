@@ -43,7 +43,7 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio indic-transliteration==2.3.82   # scripts only (devi_mahatmya_spine), not in the image
       - name: Run tests
         env:
           GOOGLE_CLOUD_PROJECT: "test-project"
