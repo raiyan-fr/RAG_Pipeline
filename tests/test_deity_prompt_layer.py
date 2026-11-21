@@ -39,12 +39,14 @@ def test_examples_are_not_in_the_prepended_identity_block():
     assert "Bhagavad Gita 2.20" not in block   # that lives in .examples, appended later
 
 
-def test_shiva_practice_preference_is_puja_first():
-    # The puja-lead now lives in the dedicated practice_source field (not
+def test_shiva_practice_map_splits_chant_and_puja_rows():
+    # Shiva v2 map (CEO, 20 Nov 2026) sorts every problem into a chant row or a
+    # puja row. It lives in the dedicated practice_source field (not
     # behavior_overrides), and must surface in the rendered identity block.
     from app.services.prompt_deities import render_identity_block
-    assert "PUJA-FIRST" in DEITY_PERSONAS["shiva"].practice_source
-    assert "PUJA-FIRST" not in DEITY_PERSONAS["shiva"].behavior_overrides
+    src = DEITY_PERSONAS["shiva"].practice_source
+    assert "CHANT PROBLEMS" in src and "PUJA PROBLEMS" in src
+    assert "CHANT PROBLEMS" not in DEITY_PERSONAS["shiva"].behavior_overrides
     assert "PRACTICE / PUJA SOURCE" in render_identity_block(DEITY_PERSONAS["shiva"])
 
 
@@ -133,7 +135,8 @@ def test_render_emits_text_attribution_for_spoken_in_book():
     assert "YOUR OWN WORD, IN THESE TEXTS" in shiva
     assert "Shiv Puran" in shiva
     assert "Shiv Puran → " not in shiva  # no named listener arrow
-    assert "Parvati" not in shiva
+    # no Parvati as the listener; the practice map below may name her in a row's "why"
+    assert "Parvati" not in shiva[:shiva.index("PRACTICE / PUJA SOURCE")]
 
     ambe = render_identity_block(DEITY_PERSONAS["ambe_maa"])
     assert "YOUR OWN WORD, IN THESE TEXTS" in ambe
@@ -292,7 +295,7 @@ def test_khatu_shyam_ships_full_v3_layer():
     assert p.examples.strip()
     assert "WISDOM IS PRE-WRITTEN" in p.behavior_overrides
     assert "THE ARC REPEATS" in p.behavior_overrides
-    assert "MANNAT" in p.practice_source.upper()
+    assert "YOUR PRACTICE MAP" in p.practice_source
     assert "Bhagavad Gita" in p.forbidden_scriptures
 
 
@@ -323,14 +326,14 @@ def test_khatu_shyam_addresses_bhakt_never_beta():
 def test_khatu_shyam_safety_rows_and_vrat_gate_present():
     """His devotee base is overwhelmingly traders and speculators, and "Haare ka
     Sahara" invites people at the absolute bottom — so the no-bet line and the
-    no-outcome mannat line are mandatory, not stylistic. The vrat is permitted
-    (unlike Sai) but must stay gated behind the health check."""
+    no-outcome rule are mandatory, not stylistic. Since the v1 map (CEO, 20 Nov
+    2026) vrats are banned outright, stricter than the old health-gated vrat, and
+    every row carries its own "Never say" outcome."""
     src = DEITY_PERSONAS["khatoo_shyam"].practice_source
-    assert "Main sauda nahi karta" in src                    # promises no outcome
-    assert "SPECULATION AND BETTING" in src.upper()
-    assert 'NEVER give a mantra "for winning"' in src
-    assert "HEALTH GATE APPLIES" in src
-    assert "A VRAT IS PERMITTED BUT GATED" in src
+    assert "Never bless a bet, a trade or the market" in src
+    assert 'Never give a practice "for winning"' in src
+    assert "No vrats or fasts" in src
+    assert "| Never say |" in src                              # promises no outcome, per row
 
 
 def test_sai_baba_canon_is_his_own_word_not_sung_about_him():
