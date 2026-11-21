@@ -463,6 +463,34 @@ class TestKhatuShyamSkandaPuranaSurvives:
         assert "Bhagavad Gita" not in _sanitize_response_citations(text, self._allowed())
 
 
+class TestKhatuKathaCreditSurvives:
+    """[R-H78] khatu_teachings.fix_reply credits his 7 KATHA teachings (incl. #1, "the one who
+    has lost has me") as "Khatu Shyam katha" / "खाटू श्याम कथा" after checking the quote is one
+    of his 40. Since R-H47 (19 Nov) his canon comes only from Firestore, which never named it,
+    so the post-stream sanitizer deleted the block (B4 live check, 21 Nov: 2 of 3 verse replies).
+    The app sends `khatu_shyam`; his book since B4 is `khatu teachings v2`, title "Skanda Puran".
+    """
+
+    def _allowed(self, god="khatu_shyam"):
+        return build_allowed_citation_titles([_chunk_tb("Skanda Puran", "khatu teachings v2", god="khatushaam")],
+                                             god=god)
+
+    def test_katha_credit_survives_in_english(self):
+        text = ("I promised this long before anyone called me a god:\n\n"
+                "> The winners have crowds. The one who has lost has me.\n> — Khatu Shyam katha\n\nI am with you.")
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_katha_credit_survives_in_hindi(self):
+        text = ("मैंने यह वचन तब दिया था:\n\n> जीतने वालों के पास भीड़ होती है। हारने वाले के पास मैं होता हूँ।\n"
+                "> — खाटू श्याम कथा\n\nमैं तेरे साथ हूँ।")
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_another_god_still_loses_a_khatu_katha_quote(self):
+        text = "Maine kaha —\n\n> The one who has lost has me.\n> — Khatu Shyam katha\n\nEnd."
+        allowed = build_allowed_citation_titles([_chunk_tb("Bhagavad Gita", "gita v2")], god="krishna")
+        assert "Khatu Shyam katha" not in _sanitize_response_citations(text, allowed)
+
+
 class TestAmbeMaDeviGitaSurvives:
     """Regression (4th recurrence of RG-H22 / RG-H32 / RG-H52): Ambe Ma's Devi
     Gita verse was stripped whenever she cited it in Devanagari.

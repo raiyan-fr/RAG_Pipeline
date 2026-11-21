@@ -28,6 +28,8 @@ _CREDIT = {
     "ADAPTED": {"en": "Skanda Puran (katha)", "hi-en": "Skanda Puran (katha)", "hi": "स्कन्द पुराण (कथा)"},
     "KATHA": {"en": "Khatu Shyam katha", "hi-en": "Khatu Shyam katha", "hi": "खाटू श्याम कथा"},
 }
+# Every credit fix_reply can write; the post-stream citation sanitizer must let them through (R-H78).
+CREDIT_LABELS = frozenset(label.lower() for labels in _CREDIT.values() for label in labels.values())
 
 
 def _norm(text: str) -> str:
