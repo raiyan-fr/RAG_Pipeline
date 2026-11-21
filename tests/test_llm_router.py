@@ -565,7 +565,7 @@ async def test_system_adds_line_never_reaches_the_devotee():
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="v18")])
     assert "[system adds" not in out
-    assert "Main hoon na tumhare saath." in out and "upay bataun" in out
+    assert "Main hoon na tumhare saath." in out and "puja ya mantra bataun" in out
 
 
 

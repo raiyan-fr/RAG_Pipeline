@@ -51,7 +51,7 @@ def test_curious_what_gets_the_practice_on_v21_only():
 def test_unsure_gets_the_explained_offer_once_then_counts_as_no():
     first = _next("maybe")
     assert first == "c_talk_offer:1x"
-    assert llm._companion_fixed_line(first, "en").startswith("It is a simple practice for this")
+    assert llm._companion_fixed_line(first, "en").startswith("It is a simple puja or chant")
     assert "Shall I tell you?" in llm._companion_fixed_line(first, "en")
     assert llm._companion_fixed_line(first, "hi-en").endswith("Bataun?")
     again = _AFTER_OFFER + [{"stage": first, "content": "It is a simple practice… Shall I tell you?"}]
