@@ -118,3 +118,48 @@ def test_dry_run_khatu(ab, monkeypatch, capsys):
     monkeypatch.setattr(socket.socket, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
     assert ab.main(["--book", "khatu teachings v2", "--dry-run"]) == 0
     assert "khatu_shyam" in capsys.readouterr().out
+
+
+# [R-H77] Verse hubs: the same book with HyDE on vs off (--old = --book, --old-hyde/--new-hyde),
+# and a hub list applied to the new arm (--hubs), before anything is written to deity_mappings.
+def test_apply_hubs_swaps_a_hub_inside_the_band_and_keeps_distances_in_step(ab):
+    chunks = [_c(x, "teaching") for x in "abcdefg"]
+    dist = [0.00, 0.01, 0.015, 0.02, 0.025, 0.028, 0.30]
+    out, d = ab.apply_hubs(chunks, dist, ["a"])
+    assert [c.chunk_id for c in out] == list("bcdefag")
+    assert d == [0.01, 0.015, 0.02, 0.025, 0.028, 0.00, 0.30]
+    assert ab.apply_hubs(chunks, dist, []) == (chunks, dist)
+
+
+def test_dry_run_same_book_hyde_on_vs_off_with_hubs(ab, monkeypatch, capsys):
+    monkeypatch.setattr(socket.socket, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    assert ab.main(["--dry-run", "--book", "shiva gita", "--old", "shiva gita", "--old-hyde", "on",
+                    "--new-hyde", "off", "--hubs", "shiva gita:6:48,shiva gita:6:46"]) == 0
+    out = capsys.readouterr().out
+    assert "'shiva gita, HyDE on' vs 'shiva gita, HyDE off, 2 hubs'" in out
+
+
+def test_run_passes_hyde_per_arm_and_swaps_hubs_in_the_new_arm(ab, monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+    calls = []
+    dist = [0.00, 0.01, 0.015, 0.02, 0.025, 0.028, 0.30]
+
+    class _Svc:
+        async def retrieve(self, msg, **kw):
+            calls.append((kw["book"], kw["verse_hyde"]))
+            kw["stats"]["distances"] = list(dist)
+            return [_c(f"shiva gita:6:{i}", "teaching") for i in range(7)]
+
+    monkeypatch.setattr(ab, "_env", lambda: None)
+    monkeypatch.setattr(ab, "load_meanings", lambda units: {})     # units live on the data branch, not in CI
+    monkeypatch.setattr("app.dependencies.get_retrieval_service", lambda: _Svc())
+    monkeypatch.setattr(ab, "judge_all", AsyncMock(side_effect=lambda jobs, labels, cap: ([{"X": 4, "Y": 4}] * len(jobs), 0.0)))
+    out = tmp_path / "ab.json"
+    assert ab.main(["--book", "shiva gita", "--old", "shiva gita", "--old-hyde", "on", "--new-hyde", "off",
+                    "--hubs", "shiva gita:6:0", "--out", str(out)]) == 0
+    assert set(calls) == {("shiva gita", True), ("shiva gita", False)}
+    import json
+    res = json.loads(out.read_text())
+    assert res["rows"]["old"][0]["ids"][0] == "shiva gita:6:0"
+    assert res["rows"]["new"][0]["ids"][:5] == [f"shiva gita:6:{i}" for i in (1, 2, 3, 4, 5)]
+    assert res["hyde"] == {"old": True, "new": False} and res["hubs"] == ["shiva gita:6:0"]

@@ -16,6 +16,11 @@ Usage:
     venv/bin/python -m scripts.book_ab --book "gita v2" --out gita_ab.json
     venv/bin/python -m scripts.book_ab --book "devi mahatmya v2" --also "devi mahatmya hymns" --demote-cautions
 
+[R-H77] Hubs: --old = --book compares one book with itself; --old-hyde / --new-hyde set HyDE per
+arm (default: the god's own), and --hubs (comma-separated chunk ids, from scripts.book_hubs)
+applies the chat's hub swap to the new arm, before anything is written to deity_mappings:
+    venv/bin/python -m scripts.book_ab --book "shiva gita" --old "shiva gita" --old-hyde on --new-hyde off
+
 [R-H51] Kali: --also searches a second new book with --book (her words + the gods' hymns),
 merged like the chat's multi-book search; --demote-cautions ranks caution-tagged verses last
 (owner 21 Nov) and the summary counts cautioned verses in each top 3.
@@ -32,7 +37,7 @@ import sys
 from pathlib import Path
 
 from scripts.ingest_ambe_devi_gita import DEFAULT_KB
-from app.services.retrieval import _prefer_teaching
+from app.services.retrieval import _prefer_teaching, _skip_given
 from scripts.translate_verses import GITA_SPINE, SHIVA_SPINE
 from scripts.retrieval_spread import god_summary
 from scripts.verse_grouping import GODS, PROBLEMS, _env, judge_all, judge_prompt
@@ -50,7 +55,7 @@ BOOKS = {  # new book -> (old book, god, the new book's units)
 }
 NAMES = {**GODS, "krishna": "Krishna", "shiva": "Shiva", "kali": "Kali",
          "khatu_shyam": "Khatu Shyam", "sai_baba": "Sai Baba"}
-CANDIDATES = 20
+CANDIDATES, TOP_N = 20, 5
 RS_PER_SEARCH, RS_PER_JUDGE = 0.001, 0.01
 
 
@@ -85,6 +90,23 @@ def merge_books(found: list[list[tuple[float, object]]], demote_cautions: bool) 
     return chunks, [dist[id(c)] for c in chunks]
 
 
+def apply_hubs(chunks: list, distances: list, hubs: list[str]) -> tuple[list, list]:
+    """[R-H77] The chat's hub swap on one search's candidates: a hub in the top 5 gives way to a
+    fresh passage inside the band; the rest follow in search order, distances kept in step."""
+    if not hubs:
+        return chunks, distances
+    top = _skip_given(chunks, distances, dict.fromkeys(hubs, "0000-00-00"), TOP_N)
+    kept = {c.chunk_id for c in top}
+    order = top + [c for c in chunks if c.chunk_id not in kept]
+    dist = {c.chunk_id: d for c, d in zip(chunks, distances)}
+    return order, [dist[c.chunk_id] for c in order]
+
+
+def label(books: list[str], hyde: bool | None, hubs: list[str] = ()) -> str:
+    return ", ".join([" + ".join(books), *([f"HyDE {'on' if hyde else 'off'}"] if hyde is not None else []),
+                      *([f"{len(hubs)} hubs"] if hubs else [])])
+
+
 async def run(args) -> dict:
     _env()
     from app.dependencies import get_retrieval_service  # noqa: PLC0415
@@ -100,7 +122,8 @@ async def run(args) -> dict:
                     try:
                         stats: dict = {}
                         chunks = await svc.retrieve(msg, top_k=CANDIDATES, god=args.god, book=book, stats=stats,
-                                                    demote_cautions=args.demote_cautions and arm == "new")
+                                                    demote_cautions=args.demote_cautions and arm == "new",
+                                                    verse_hyde=args.old_hyde if arm == "old" else args.new_hyde)
                         break
                     except Exception as exc:  # noqa: BLE001
                         print(f"  retry {arm}: {str(exc)[:80]}", file=sys.stderr)
@@ -108,6 +131,8 @@ async def run(args) -> dict:
                 found.append(list(zip(stats.get("distances", []), chunks)))
             chunks, distances = (merge_books(found, args.demote_cautions and arm == "new") if len(found) > 1
                                  else ([c for _, c in found[0]], [d for d, _ in found[0]]))
+            if arm == "new":
+                chunks, distances = apply_hubs(chunks, distances, args.hubs)
             refs = [verse_ref(c.chunk_id, c.metadata) for c in chunks]
             rows[arm].append({"ids": [c.chunk_id for c in chunks], "distances": distances,
                               "refs": refs, "top3": judge_texts(refs[:3], meaning, [c.text[:600] for c in chunks[:3]]),
@@ -125,7 +150,8 @@ async def run(args) -> dict:
     if args.spot:
         pick = random.Random("r-h48-spot").sample(jobs, 20)
         args.spot.write_text("\n\n---\n\n".join(f"## {n}. problem {i}\n\n{p}" for n, (_, i, _, p) in enumerate(pick, 1)))
-    return {"god": args.god, "books": {"old": args.old, "new": args.new_label},
+    return {"god": args.god, "books": {"old": args.old_label, "new": args.new_label},
+            "hyde": {"old": args.old_hyde, "new": args.new_hyde}, "hubs": args.hubs,
             "demote_cautions": args.demote_cautions, "spent_rs": round(paid, 2), "rows": rows, "problems": PROBLEMS}
 
 
@@ -153,16 +179,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spot", type=Path, help="write 20 blind sets for a by-hand check")
     ap.add_argument("--also", choices=list(BOOKS), help="a second new book searched with --book ([R-H51] Kali A+B)")
     ap.add_argument("--demote-cautions", action="store_true", help="new arm: caution-tagged verses rank last")
+    ap.add_argument("--old", help="the old arm's book (default per --book); = --book to test HyDE or hubs")
+    ap.add_argument("--old-hyde", choices=["on", "off"], help="[R-H77] HyDE for the old arm (default: the god's)")
+    ap.add_argument("--new-hyde", choices=["on", "off"], help="[R-H77] HyDE for the new arm (default: the god's)")
+    ap.add_argument("--hubs", help="[R-H77] comma-separated hub chunk ids, swapped in the new arm")
     ap.add_argument("--max-rs", type=float, default=5.0)
     ap.add_argument("--dry-run", action="store_true", help="print the plan and cost; no network")
     args = ap.parse_args(argv)
-    args.old, god, units = BOOKS[args.book]
+    old, god, units = BOOKS[args.book]
+    args.old = args.old or old
+    args.old_hyde, args.new_hyde = (None if v is None else v == "on" for v in (args.old_hyde, args.new_hyde))
+    args.hubs = [h.strip() for h in (args.hubs or "").split(",") if h.strip()]
     args.god, args.units = args.god or god, args.units or units
     args.all_units = [args.units, *([BOOKS[args.also][2]] if args.also else [])]
-    args.new_label = " + ".join(filter(None, [args.book, args.also]))
+    args.old_label = label([args.old], args.old_hyde)
+    args.new_label = label(list(filter(None, [args.book, args.also])), args.new_hyde, args.hubs)
 
     cost = len(PROBLEMS) * ((2 + bool(args.also)) * RS_PER_SEARCH + RS_PER_JUDGE)
-    print(f"{len(PROBLEMS)} problems x 2 arms ('{args.old}' vs '{args.new_label}'"
+    print(f"{len(PROBLEMS)} problems x 2 arms ('{args.old_label}' vs '{args.new_label}'"
           f"{', cautions last' if args.demote_cautions else ''}) for {args.god}; "
           f"planned cost ₹{cost:.2f} (cap ₹{args.max_rs:g})")
     if args.dry_run:
