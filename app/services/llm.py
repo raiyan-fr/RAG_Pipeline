@@ -2297,7 +2297,19 @@ _V25_INVITE_NOTE = ("\n\n[ASK THEM TO COME BACK TOMORROW AND TELL YOU ABOUT: {po
 # On PRACTICE in a return chat (they asked): the Practice Map, with its fuller forms, is the ladder.
 _V25_ANOTHER_PRACTICE_NOTE = ("\n\n[THEY ASKED FOR ANOTHER PRACTICE. Take it from your Practice Map. Already given, "
                               "do not repeat: {given}.]")
+# Win trophies (plan v2, 2026-11-23). The step and the facts only; how the god asks and celebrates
+# is the panel prompt's. Code picked the step from the reader's labels.
+_WIN_SOLVED_ASK_NOTE = ("\n\n[THEY SAY THINGS ARE BETTER WITH: {summary}. Ask them once whether this problem is "
+                        "now fully solved. One question. No verse, no practice.]")
+_WIN_CONFIRM_NOTE = ("\n\n[THEY SAY THIS PROBLEM IS OVER: {summary}. Confirm with them once that it is fully "
+                     "solved. One question. No verse, no practice.]")
+_WIN_NOTE = ("\n\n[THEIR PROBLEM IS SOLVED: {summary}, after {days} days. Celebrate this win with them. "
+             "No question, no verse, no practice.]")
+
 _V25_NOTES = {
+    chat_flow.R_SOLVED_ASK: _WIN_SOLVED_ASK_NOTE,
+    chat_flow.R_WIN_CONFIRM: _WIN_CONFIRM_NOTE,
+    chat_flow.R_WIN: _WIN_NOTE,
     chat_flow.R_OPEN: _V25_OPEN_NOTE,
     chat_flow.R_PRACTICE_ASK: _V25_PRACTICE_ASK_NOTE,
     chat_flow.R_INVITE: _V25_INVITE_NOTE,
@@ -2311,7 +2323,9 @@ def _v25_note(base: str | None, ret: dict | None) -> str | None:
     if template is None or not ret:
         return None
     return (template.replace("{point}", ret.get("point") or "how things have been")
-            .replace("{practice}", ret.get("practice") or "the practice you gave them"))
+            .replace("{practice}", ret.get("practice") or "the practice you gave them")
+            .replace("{summary}", ret.get("summary") or "what they told you")
+            .replace("{days}", str((ret.get("trophy") or {}).get("days") or "these")))
 
 
 def _last_spoke_line(last_seen: "_dt.datetime | None", now: "_dt.datetime") -> str:

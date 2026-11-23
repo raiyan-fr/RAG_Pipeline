@@ -67,9 +67,11 @@ SCOPES = ("test", "live")
 _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
                               "verse_retry": False, "early_search": False, "verse_books": False,
                               "verse_stream": False, "practice_lang": False,
-                              "verse_choice_v2": False, "risk_judge": False}
+                              "verse_choice_v2": False, "risk_judge": False,
+                              # Win trophies (plan v2, 2026-11-23): off for real users until turned on.
+                              "trophies_enabled": False}
 # The panel preview tries the return chat before real users do.
-_SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
+_SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True, "trophies_enabled": True}}
 
 # Short TTL: changes rarely (manual panel action) but is read on every chat turn.
 _CACHE_TTL_SECONDS = 5.0
@@ -134,6 +136,7 @@ async def update_settings(
     practice_lang: Optional[bool] = None,
     verse_choice_v2: Optional[bool] = None,
     risk_judge: Optional[bool] = None,
+    trophies_enabled: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -166,6 +169,8 @@ async def update_settings(
         doc_data[scope]["verse_choice_v2"] = bool(verse_choice_v2)
     if risk_judge is not None:
         doc_data[scope]["risk_judge"] = bool(risk_judge)
+    if trophies_enabled is not None:
+        doc_data[scope]["trophies_enabled"] = bool(trophies_enabled)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -184,6 +189,7 @@ async def update_settings(
         practice_lang=practice_lang,
         verse_choice_v2=verse_choice_v2,
         risk_judge=risk_judge,
+        trophies_enabled=trophies_enabled,
         by=by,
     )
     return await get_settings(db)

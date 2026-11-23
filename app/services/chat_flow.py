@@ -1544,6 +1544,12 @@ R_OPEN = "r_open"                    # ask how things are and how they feel, abo
 R_PRACTICE_ASK = "r_practice_ask"    # ask how the practice they were given is going
 R_INVITE = "r_invite"                # ask them to come back tomorrow and tell the god about one point
 R_LISTEN = "r_listen"                # respond to what they told you; no verse yet (Aryaman 2026-11-12)
+# Win trophies (Aryaman 2026-11-22, plan v2): a solved problem earns a trophy. Behind the
+# trophies_enabled switch. Code picks the step from the reader's labels; the god only says it.
+R_SOLVED_ASK = "r_solved_ask"        # they say things are better: ask once if it is now fully solved
+R_WIN_CONFIRM = "r_win_confirm"      # they say the problem is over: confirm once
+R_WIN = "r_win"                      # they confirmed: celebrate (the trophy rides on this reply)
+_WIN_ASKS = (R_SOLVED_ASK, R_WIN_CONFIRM)
 _R_VERSE_FROM_REPLY = 3              # the verse comes on the god's 3rd reply of the visit, not before
 _R_VERSE_RETRY_AFTER = 2             # replies after a verse step that showed no verse, then one retry
 
@@ -1596,3 +1602,36 @@ def decide_return_stage(
         return R_INVITE
     moves = v20_rotation(V22_STAY_MOVES, seed)
     return f"{V_STAY}:{moves[sum(b == V_STAY for b in bases) % len(moves)]}"
+
+
+def decide_win_stage(
+    visit_replies: list[dict],
+    reading: dict | None,
+    issue_id: str,
+    *,
+    solved: bool = False,
+) -> str | None:
+    """The win step for the next reply in a return chat, or None for the normal return flow. Pure.
+
+    Gemini (the reader) says what the person meant; code decides the step:
+    - the god's last reply on this problem asked to confirm, and they said yes: R_WIN
+    - the god's last reply asked, and they did not say yes: None (not asked again this visit)
+    - they say this problem is over: R_WIN_CONFIRM
+    - they say things are better: R_SOLVED_ASK
+    At most one ask per problem per visit; nothing after a win; nothing for a solved problem."""
+    if solved:
+        return None
+    reading = reading or {}
+    bases = [base_stage(r.get("stage")) for r in visit_replies if r.get("stage") != ACK]
+    if R_WIN in bases:
+        return None
+    if bases and bases[-1] in _WIN_ASKS:
+        return R_WIN if reading.get("confirms_solved") == "yes" else None
+    if any(b in _WIN_ASKS for b in bases):
+        return None
+    if any(it.get("kind") == "resolved_claim" and it.get("ref") == issue_id
+           for it in reading.get("items") or []):
+        return R_WIN_CONFIRM
+    if reading.get("things") == "better":
+        return R_SOLVED_ASK
+    return None

@@ -335,9 +335,12 @@ async def run_turn(
         # The app asks about the live profile and scope; the preview about its own profile and the test scope.
         on_args = () if scope == "live" else (flow_profile_id, scope)
         if return_chat_on is not None and uid and god and not session_flagged and await return_chat_on(*on_args):
+            # Win trophies (plan v2): the trophies_enabled switch, per scope (on for test, off for live).
+            trophies_on = bool((await chat_settings_service.resolve_settings(db, scope)).get("trophies_enabled"))
             ret = await return_flow.plan_turn(
                 db, uid, god, session_id, history, query,
                 getattr(llm_svc, "read_issue_message", None), opening=opening,
+                trophies=trophies_on, chat_lang=_resolve_chat_language(query, history),
             )
     except Exception as exc:  # noqa: BLE001 — never block a turn on planning
         log.warning("v25_plan_failed", error=type(exc).__name__)
@@ -472,6 +475,10 @@ async def run_turn(
         full_response.append(token)
     llm_ms = round((time.monotonic() - llm_t0) * 1000)
 
+    # Win trophies: the trophy this reply celebrates, for the app's trophy card (sent with "done").
+    if ret and ret.get("trophy"):
+        yield "trophy", ret["trophy"]
+
     # Done (with the stage, so the app can offer practice reminder times)
     yield "done", stage_result.get("stage")
 
@@ -592,7 +599,8 @@ async def run_turn(
                 db, uid, god, session_id, history, query, answer,
                 stage_result.get("stage"), source_ids,
                 getattr(llm_svc, "read_issue_message", None), opening=opening,
-                **({"pre_read": ret["pre_read"], "target_id": ret["issue_id"]} if ret else {}),
+                **({"pre_read": ret["pre_read"], "target_id": ret["issue_id"],
+                    "trophy": ret.get("trophy")} if ret else {}),
             )))
 
     # Suggested follow-up queries — bounded so a hung call never
@@ -772,6 +780,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 # turns its events into frames: tokens, then sources + done, then any
                 # correction and chips.
                 chunks = None
+                trophy = None
                 async for kind, value in run_turn(
                     query=query, session_id=session_id, language=language, uid=uid, god=god,
                     scope="live", llm_svc=llm_svc, history_svc=history_svc, retrieval_svc=retrieval_svc,
@@ -781,6 +790,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                         chunks = value
                     elif kind == "token":
                         await websocket.send_text(WSTokenMessage(content=value).model_dump_json())
+                    elif kind == "trophy":
+                        trophy = value
                     elif kind == "done":
                         if chunks is not None:     # a skipped return opening sends only "done"
                             await websocket.send_text(WSSourcesMessage(sources=[
@@ -795,7 +806,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                                 for c in chunks
                             ]).model_dump_json())
                         await websocket.send_text(
-                            WSDoneMessage(stage=chat_flow.base_stage(value)).model_dump_json())
+                            WSDoneMessage(stage=chat_flow.base_stage(value), trophy=trophy).model_dump_json())
                     elif kind == "correction":
                         await websocket.send_text(WSCorrectionMessage(text=value).model_dump_json())
                     elif kind == "suggestions":
