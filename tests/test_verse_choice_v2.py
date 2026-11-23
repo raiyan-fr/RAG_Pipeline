@@ -335,3 +335,80 @@ def test_panel_preview_uses_the_test_scope():
             })
     assert r.status_code == 200
     assert _scopes_asked(resolve) == {"test"}
+
+
+# ── the return ("welcome back") chat's verse step ─────────────────────────────
+# Gap found 23 Nov: the return chat's verse step searched without `given`, so only verses
+# given on that one problem (return_flow.pick_verse) were skipped; a verse from the
+# person's first chat came back. Now it gets `given` too, and pick_verse still runs after.
+
+class _BandSearch:
+    """Stands in for retrieve(): 3.8 tops the search; with 3.8 in `given`, _skip_given puts
+    the fresh 2.49 (inside the band) first, as the real retrieve does."""
+    def __init__(self):
+        self.kwargs: dict = {}
+
+    async def retrieve(self, query, **kwargs):
+        self.kwargs = kwargs
+        if "gita:3:8" in (kwargs.get("given") or {}):
+            return [_c("gita:2:49"), _c("gita:3:8")]
+        return [_c("gita:3:8"), _c("gita:2:49")]
+
+
+class _ReturnLLM(_QuotingLLM):
+    async def return_chat_on(self, *args):
+        return True
+
+    async def generate_stream(self, query, chunks, history, language, **kwargs):
+        self.got = [c.chunk_id for c in chunks]
+        async for t in super().generate_stream(query, chunks, history, language, **kwargs):
+            yield t
+
+
+_RET = {"mode": "return", "stage": "c_verse", "issue_id": "i1", "summary": "naukri chali gayi",
+        "issue": {"verses": []}}
+_FIRST_CHAT = {"given": {"krishna": {"verses": {"gita:3:8": "2026-11-20"}}}}
+
+
+def _return_verse_turn(switch_on: bool = True):
+    search, llm_ = _BandSearch(), _ReturnLLM()
+    patches = [
+        patch("app.routers.chat.get_retrieval_service", return_value=search),
+        patch("app.routers.chat.get_firestore_client", return_value=MagicMock()),
+        patch("app.routers.chat.devotee_profile.get_profile", new_callable=AsyncMock, return_value=_FIRST_CHAT),
+        patch("app.routers.chat.devotee_profile.record_given_verse", AsyncMock(), create=True),
+        patch("app.routers.chat.devotee_memory.get_memory_record", new_callable=AsyncMock,
+              return_value=("", None, None)),
+        patch("app.routers.chat.return_flow.plan_turn", new_callable=AsyncMock, return_value=_RET),
+        patch("app.services.chat_settings_service.resolve_rag_enabled", AsyncMock(return_value=True)),
+        patch("app.services.chat_settings_service.resolve_early_search", AsyncMock(return_value=False)),
+        patch("app.services.chat_settings_service.resolve_verse_books", AsyncMock(return_value=False)),
+        patch("app.services.chat_settings_service.resolve_verse_stream", AsyncMock(return_value=False)),
+        patch("app.services.chat_settings_service.resolve_verse_choice_v2", AsyncMock(return_value=switch_on),
+              create=True),
+    ]
+    with _build_rag_app(llm_svc=llm_, history_svc=_History()) as (app, _):
+        for p in patches:
+            p.start()
+        try:
+            with TestClient(app).websocket_connect("/ws/chat") as ws:
+                ws.send_text(json.dumps({"type": "auth", "api_key": "test-key"}))
+                ws.send_text(json.dumps({"query": "abhi bhi naukri nahi mili", "session_id": "s-2",
+                                         "uid": "u-1", "god": "krishna"}))
+                while json.loads(ws.receive_text())["type"] not in ("done", "error"):
+                    pass
+        finally:
+            for p in reversed(patches):
+                p.stop()
+    return search.kwargs, getattr(llm_, "got", None)
+
+
+def test_return_verse_step_skips_a_verse_given_in_an_earlier_chat():
+    kwargs, got = _return_verse_turn()
+    assert set(kwargs.get("given") or {}) == {"gita:3:8", "gita:6:5"}   # first chat + this chat
+    assert got == ["gita:2:49"]                                         # pick_verse keeps the top one
+
+
+def test_return_verse_step_with_the_switch_off_is_todays_search():
+    kwargs, got = _return_verse_turn(switch_on=False)
+    assert "given" not in kwargs and got == ["gita:3:8"]
