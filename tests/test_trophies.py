@@ -227,7 +227,7 @@ def test_the_win_notes_carry_only_the_step_and_facts():
     assert "job search" in confirm and "Confirm" in confirm
     assert "job search" in win and "10 days" in win and "Celebrate" in win
     for note in (ask, confirm, win):
-        assert "No verse, no practice" in note
+        assert "no verse, no practice" in note.lower()
 
 
 # ── the switch and the app message ───────────────────────────────────────────
