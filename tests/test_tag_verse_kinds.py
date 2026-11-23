@@ -51,6 +51,18 @@ def test_kind_prompt_has_every_verse_and_kind(tk):
         assert kind in p
 
 
+@pytest.mark.parametrize("book", ["devi mahatmya v2", "devi mahatmya hymns"])
+def test_devi_mahatmya_gets_its_own_kinds(tk, book):
+    # [R-H51] Kali's book is the Devi Mahatmya, not the Devi Gita: her battle taunts
+    # ("roar, fool, while I drink", 3.38) are story, and the merit of hearing the book
+    # (ch. 12: "no poverty", "wealth and grain") must not rank as a teaching for a money problem.
+    about, kinds = tk.ABOUT[book]
+    assert set(kinds) == set(tk.KINDS)
+    assert "taunt" in kinds["narrative"] and "hearing or reciting" in kinds["transmission"]
+    p = tk.kind_prompt([{**_u(3, 38, en="Roar, roar for a moment, you fool."), "book": book}])
+    assert "Devi Mahatmya" in p and "Devi Gita" not in p
+
+
 def test_parse_kinds(tk):
     raw = json.dumps({"verses": [{"ref": "1.56", "kind": "teaching"}, {"ref": "10.34", "kind": "transmission"}]})
     assert tk.parse_kinds(raw, ["1.56", "10.34"]) == {"1.56": "teaching", "10.34": "transmission"}

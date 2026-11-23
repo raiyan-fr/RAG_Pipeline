@@ -296,6 +296,50 @@ def test_teaching_passages_come_before_battles_and_hymns():
     assert _prefer_teaching(untagged) == untagged          # untagged gods unaffected
 
 
+def _kc(i, kind=None, cautions=None):
+    meta = {**({"kind": kind} if kind else {}), **({"cautions": cautions} if cautions else {})}
+    return DocumentChunk(chunk_id=str(i), doc_id="d", text=f"t{i}", language="en", chunk_index=i,
+                         char_start=0, char_end=1, metadata=meta)
+
+
+def test_caution_verses_rank_last_only_when_demoted():
+    # [R-H51] owner 21 Nov: a verse with a caution (violence, wealth, disease_cure...) stays
+    # searchable but ranks after every verse without one, whatever its kind. Off = today's order.
+    from app.services.retrieval import _prefer_teaching
+    chunks = [_kc(0, "teaching", ["wealth"]), _kc(1, "hymn"), _kc(2, "teaching"),
+              _kc(3, "battle", ["violence"]), _kc(4, None, ["enemies"])]
+    assert [c.chunk_id for c in _prefer_teaching(chunks)] == ["0", "2", "1", "4", "3"]
+    assert [c.chunk_id for c in _prefer_teaching(chunks, demote_cautions=True)] == ["2", "1", "0", "4", "3"]
+    no_kinds = [_kc(0, cautions=["death"]), _kc(1)]
+    assert [c.chunk_id for c in _prefer_teaching(no_kinds, demote_cautions=True)] == ["1", "0"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mapping,override,first", [
+    (True, None, "safe"),      # Kali's deity_mappings switch on
+    (False, None, "warned"),   # off (the default): today's order
+    (True, False, "warned"),   # an eval arm can force it off ...
+    (False, True, "safe"),     # ... or on, without touching the live switch
+])
+async def test_retrieve_demotes_cautions_per_god_with_an_override(mapping, override, first):
+    warned = _make_chunk("warned", god="kali").model_copy(
+        update={"text": "wealth and grain", "metadata": {"kind": "teaching", "cautions": ["wealth"]}})
+    safe = _make_chunk("safe", god="kali").model_copy(update={"text": "do not fear", "metadata": {"kind": "teaching"}})
+    db, _ = _mock_firestore_with_docs([_firestore_doc(warned), _firestore_doc(safe)])
+    svc = RetrievalService(db=db, embedding_svc=_mock_embedding_svc(), max_retrieval_docs=5, rerank_top_k=3)
+
+    async def lookup(god, verse_books=False, used=None):
+        if used is not None:
+            used["demote_cautions"] = mapping
+        return "kali", []
+    svc._resolve_deity_mapping = lookup
+    stats: dict = {}
+    results = await svc.retrieve("I need money", god="kali", stats=stats,
+                                 **({} if override is None else {"demote_cautions": override}))
+    assert [c.chunk_id for c in results] == [first, "safe" if first == "warned" else "warned"]
+    assert stats["demote_cautions"] is (first == "safe")     # the turn log shows the arm used
+
+
 
 @pytest.mark.asyncio
 async def test_hyde_retries_once_before_falling_back():

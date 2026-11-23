@@ -153,6 +153,24 @@ def parse_blocks(raw: str) -> list[KBBlock]:
     return blocks
 
 
+def join_ab(blocks: list[KBBlock]) -> list[KBBlock]:
+    """[R-M65] One passage per teaching: `a{n}` (English) + `b{n}` (Hindi + ROMAN) → `{n}`.
+    Stored apart, one teaching took two passage ids and search could hand the model only
+    one language's half. A teaching missing its other half stops the run."""
+    by_id = {b.block_id: b for b in blocks}
+    nums = sorted({b.block_id[1:] for b in blocks if b.block_id[:1] in "ab"}, key=int)
+    missing = [f"{x}{n}" for n in nums for x in "ab" if f"{x}{n}" not in by_id]
+    if missing or len(by_id) != 2 * len(nums):
+        raise ValueError(f"unpaired KB blocks: missing {missing}, extra "
+                         f"{sorted(set(by_id) - {f'{x}{n}' for n in nums for x in 'ab'})}")
+    return [
+        KBBlock(n, by_id[f"a{n}"].title + "\n" + by_id[f"b{n}"].title,
+                by_id[f"a{n}"].match + "\n" + by_id[f"b{n}"].match,
+                by_id[f"a{n}"].text + "\n\n" + by_id[f"b{n}"].text)
+        for n in nums
+    ]
+
+
 async def run(
     project: str,
     region: str,
@@ -163,9 +181,12 @@ async def run(
     book: str,
     source_title: str,
     language: str,
+    join: bool = False,
 ) -> None:
     raw = kb_path.read_text(encoding="utf-8")
     blocks = parse_blocks(raw)
+    if join:
+        blocks = join_ab(blocks)
 
     print(f"Parsed {len(blocks)} KB blocks from {kb_path.name}\n")
     for b in blocks:
@@ -258,6 +279,8 @@ def main() -> None:
     ap.add_argument("--title", default=None, help="display title (default: title-cased --book)")
     ap.add_argument("--language", default="mul")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--join-ab", action="store_true",
+                    help="[R-M65] one passage per teaching: A{n} + B{n} joined")
     args = ap.parse_args()
 
     if not args.kb.is_file():
@@ -267,7 +290,7 @@ def main() -> None:
     asyncio.run(run(
         args.project, args.region, args.database, args.kb, args.dry_run,
         args.god.lower().strip(), args.book.lower().strip(),
-        args.title or args.book.title(), args.language,
+        args.title or args.book.title(), args.language, args.join_ab,
     ))
 
 

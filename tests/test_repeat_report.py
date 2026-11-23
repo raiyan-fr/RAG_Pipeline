@@ -149,3 +149,13 @@ def test_god_report_repeat_rate_uses_the_runner_rule(rr):
 def test_chats_without_a_god_are_left_out(rr):
     chats = [{"god": None, "replies": [_verse(GITA_2_47)]}, {"god": "", "replies": [_verse(GITA_2_47)]}]
     assert rr.god_report(chats) == {}
+
+
+def test_test_accounts_and_chats_without_a_god_are_not_real(rr):
+    # R-H72: the owner's test phone and listed prefixes count nowhere; no god = panel/QA test.
+    acc = ({"f2lUffG8-owner-test-phone"}, ("qa-", "eval17-", "panel-preview-"))
+    chats = [{"uid": "realperson1", "god": "krishna", "replies": []},
+             {"uid": "f2lUffG8-owner-test-phone", "god": "krishna", "replies": []},
+             {"uid": "eval17-c-krishna-p1", "god": "krishna", "replies": []},
+             {"uid": None, "god": None, "replies": []}]
+    assert [c["uid"] for c in rr.real_chats(chats, acc)] == ["realperson1"]

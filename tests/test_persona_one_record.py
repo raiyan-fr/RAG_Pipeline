@@ -74,7 +74,8 @@ def test_the_copy_holds_every_live_gods_scripture_canon(copy):
         assert copy[god].get("allowed_scriptures"), god
         assert copy[god].get("forbidden_scriptures"), god
     by_name = {g: {s["name"]: s for s in copy[g]["allowed_scriptures"]} for g in LIVE}
-    assert by_name["shiva"]["Shiv Puran"].get("spoken_in_book") is True
+    assert by_name["shiva"]["Shiva Gita"].get("spoken_in_book") is True   # [R-H35] 20 Nov
+    assert "Shiv Puran" not in by_name["shiva"]
     assert by_name["ambe_maa"]["Devi Gita"].get("spoken_in_book") is True
     assert by_name["krishna"]["Bhagavad Gita"].get("addressed_to") == "Arjun"
 

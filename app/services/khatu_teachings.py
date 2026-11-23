@@ -28,6 +28,8 @@ _CREDIT = {
     "ADAPTED": {"en": "Skanda Puran (katha)", "hi-en": "Skanda Puran (katha)", "hi": "स्कन्द पुराण (कथा)"},
     "KATHA": {"en": "Khatu Shyam katha", "hi-en": "Khatu Shyam katha", "hi": "खाटू श्याम कथा"},
 }
+# Every credit fix_reply can write; the post-stream citation sanitizer must let them through (R-H78).
+CREDIT_LABELS = frozenset(label.lower() for labels in _CREDIT.values() for label in labels.values())
 
 
 def _norm(text: str) -> str:
@@ -99,3 +101,14 @@ def fix_reply(text: str, lang: str) -> tuple[str, list[str]]:
         else:
             out.extend(block)
     return "\n".join(out), report
+
+
+def quoted_chunk_id(report: list[str], chunks) -> str | None:
+    """[R-M53] The passage of the first teaching fix_reply kept ("kept #13 (...)"), so chat.py
+    saves it as quoted_ids. Block "13" (one passage per teaching, R-M65) or "a13"/"b13" (the
+    old one-language blocks). None when nothing was kept or the teaching wasn't retrieved."""
+    n = next((m[1] for r in report if (m := re.match(r"kept #(\d+)", r))), None)
+    if n is None:
+        return None
+    return next((c.chunk_id for c in chunks or []
+                 if str(c.metadata.get("block", "")).lstrip("ab") == n), None)

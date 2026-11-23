@@ -358,31 +358,45 @@ class TestPersonaNameBridgesCorpusSpelling:
         return _chunk_tb("Shiva - Shiva Purana", "shivpurana", god="shiva")
 
     def test_persona_name_added_when_god_given(self):
+        # [R-H35] since 20 Nov his canon names the Shiva Gita, not the Shiv Puran
         allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
-        assert "shiv puran" in allowed  # persona's exact citation name
+        assert "shiva gita" in allowed  # persona's exact citation name
+        assert "shiv puran" not in allowed
 
     def test_persona_names_not_added_without_god(self):
         """Back-compat: no god → metadata-only (unchanged old behaviour)."""
         allowed = build_allowed_citation_titles([self._shiv_chunk()])
-        assert "shiv puran" not in allowed
+        assert "shiva gita" not in allowed
 
     def test_persona_names_not_added_without_chunks(self):
         """LLM-direct mode (no retrieval) stays inert — empty allow-set."""
         allowed = build_allowed_citation_titles([], god="shiva")
         assert allowed == set()
 
-    def test_shiv_puran_sanskrit_verse_survives(self):
-        """The exact reported failure: Sanskrit block attributed 'Shiv Puran' kept."""
+    def test_persona_name_keeps_own_verse_across_spellings(self):
+        """The bridge itself: a verse attributed with the persona's canon name survives even
+        when no retrieved chunk spells it that way (here a Shiv Purana chunk)."""
         allowed = build_allowed_citation_titles([self._shiv_chunk()], god="shiva")
+        text = (
+            "I said in the Shiva Gita —\n\n"
+            "> तेषां शान्तिः शाश्वती नेतरेषाम्\n"
+            "> — Shiva Gita 6.48\n\n"
+            "\"They alone attain eternal peace.\""
+        )
+        assert _sanitize_response_citations(text, allowed) == text
+
+    def test_shiv_puran_from_memory_now_dropped(self):
+        """[R-H35] owner, 20 Nov: the Shiv Puran left Shiva's canon, so a Shiv Puran quote
+        (he no longer searches it; it can only come from memory) is dropped."""
+        allowed = build_allowed_citation_titles(
+            [_chunk_tb("Shiva Gita", "shiva gita", god="shiva")], god="shiva")
         text = (
             "I told the sages —\n\n"
             "> अहमेव परं ब्रह्म अहमेव परं तपः\n"
-            "> aham eva param brahma, aham eva param tapah\n"
             "> — Shiv Puran, Vidyeshvara Samhita\n\n"
             "\"I alone am the supreme reality.\""
         )
-        result = _sanitize_response_citations(text, allowed)
-        assert result == text  # unchanged — Sanskrit verse survives
+        assert "Shiv Puran" not in _sanitize_response_citations(text, allowed)
 
     def test_shiva_still_drops_cross_deity_gita_citation(self):
         """Cross-deity protection intact: Shiva must NOT keep a Bhagavad Gita quote."""
@@ -447,6 +461,34 @@ class TestKhatuShyamSkandaPuranaSurvives:
         """Guard intact: Khatu Shyam must never keep a Bhagavad Gita quote."""
         text = "Maine kaha —\n\n> verse\n> — Bhagavad Gita 2.47\n\nEnd."
         assert "Bhagavad Gita" not in _sanitize_response_citations(text, self._allowed())
+
+
+class TestKhatuKathaCreditSurvives:
+    """[R-H78] khatu_teachings.fix_reply credits his 7 KATHA teachings (incl. #1, "the one who
+    has lost has me") as "Khatu Shyam katha" / "खाटू श्याम कथा" after checking the quote is one
+    of his 40. Since R-H47 (19 Nov) his canon comes only from Firestore, which never named it,
+    so the post-stream sanitizer deleted the block (B4 live check, 21 Nov: 2 of 3 verse replies).
+    The app sends `khatu_shyam`; his book since B4 is `khatu teachings v2`, title "Skanda Puran".
+    """
+
+    def _allowed(self, god="khatu_shyam"):
+        return build_allowed_citation_titles([_chunk_tb("Skanda Puran", "khatu teachings v2", god="khatushaam")],
+                                             god=god)
+
+    def test_katha_credit_survives_in_english(self):
+        text = ("I promised this long before anyone called me a god:\n\n"
+                "> The winners have crowds. The one who has lost has me.\n> — Khatu Shyam katha\n\nI am with you.")
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_katha_credit_survives_in_hindi(self):
+        text = ("मैंने यह वचन तब दिया था:\n\n> जीतने वालों के पास भीड़ होती है। हारने वाले के पास मैं होता हूँ।\n"
+                "> — खाटू श्याम कथा\n\nमैं तेरे साथ हूँ।")
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    def test_another_god_still_loses_a_khatu_katha_quote(self):
+        text = "Maine kaha —\n\n> The one who has lost has me.\n> — Khatu Shyam katha\n\nEnd."
+        allowed = build_allowed_citation_titles([_chunk_tb("Bhagavad Gita", "gita v2")], god="krishna")
+        assert "Khatu Shyam katha" not in _sanitize_response_citations(text, allowed)
 
 
 class TestAmbeMaDeviGitaSurvives:
@@ -522,6 +564,107 @@ class TestAmbeMaDeviGitaSurvives:
         scripture through. 'श्रीमद्भगवद्गीता' contains 'गीता' but NOT 'देवीगीता'."""
         text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
         assert ">" not in _sanitize_response_citations(text, self._allowed())
+
+
+class TestShivaGitaSurvives:
+    """[R-H35] Shiva's verse book becomes the Shiva Gita (chunks: title 'Shiva Gita',
+    book 'shiva gita'). Same trap as Ambe Ma's Devi Gita: in Hindi and Hinglish chats
+    he writes '— शिव गीता 6.48' or '— Shiv Gita 6.48', which never contain 'shiva gita',
+    so without aliases the sanitizer drops his OWN verse from the saved reply."""
+
+    def _allowed(self):
+        return build_allowed_citation_titles(
+            [_chunk_tb("Shiva Gita", "shiva gita", god="shiva")], god="shiva")
+
+    @pytest.mark.parametrize("attribution", [
+        "— Shiva Gita 6.48",
+        "— Shiv Gita 6.48",
+        "— Shiva Geeta 6.48",
+        "— Shiv Geeta 6.48",
+        "— शिव गीता 6.48",
+        "— शिवगीता 6.48",
+        "— श्री शिव गीता 6.48",
+    ])
+    def test_own_verse_survives(self, attribution):
+        text = (
+            "Maine Ram se kaha tha —\n"
+            "> एवं मां ये ध्यायमाना भजन्ते तेषां शान्तिः शाश्वती नेतरेषाम्\n"
+            f"> {attribution}\n\n"
+            "\"Jo is tarah mera dhyan karte hain, unhe shashvat shanti milti hai.\""
+        )
+        assert _sanitize_response_citations(text, self._allowed()) == text
+
+    @pytest.mark.parametrize("forbidden", [
+        "— Bhagavad Gita 2.47",
+        "— श्रीमद्भगवद्गीता 2.47",
+        "— गीता 2.47",
+        "— Devi Gita 1.56",
+        "— देवी गीता 1.56",
+    ])
+    def test_still_drops_other_gitas(self, forbidden):
+        """No bare 'gita'/'गीता' alias: a Bhagavad Gita line in Shiva's voice must go."""
+        text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
+        assert ">" not in _sanitize_response_citations(text, self._allowed())
+
+
+class TestKaliDeviMahatmyaSurvives:
+    """[R-H51] Kali's book is the Devi Mahatmya (chunks: title 'Devi Mahatmya'; the live
+    book 'devi mahatmya', the new 'devi mahatmya v2' / 'devi mahatmya hymns'). Her persona
+    calls it 'Devi Mahatmya (Durga Saptashati)', so in Hindi chats she writes
+    '— देवी महात्म्य 12.29' or '— दुर्गा सप्तशती 11.54', which contain neither name:
+    the sanitizer dropped her own verse live (log, 21 Nov). Verse numbers are Saptashati
+    numbers and can be ranges ('11.50-51', '5.14-16')."""
+
+    _CHUNK_SETS = {
+        "live": [_chunk_tb("Kaali - Devi Mahatmya", "devi mahatmya", god="kali")],
+        "v2": [_chunk_tb("Devi Mahatmya", "devi mahatmya v2", god="kali"),
+               _chunk_tb("Devi Mahatmya", "devi mahatmya hymns", god="kali")],
+    }
+
+    @pytest.mark.parametrize("books", ["live", "v2"])
+    @pytest.mark.parametrize("attribution", [
+        "— Devi Mahatmya 11.54",
+        "— Devi Mahatmyam 11.50-51",
+        "— Durga Saptashati 5.14-16",
+        "— Durga Saptshati 11.54",
+        "— देवी माहात्म्य 12.29",
+        "— देवी महात्म्य 12.29",
+        "— देवीमाहात्म्य 12.29",
+        "— दुर्गा सप्तशती 11.54-55",
+        "— श्री दुर्गासप्तशती 11.54",
+    ])
+    def test_own_verse_survives(self, books, attribution):
+        allowed = build_allowed_citation_titles(self._CHUNK_SETS[books], god="kali")
+        text = (
+            "Maine devtaon se kaha tha —\n"
+            "> इत्थं यदा यदा बाधा दानवोत्था भविष्यति ।\n"
+            f"> {attribution}\n\n"
+            "\"Jab jab baadha aayegi, main aaungi.\""
+        )
+        assert _sanitize_response_citations(text, allowed) == text
+
+    @pytest.mark.parametrize("forbidden", [
+        "— Bhagavad Gita 2.47",
+        "— गीता 2.47",
+        "— Shiv Mahatmya 1.1",
+        "— शिव महात्म्य 1.1",
+        "— गंगा माहात्म्य 1.1",
+    ])
+    def test_still_drops_other_books(self, forbidden):
+        """No bare 'mahatmya'/'माहात्म्य' alias: many books are a 'Mahatmya'."""
+        allowed = build_allowed_citation_titles(self._CHUNK_SETS["v2"], god="kali")
+        text = f"Maine kaha —\n\n> verse\n> {forbidden}\n\nEnd."
+        assert ">" not in _sanitize_response_citations(text, allowed)
+
+    @pytest.mark.parametrize("line,expected", [
+        ("> — Devi Mahatmya 11.50-51", "> — Devi Mahatmya"),
+        ("> — Durga Saptashati 5.14-16", "> — Durga Saptashati"),
+        ("> — दुर्गा सप्तशती ११.५०-५१", "> — दुर्गा सप्तशती"),
+        ("> — Devi Mahatmya 11.54 – 55", "> — Devi Mahatmya"),
+    ])
+    def test_range_number_stripped_whole(self, line, expected):
+        """With show_verse_numbers off, a range must go whole, not leave '11.'."""
+        assert _strip_citation_verse_numbers(line) == expected
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -823,3 +966,28 @@ class TestSSECorrectionEvent:
         types = [e["type"] for e in events]
         assert "correction" not in types
         assert "done" in types
+
+
+# [R-H51] Kali's two books share the title "Devi Mahatmya". Her hymns book ("devi mahatmya
+# hymns") holds the gods' and Brahma's hymns TO her; without a voice in the passage label the
+# model can't tell them from her own words and quotes a hymn as "Maine kaha" (report F7).
+def _verse(cid, chapter, verse, **meta):
+    return DocumentChunk(chunk_id=cid, doc_id="d", text="श्लोक", language="mul", chunk_index=0, char_start=0,
+                         char_end=1, metadata={"title": "Devi Mahatmya", "chapter": chapter, "verse": verse, **meta})
+
+
+def test_context_label_shows_a_hymns_voice():
+    from app.services.llm import LLMService
+    ctx = LLMService._build_context(None, [
+        _verse("h", "11", "24", speaker="the gods", voice="a hymn the gods sang to you, not your own words"),
+        _verse("o", "11", "54-55", speaker="Devi"),
+    ])
+    assert "Devi Mahatmya Ch.11 v.24 (a hymn the gods sang to you, not your own words):" in ctx
+    assert "Devi Mahatmya Ch.11 v.54-55:" in ctx                 # her own words: label unchanged
+
+
+def test_context_label_unchanged_without_a_voice():
+    # every other god's verse books carry only the god as speaker and no voice: today's label
+    from app.services.llm import LLMService
+    ctx = LLMService._build_context(None, [_verse("k", "2", "47", speaker="Krishna", addressed_to="Arjuna")])
+    assert "Devi Mahatmya Ch.2 v.47:\n" in ctx and "Krishna" not in ctx.split(":\n")[1].split("\n")[0]

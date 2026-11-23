@@ -321,6 +321,7 @@ _GENDER_RULE = (
 from app.services.prompt_deities import (  # noqa: E402
     DEITY_PERSONAS as _DEITY_PERSONAS,
     DEFAULT_PERSONA as _DEFAULT_PERSONA,
+    normalize_god_key as _normalize_god_key,
     render_identity_block as _render_identity_block,
     resolve_persona as _resolve_persona,
 )
@@ -403,6 +404,17 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # Ganesh's Gita. Deliberately NO bare "gita"/"गीता": his Gita echoes the Bhagavad Gita, so only
     # "Ganesh Gita" forms may pass, or a Bhagavad Gita quote in his voice would survive the sanitizer.
     "ganesh gita": ("ganesh geeta", "ganesha gita", "गणेश गीता", "गणेशगीता"),
+    # [R-H35] Shiva's verse book. Same rule as Ganesh: no bare "gita"/"गीता", or a Bhagavad Gita
+    # quote in his voice would pass. "शिव गीता" also covers "श्री शिव गीता".
+    "shiva gita": ("shiv gita", "shiva geeta", "shiv geeta", "शिव गीता", "शिवगीता"),
+    # [R-H51] Kali's book (title "Devi Mahatmya" on the live and the v2 books). Her canon name
+    # adds "(Durga Saptashati)", and in Hindi she writes "— देवी महात्म्य 12.29" (dropped live,
+    # 21 Nov). "सप्तशती" covers every Saptashati spelling. No bare "माहात्म्य": Shiva, Ganga,
+    # Gita all have a "Mahatmya", and those must not pass in her voice.
+    "devi mahatmya": (
+        "saptashati", "saptshati", "सप्तशती",
+        "देवी माहात्म्य", "देवीमाहात्म्य", "देवी महात्म्य", "देवीमहात्म्य",
+    ),
 }
 
 
@@ -463,6 +475,11 @@ def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
             if name:
                 allowed.add(name)
                 allowed.update(_CITATION_ALIASES.get(name, ()))
+        # [R-H78] Khatu's credit lines are written by khatu_teachings.fix_reply after it checks the
+        # quote is one of his 40 teachings. "Khatu Shyam katha" left his canon when canon moved to
+        # Firestore (R-H47, 19 Nov), so the sanitizer cut his KATHA quotes after sending.
+        if _normalize_god_key(god) == "khatoo_shyam":
+            allowed.update(khatu_teachings.CREDIT_LABELS)
     return allowed
 
 
@@ -696,8 +713,11 @@ def _sanitize_response_conduct(text: str) -> str:
     return result
 
 
-# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७".
-_CITATION_VERSE_NUM_RE = re.compile(r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+\s*$")
+# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७", or a range
+# " 11.50-51" / " 5.14-16" (Kali's Saptashati numbers, Sundarkand ids [R-H51]).
+_CITATION_VERSE_NUM_RE = re.compile(
+    r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+(?:\s*[-–]\s*[\d०-९]+)?\s*$"
+)
 
 
 def _strip_citation_verse_numbers(text: str) -> str:
@@ -1470,10 +1490,12 @@ _V20_PRACTICE_LANG_NOTE: dict[str, str] = {
           "words, in Devanagari. Not one English sentence anywhere in this reply.]",
 }
 # V16 practice offer, appended by code after an OFFER reply (same line as Companion).
+# Owner 23 Nov: "upay ya mantra" (English: "a solution or a mantra"). "Puja" waits for
+# the chat to offer Tirth puja bookings; "practice" was never the word for upay.
 _LIGHT_OFFER_LINES: dict[str, str] = {
-    "en": "Would you like a practice to help with this?",
-    "hi-en": "Kya main iske liye ek upay bataun?",
-    "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+    "en": "Would you like a solution or a mantra to help you with this?",
+    "hi-en": "Kya main iske liye ek upay ya mantra bataun?",
+    "hi": "क्या मैं इसके लिए एक उपाय या मंत्र बताऊँ?",
 }
 
 _NO_QUESTION_NOTE = (
@@ -1916,9 +1938,9 @@ _COMPANION_FIXED_LINES: dict[str, dict[str, str]] = {
         "hi": "पहले मुझे बताओ, हुआ क्या है?",
     },
     chat_flow.C_TALK_OFFER: {
-        "en": "Would you like a practice to help with this?",
-        "hi-en": "Kya main iske liye ek upay bataun?",
-        "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+        "en": "Would you like a solution or a mantra to help you with this?",
+        "hi-en": "Kya main iske liye ek upay ya mantra bataun?",
+        "hi": "क्या मैं इसके लिए एक उपाय या मंत्र बताऊँ?",
     },
 }
 
@@ -1949,28 +1971,28 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
 # questions to copy the STYLE from. Spec: "V20 Flow Spec v1 (2026-10-08)".
 _V20_OFFER_LINES: dict[str, list[str]] = {
     "en": [
-        "Would you like a practice to help with this?",
-        "There is something you can do each day for this. Shall I tell you?",
-        "Shall I give you a small practice for this?",
+        "Would you like a solution or a mantra to help you with this?",
+        "There is a solution or a mantra that can help with this. Shall I tell you?",
+        "Shall I give you a solution or a mantra for this?",
     ],
     "hi-en": [
-        "Kya main iske liye ek upay bataun?",
-        "Iske liye roz karne ki ek cheez hai. Bataun?",
-        "Ek chhota sa upay bataun iske liye?",
+        "Kya main iske liye ek upay ya mantra bataun?",
+        "Iske liye ek upay ya mantra hai jo madad karega. Bataun?",
+        "Iske liye ek upay ya mantra bataun?",
     ],
     "hi": [
-        "क्या मैं इसके लिए एक उपाय बताऊँ?",
-        "इसके लिए रोज़ करने की एक चीज़ है। बताऊँ?",
-        "इसके लिए एक छोटा-सा उपाय बताऊँ?",
+        "क्या मैं इसके लिए एक उपाय या मंत्र बताऊँ?",
+        "इसके लिए एक उपाय या मंत्र है जो मदद करेगा। बताऊँ?",
+        "इसके लिए एक उपाय या मंत्र बताऊँ?",
     ],
 }
 
 # V21: said by code before the offer is repeated to someone unsure. Neutral on
 # purpose — the practice itself (a chant, water, a vrat…) is chosen later by the Map.
 _V21_OFFER_EXPLAIN: dict[str, str] = {
-    "en": "It is a simple practice for this, something small you can do yourself at home.",
-    "hi-en": "Yeh iske liye ek simple sa upay hai, jo tum ghar par khud kar sakte ho.",
-    "hi": "यह इसके लिए एक सरल-सा उपाय है, जो तुम घर पर ख़ुद कर सकते हो।",
+    "en": "It is a simple solution or mantra that can help with this.",
+    "hi-en": "Yeh iske liye ek simple sa upay ya mantra hai jo madad karega.",
+    "hi": "यह इसके लिए एक सरल-सा उपाय या मंत्र है जो मदद करेगा।",
 }
 
 # Each V20 step note says only WHAT this reply must do. HOW it sounds — the
@@ -2476,8 +2498,8 @@ def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = Fals
               ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
-    if base == chat_flow.CARE:
-        return ""                              # [R-H69] the care note goes last, in generate_stream
+    if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+        return ""                              # [R-H69] its note goes last, in generate_stream
     note = _v25_note(base, ret)
     if note is not None:                       # V25 return chat: one of its three new steps
         return note
@@ -2926,6 +2948,9 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
+            # [R-H51] who speaks it, when it isn't the god (Kali's hymns sung TO her); set per unit
+            if voice := chunk.metadata.get("voice"):
+                ref += f" ({voice})"
             # Mark the top-ranked passage as MOST RELEVANT (for grounding a quote
             # when one is actually warranted) — deliberately NOT "prioritise this
             # for quoting", which nudged the model to quote prematurely during the
@@ -3937,7 +3962,8 @@ class LLMService:
                 and not ret
                 and (_is_v20_bare_greeting(query, self._is_simple_greeting(query))
                      # [R-H69] under care (hold / level 2) only a real hello gets a bank line
-                     or (v22_first_hello and chat_flow.base_stage(v23_full) != chat_flow.CARE))):
+                     or (v22_first_hello
+                         and chat_flow.base_stage(v23_full) not in (chat_flow.CARE, chat_flow.HARM_OTHER)))):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
                 g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
@@ -4420,9 +4446,12 @@ class LLMService:
         # [R-H69] Care (a level-2 turn or the crisis hold) goes LAST, after every other note, so
         # it wins, and also on turns the old safety word list hears (those get no step note and
         # left the prompt's Rule 8 to ask "are you thinking of harming yourself?").
-        if chat_flow.base_stage(v23_full) == chat_flow.CARE:
-            augmented_query += safety.care_note(persona.id,
-                                                give_number=chat_flow.stage_suffix(v23_full) != "held")
+        # Harm to someone else gets its own note the same way (chat 2c).
+        base = chat_flow.base_stage(v23_full)
+        if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+            augmented_query += (safety.harm_note(persona.id) if base == chat_flow.HARM_OTHER else
+                                safety.care_note(persona.id,
+                                                 give_number=chat_flow.stage_suffix(v23_full) != "held"))
             if stage_result is not None:
                 stage_result["stage"] = v23_full
 
@@ -4690,6 +4719,9 @@ class LLMService:
             if khatu_hold and v20_state["held"]:
                 checked, report = khatu_teachings.fix_reply("".join(v20_state["held"]), chat_lang)
                 logger.info("v21_khatu_quote", result=report)
+                cid = khatu_teachings.quoted_chunk_id(report, context_chunks)   # [R-M53]
+                if stage_result is not None and cid:
+                    stage_result["quoted_chunk_id"] = cid
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
             if verse_hold and v20_state["held"]:
                 passages = [c.text for c in (context_chunks or [])]
