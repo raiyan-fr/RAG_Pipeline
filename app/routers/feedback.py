@@ -4,7 +4,12 @@
 #
 # Write path (called by the server, NOT by mobile clients directly):
 #   POST /admin/api/feedback
-#     Body: { message, uid, phone?, screen?, app_version?, platform?, category? }
+#     Body: { uid, message?, phone?, screen?, app_version?, platform?, category?,
+#             rating?, recommend?, liked?, disliked?, to_add?, day?, source? }
+#     The in-app feedback pop-up sends rating (1-4), recommend (yes|maybe|no),
+#     liked / disliked / to_add (free text), day (days after install it was
+#     shown) and source ("popup"). At least one of message, liked, disliked,
+#     to_add, rating or recommend is required.
 #     The server authenticates the end-user via Firebase ID token, extracts
 #     uid/phone, then forwards here using its X-API-Key. The mobile app never
 #     calls this endpoint directly — which is why the body carries identity
@@ -31,7 +36,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from google.cloud.firestore_v1 import SERVER_TIMESTAMP
@@ -54,13 +59,24 @@ _VALID_STATUSES = {"all", "new", "noted", "fixed"}
 
 class FeedbackIn(BaseModel):
     """Incoming write — server has already verified the user."""
-    message:     str = Field(..., min_length=1, max_length=4000)
+    message:     Optional[str] = Field(None, max_length=4000)
     uid:         str = Field(..., min_length=1)
     phone:       Optional[str] = None
     screen:      Optional[str] = None
     app_version: Optional[str] = None
     platform:    Optional[str] = None
     category:    Optional[str] = None
+    # In-app feedback pop-up answers (all optional).
+    # rating: 1 = Bad, 2 = Okay, 3 = Good, 4 = Love it
+    rating:      Optional[int] = Field(None, ge=1, le=4)
+    # "Would you recommend HareHare to a friend?"
+    recommend:   Optional[Literal["yes", "maybe", "no"]] = None
+    liked:       Optional[str] = Field(None, max_length=1000)  # "What did you like?"
+    disliked:    Optional[str] = Field(None, max_length=1000)  # "What didn't you like?"
+    to_add:      Optional[str] = Field(None, max_length=1000)  # "What should we add?"
+    # Day after install the pop-up was shown (1, 3, 6 today; a range so it can change).
+    day:         Optional[int] = Field(None, ge=1, le=60)
+    source:      Optional[str] = Field(None, max_length=40)    # e.g. "popup"
 
 
 class FeedbackPatch(BaseModel):
@@ -78,9 +94,16 @@ async def create_feedback(req: Request, body: FeedbackIn) -> dict[str, Any]:
     """Insert a feedback document. Caller (server) must hold an admin API key."""
     identity = await _resolve_identity(req)
 
-    msg = body.message.strip()
-    if not msg:
-        raise HTTPException(status_code=400, detail="message is empty")
+    def _clean(v: Optional[str]) -> Optional[str]:
+        return (v or "").strip() or None
+
+    msg = _clean(body.message)
+    liked = _clean(body.liked)
+    disliked = _clean(body.disliked)
+    to_add = _clean(body.to_add)
+    if (msg is None and liked is None and disliked is None and to_add is None
+            and body.rating is None and body.recommend is None):
+        raise HTTPException(status_code=400, detail="feedback is empty")
 
     db = get_firestore_client()
     doc: dict[str, Any] = {
@@ -91,6 +114,13 @@ async def create_feedback(req: Request, body: FeedbackIn) -> dict[str, Any]:
         "app_version":  body.app_version,
         "platform":     body.platform,
         "category":     body.category,
+        "rating":       body.rating,
+        "recommend":    body.recommend,
+        "liked":        liked,
+        "disliked":     disliked,
+        "to_add":       to_add,
+        "day":          body.day,
+        "source":       body.source,
         "noted":        False,
         "fixed":        False,
         "created_at":   SERVER_TIMESTAMP,
@@ -99,7 +129,8 @@ async def create_feedback(req: Request, body: FeedbackIn) -> dict[str, Any]:
     ref = db.collection(COLLECTION).document()
     await ref.set(doc)
 
-    logger.info("feedback_created", id=ref.id, uid=body.uid, phone=doc["phone"])
+    logger.info("feedback_created", id=ref.id, uid=body.uid, phone=doc["phone"],
+                rating=body.rating, recommend=body.recommend, day=body.day)
     return {"ok": True, "id": ref.id}
 
 
