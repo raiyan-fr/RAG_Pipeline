@@ -1,0 +1,17 @@
+name: Docker Build Check — rag-engine
+
+# Only when what goes into the image changes: deploy builds the image anyway, and this
+# check on every push was the single biggest use of Actions minutes (23 Nov 2026).
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [deployment]
+    paths: [Dockerfile, .dockerignore, "requirements*.txt"]
+
+jobs:
+  docker-build:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -t rag-engine:ci-test .
