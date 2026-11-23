@@ -3,6 +3,7 @@
 // Nav items are role-filtered: SUPER_ADMIN sees all pages; CLIENT_ADMIN sees
 // only Scriptures and Configs. Shows the logged-in user chip and logout button.
 // Theme toggle (dark/light) lives here so it's always accessible.
+import { useState } from "react";
 import { useTheme } from "../lib/theme.js";
 import { I } from "../lib/icons.jsx";
 import { useAuth, ROLES } from "../App.jsx";
@@ -10,6 +11,9 @@ import { useAuth, ROLES } from "../App.jsx";
 export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, onLogout }) {
   const t = useTheme();
   const { themeMode, setThemeMode } = useAuth();
+  // Folded menu opens over the page while hovered, without moving the page.
+  const [peek, setPeek] = useState(false);
+  const narrow = collapsed && !peek;
   const nav = [
     { id: "prompts",   label: "LLM Prompts",    icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
     { id: "books",     label: "Scriptures",     icon: I.Book,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
@@ -27,36 +31,40 @@ export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, 
   ].filter(n => n.roles.includes(user.role));
 
   return (
-    <aside style={{
-      width: collapsed ? 56 : 224, minWidth: collapsed ? 56 : 224,
+    <div style={{ position: "relative", width: collapsed ? 56 : 224, flexShrink: 0, transition: "width 0.2s ease" }}>
+    <aside onMouseEnter={() => collapsed && setPeek(true)} onMouseLeave={() => setPeek(false)} style={{
+      position: "absolute", top: 0, bottom: 0, left: 0, zIndex: 50,
+      width: narrow ? 56 : 224,
       background: t.bgAlt, borderRight: `1px solid ${t.border}`,
+      boxShadow: collapsed && peek ? "6px 0 18px rgba(0,0,0,0.35)" : "none",
       display: "flex", flexDirection: "column",
-      transition: "width 0.2s ease, min-width 0.2s ease",
-      overflow: "hidden", flexShrink: 0,
+      transition: "width 0.2s ease",
+      overflow: "hidden",
     }}>
-      <div onClick={() => setCollapsed(!collapsed)} style={{
-        padding: collapsed ? "16px 0" : "16px 16px",
+      <div onClick={() => { setCollapsed(!collapsed); setPeek(false); }} title={collapsed ? "Keep the menu open" : "Fold the menu"} style={{
+        padding: narrow ? "16px 0" : "16px 16px",
         borderBottom: `1px solid ${t.border}`,
         display: "flex", alignItems: "center", gap: 10,
-        cursor: "pointer", justifyContent: collapsed ? "center" : "flex-start",
+        cursor: "pointer", justifyContent: narrow ? "center" : "flex-start",
       }}>
         <I.Shield style={{ color: t.accent, flexShrink: 0 }} size={24}/>
-        {!collapsed && (
+        {!narrow && (
           <div>
             <div style={{ color: t.accent, fontWeight: 700, fontSize: "0.92rem", fontFamily: "'Instrument Serif',Georgia,serif" }}>HareHareAI</div>
             <div style={{ fontSize: "0.58rem", color: t.textFaint, textTransform: "uppercase", letterSpacing: "0.1em" }}>Admin Console</div>
           </div>
         )}
+        {!narrow && <span style={{ marginLeft: "auto", color: t.textFaint, fontSize: "0.8rem" }}>{collapsed ? "»" : "«"}</span>}
       </div>
 
       <nav style={{ flex: 1, padding: "10px 6px", display: "flex", flexDirection: "column", gap: 1 }}>
         {nav.map(item => {
           const active = page === item.id;
           return (
-            <button key={item.id} onClick={() => setPage(item.id)} title={collapsed ? item.label : undefined} style={{
+            <button key={item.id} onClick={() => { setPage(item.id); setPeek(false); }} title={narrow ? item.label : undefined} style={{
               display: "flex", alignItems: "center", gap: 9,
-              padding: collapsed ? "10px 0" : "9px 12px",
-              justifyContent: collapsed ? "center" : "flex-start",
+              padding: narrow ? "10px 0" : "9px 12px",
+              justifyContent: narrow ? "center" : "flex-start",
               background: active ? t.accentMuted : "transparent",
               border: `1px solid ${active ? "rgba(212,168,67,0.15)" : "transparent"}`,
               borderRadius: 7, cursor: "pointer", fontFamily: "inherit",
@@ -65,13 +73,13 @@ export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, 
               transition: "all 0.12s",
             }}>
               <item.icon style={{ flexShrink: 0 }}/>
-              {!collapsed && <span>{item.label}</span>}
+              {!narrow && <span>{item.label}</span>}
             </button>
           );
         })}
       </nav>
 
-      {!collapsed && (
+      {!narrow && (
         <div style={{ padding: "10px 10px", borderTop: `1px solid ${t.border}`, display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px" }}>
             <button onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} style={{
@@ -109,5 +117,6 @@ export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, 
         </div>
       )}
     </aside>
+    </div>
   );
 }

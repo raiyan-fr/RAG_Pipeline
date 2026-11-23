@@ -86,7 +86,9 @@ def test_memory_runs_for_every_profile():
 
 def test_date_line_is_india_time():
     now = dt.datetime(2026, 9, 29, 9, 40, tzinfo=dt.timezone.utc)  # 15:10 IST
-    assert llm._date_line(now) == "TODAY: Tuesday, 29 September 2026, 03:10 PM (India time)."
+    # [R-H81] plus the Hindi day names and tomorrow (format pinned in test_practice_days.py)
+    assert llm._date_line(now).startswith(
+        "TODAY: Tuesday (Mangalvaar, मंगलवार), 29 September 2026, 03:10 PM (India time).")
 
 
 def test_memory_block_last_spoke():

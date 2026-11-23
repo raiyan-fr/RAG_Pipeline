@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from google.cloud import firestore
 from google.cloud.firestore_v1 import AsyncClient
@@ -187,6 +187,85 @@ async def update_facts(db: AsyncClient, uid: str, god: str, convo: list[dict], s
                     preferred_name=bool(preferred))
     except Exception as exc:  # noqa: BLE001
         logger.warning("devotee_facts_update_failed", uid=uid, god=god, error=str(exc))
+
+
+# [R-H21] given.<god>.verses = {chunk_id: "YYYY-MM-DD"}: passages this person was
+# quoted, per god. The newest GIVEN_KEEP are kept.
+GIVEN_KEEP = 60
+
+
+def add_given_verse(verses: dict, chunk_id: str, today: str, keep: int = GIVEN_KEEP) -> dict:
+    """The verses map with chunk_id given today, trimmed to the newest `keep`."""
+    out = {k: v for k, v in (verses or {}).items() if k != chunk_id}
+    out[chunk_id] = today
+    return dict(sorted(out.items(), key=lambda kv: kv[1], reverse=True)[:keep])
+
+
+def given_verses(profile: dict, god: str, history: list[dict], today: str) -> dict:
+    """Passages this person was quoted with this god: earlier chats (profile) plus this
+    chat's quoted_ids (the profile write runs after the reply, so a quote can be newer)."""
+    out = dict(((profile.get("given") or {}).get(god) or {}).get("verses") or {})
+    for m in history:
+        if m.get("role") == "assistant":
+            for cid in m.get("quoted_ids") or []:
+                out[cid] = today
+    return out
+
+
+# [RG-C171] After a crisis, every god's chat stays out of the teaching arc (no verse, no
+# practice offer, no paid ritual) for this long. Stored on this profile because every
+# turn already reads it: the hold costs no extra read.
+# ponytail: one fixed window for everyone; tune it once the check-in data shows how
+# people return after a crisis.
+CRISIS_HOLD_HOURS = 24
+
+
+async def mark_crisis(db: AsyncClient, uid: str) -> None:
+    """The crisis path fired for this person: start the hold (crisis_at = now)."""
+    if not uid:
+        return
+    try:
+        await _ref(db, uid).set({"crisis_at": datetime.now(timezone.utc)}, merge=True)
+    except Exception as exc:  # noqa: BLE001 — never break the crisis reply
+        logger.warning("crisis_hold_save_failed", uid=uid, error=str(exc))
+
+
+async def mark_care(db: AsyncClient, uid: str) -> None:
+    """[R-H69] A level-2 turn (the god answered with care and gave the number): care_at = now.
+    No hold; the return check-in (chat 3) reads it."""
+    if not uid:
+        return
+    try:
+        await _ref(db, uid).set({"care_at": datetime.now(timezone.utc)}, merge=True)
+    except Exception as exc:  # noqa: BLE001 — never break the reply
+        logger.warning("care_mark_save_failed", uid=uid, error=str(exc))
+
+
+def crisis_hold_on(profile: dict, now: datetime | None = None) -> bool:
+    """True while the last crisis is younger than CRISIS_HOLD_HOURS."""
+    at = (profile or {}).get("crisis_at")
+    if isinstance(at, str):
+        try:
+            at = datetime.fromisoformat(at)
+        except ValueError:
+            return False
+    if not isinstance(at, datetime):
+        return False
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (now or datetime.now(timezone.utc)) - at < timedelta(hours=CRISIS_HOLD_HOURS)
+
+
+async def record_given_verse(db: AsyncClient, uid: str, god: str, chunk_id: str, today: str,
+                             profile: dict) -> None:
+    """Background, after the reply: add the quoted passage to given.<god>.verses. Only that
+    field is written; any failure is logged and costs nothing but the record."""
+    try:
+        verses = add_given_verse(((profile.get("given") or {}).get(god) or {}).get("verses") or {},
+                                 chunk_id, today)
+        await _ref(db, uid).set({"given": {god: {"verses": verses}}}, merge=[f"given.{god}.verses"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("given_verse_record_failed", uid=uid, god=god, error=str(exc))
 
 
 async def forget_identity(db: AsyncClient, uid: str) -> None:

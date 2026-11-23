@@ -1538,15 +1538,21 @@ class ProfileTestRequest(BaseModel):
 async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     """Stream a real Gemini response for a test query.
 
+    [R-H31] The turn itself is the live chat's (app.routers.chat.run_turn) with the TEST
+    scope's switches: crisis intercept, reply guards, memory and facts included. This route
+    adds only what is panel-only: the unsaved prompt and model overrides, its own language
+    guess, voice mode, and the issue-14 verse number flags.
+
     If *_override fields are provided, those prompts are used directly so
     admins can test unsaved draft changes without saving first.
     If only profile_id is given, the saved profile is loaded from Firestore.
     If session_id is provided, conversation history is loaded and saved so
     the preview chat retains context across turns.
     Returns text/event-stream with JSON event lines:
-      data: {"type": "token",   "content": "..."}   (many)
       data: {"type": "sources", "count": N}          (once)
+      data: {"type": "token",   "content": "..."}   (many)
       data: {"type": "done"}                          (once)
+      data: {"type": "correction", "text": "..."}    (when the guards changed the reply)
       data: {"type": "error",   "message": "..."}    (on failure)
     """
     from app.dependencies import (  # noqa: PLC0415
@@ -1554,28 +1560,19 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         get_llm_service,
         get_retrieval_service,
     )
+    from app.routers.chat import run_turn  # noqa: PLC0415
 
     llm_svc = get_llm_service()
     history_svc = get_chat_history_service() if req.session_id else None
 
-    # V24 preview (Aryaman 2026-10-27): the astro steps (birth check, chart lines) only run for a
-    # known user. Each preview chat is its own test user, so every new preview chat starts like an
-    # old user with no saved birth details. Other profiles get no uid, exactly as before.
+    # Every preview chat is a panel test user, so memory, facts, the return chat and the V24 astro
+    # steps run as they do for a person in the app. The panel's "New visit" keeps preview_user and
+    # changes session_id, so the same test user comes back. Always under the panel-preview- prefix,
+    # never a real user.
     preview_uid: str | None = None
-    preview_name = ""
-    preview_base = ""
     if req.session_id:
-        from app.services.llm import _V24_PROFILES, _load_active_profile  # noqa: PLC0415
-        try:
-            preview_base = (req.profile_id or (await _load_active_profile())["id"]).split("+")[0]
-        except Exception:  # noqa: BLE001
-            preview_base = ""
-        if preview_base in _V24_PROFILES or await llm_svc.return_chat_on(preview_base, "test"):
-            # The panel's "New visit" keeps preview_user and changes session_id, so memory and the return
-            # chat can be tried in the panel. Always under the panel-preview- prefix, never a real user.
-            test_user = req.preview_user if re.fullmatch(r"[A-Za-z0-9-]{1,64}", req.preview_user or "") else req.session_id
-            preview_uid = f"panel-preview-{test_user}"
-            preview_name = "Raju"
+        test_user = req.preview_user if re.fullmatch(r"[A-Za-z0-9-]{1,64}", req.preview_user or "") else req.session_id
+        preview_uid = f"panel-preview-{test_user}"
 
     # When voice_mode is active, prepend a spoken-word instruction to the
     # system prompt so Gemini replies conversationally without markdown.
@@ -1618,7 +1615,7 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
         effective_system_override = effective_system_override + _verse_instr
 
     async def _stream() -> AsyncGenerator[str, None]:
-        # Load history for multi-turn context
+        # History only for the language guess below; the turn reads it again itself.
         history = await history_svc.get_history(req.session_id) if history_svc else []
 
         # Detect Romanized Hindi (Latin-script Hindi) — langdetect is completely
@@ -1670,56 +1667,6 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                     from collections import Counter  # noqa: PLC0415
                     effective_language = Counter(recent_langs).most_common(1)[0][0]
 
-        god = (req.god or "").strip().lower() or None
-
-        # RAG MODE: fetch top-k scripture chunks for this deity so the Live
-        # Preview exercises the SAME retrieval the production /ws/chat path does.
-        # Failure-safe: any retrieval error (missing vector index, no corpus for
-        # this deity) falls back to chunks=[] — i.e. LLM-direct — so the preview
-        # never breaks. The sources frame then reports the real chunk count, which
-        # is what tells you whether retrieval actually returned anything.
-        chunks: list = []
-        v20_plan = None
-        # The return chat runs here as it does on /ws/chat, on this preview chat's own test user, so
-        # it can be tried with the real model (the test switch) before it is switched on for users.
-        from app.services import chat_flow, devotee_issues, return_flow  # noqa: PLC0415
-        return_preview = bool(preview_uid and god and await llm_svc.return_chat_on(preview_base, "test"))
-        ret = None
-        if return_preview:
-            ret = await return_flow.plan_turn(get_firestore_client(), preview_uid, god, req.session_id,
-                                              history, req.query, llm_svc.read_issue_message)
-        try:
-            if await chat_settings_service.resolve_rag_enabled(get_firestore_client(), scope="test"):
-                from app.services.retrieval import build_contextual_query  # noqa: PLC0415
-                # V20 preview: plan the turn (problem card) as the live /ws/chat path does.
-                try:
-                    v20_plan = await llm_svc.plan_v20_turn(
-                        req.query, history, uid=preview_uid, flow_profile_id=req.profile_id or None,
-                        **({"return_plan": ret} if ret else {}))
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("prompt_test_v20_plan_failed", error=str(exc))
-                # Same skip rule as live /ws/chat: preview must retrieve exactly when live does.
-                skip_reason = llm_svc.retrieval_skip_reason(req.query, history, v20_plan)
-                if skip_reason:
-                    logger.info("prompt_test_retrieval_skipped_v23_not_verse", god=god,
-                                stage=skip_reason)
-                else:
-                    ret_verse = bool(ret and ret.get("mode") == "return"
-                                     and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
-                    retrieval_query = (return_flow.verse_query(ret.get("summary"), req.query) if ret_verse
-                                       else build_contextual_query(req.query, history))
-                    chunks = await get_retrieval_service().retrieve(retrieval_query, god=god)
-                    if ret_verse:
-                        chunks, _reused = return_flow.pick_verse(chunks, ret["issue"])
-                    logger.info("prompt_test_retrieval_done", god=god, chunks=len(chunks))
-            else:
-                logger.info("prompt_test_retrieval_skipped_rag_disabled", god=god)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("prompt_test_retrieval_failed_llm_direct", god=god, error=str(exc))
-            chunks = []
-
-        yield f"data: {_json.dumps({'type': 'sources', 'count': len(chunks)})}\n\n"
-
         # Resolve the panel-only TEST model (registry id → slug, or raw slug).
         # Passed as a per-call override with production routing disabled, so the
         # preview is fully isolated: it neither reads nor changes the live model.
@@ -1752,130 +1699,50 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
             test_model_override["slug"] += ":online"
             logger.info("prompt_test_web_search_enabled", slug=test_model_override["slug"])
 
-        full_response: list[str] = []
-        detected_lang: str = effective_language  # updated below after response
-        # stage_result: the chat_flow stage that produced this reply, persisted
-        # with the message below EXACTLY as the live /ws/chat path does. Without
-        # it every panel row saved stage=None, which drops decide_stage() back to
-        # verse-detection for the whole preview session — the RG-H53 bug, alive in
-        # the panel only. That made the panel a different conversation engine from
-        # the app (a verse-less deity re-issued WISDOM forever here), so the panel
-        # could not be trusted to preview a persona or prompt change. Keep this in
-        # step with chat.py.
-        stage_result: dict = {}
+        answer = ""
         try:
-            async for token in llm_svc.generate_stream(
-                query=req.query,
-                context_chunks=chunks,
-                history=history,
-                language=effective_language,
-                god=god,
-                uid=preview_uid,
-                devotee_name=preview_name,
-                system_prompt_override=effective_system_override,
-                augmented_query_template_override=req.augmented_query_template_override,
-                greeting_template_override=req.greeting_template_override,
-                chat_model_override=test_model_override,
-                apply_production_model=False,
-                stage_result=stage_result,
-                flow_profile_id=req.profile_id,
-                v20_plan=v20_plan,
+            async for kind, value in run_turn(
+                query=req.query, session_id=req.session_id, language=effective_language,
+                uid=preview_uid, god=(req.god or "").strip().lower() or None, scope="test",
+                llm_svc=llm_svc, history_svc=history_svc, retrieval_svc=get_retrieval_service(),
+                user_name="Raju" if preview_uid else "",
+                flow_profile_id=req.profile_id or None,
+                llm_overrides={
+                    "system_prompt_override": effective_system_override,
+                    "augmented_query_template_override": req.augmented_query_template_override,
+                    "greeting_template_override": req.greeting_template_override,
+                    "chat_model_override": test_model_override,
+                    "apply_production_model": False,
+                },
+                keep_verse_numbers=req.show_verse_numbers or req.verse_from_knowledge or req.web_search,
             ):
-                full_response.append(token)
-                yield f"data: {_json.dumps({'type': 'token', 'content': token})}\n\n"
-
-            yield f"data: {_json.dumps({'type': 'done'})}\n\n"
-
-            answer = "".join(full_response)
-
-            # ── Post-stream citation sanitizer ─────────────────────────────
-            # Any blockquote citing a scripture not in the retrieved context is
-            # hallucinated — strip it so cross-deity citations never persist.
-            # Works for all deities without any per-deity configuration.
-            from app.services.llm import (  # noqa: PLC0415
-                _sanitize_response_citations,
-                _sanitize_response_conduct,
-                _strip_citation_verse_numbers,
-                build_allowed_citation_titles,
-            )
-            _allowed_titles = build_allowed_citation_titles(chunks, god=god)
-            _sanitized = _sanitize_response_citations(answer, _allowed_titles)
-            # Conduct guard (RG-H60) — kept identical to the live chat path so the
-            # panel preview shows exactly what a user would get.
-            _sanitized = _sanitize_response_conduct(_sanitized)
-            # Verse numbers in the panel are governed by the TEST scope of the live
-            # settings (independent of the live app's scope), so you can tune the
-            # panel separately and later flip the app. The per-request test flags
-            # still FORCE-keep for issue-14 experiments even if the test scope is off.
-            _test_show_numbers = await chat_settings_service.resolve_show_verse_numbers(
-                get_firestore_client(), scope="test"
-            )
-            _keep_numbers = (
-                _test_show_numbers
-                or req.show_verse_numbers
-                or req.verse_from_knowledge
-                or req.web_search
-            )
-            if chunks and not _keep_numbers:
-                _sanitized = _strip_citation_verse_numbers(_sanitized)
-            if _sanitized != answer:
-                logger.warning(
-                    "citation_sanitizer_applied_admin",
-                    deity=god,
-                    original_len=len(answer),
-                    sanitized_len=len(_sanitized),
-                )
-                yield f"data: {_json.dumps({'type': 'correction', 'text': _sanitized})}\n\n"
-                answer = _sanitized
-            # ── End sanitizer ──────────────────────────────────────────────
-
-            # Save history FIRST — before suggestions — so that if the user
-            # sends a follow-up immediately after receiving 'done', the next
-            # request already finds the saved context in Firestore.
-            if history_svc and req.session_id:
-                await history_svc.add_message(req.session_id, "user", req.query)
-                source_ids = [c.chunk_id for c in chunks] if return_preview else []
-                await history_svc.add_message(
-                    req.session_id, "assistant", answer, stage=stage_result.get("stage"),
-                    **({"source_ids": source_ids} if source_ids else {}),
-                    **({"issue_id": ret["issue_id"]} if ret else {}),
-                )
-                if return_preview:
-                    await devotee_issues.process_turn(
-                        get_firestore_client(), preview_uid, god, req.session_id, history, req.query, answer,
-                        stage_result.get("stage"), source_ids, llm_svc.read_issue_message,
-                        **({"pre_read": ret["pre_read"], "target_id": ret["issue_id"]} if ret else {}),
-                    )
+                if kind == "chunks":
+                    yield f"data: {_json.dumps({'type': 'sources', 'count': len(value)})}\n\n"
+                elif kind == "token":
+                    answer += value
+                    yield f"data: {_json.dumps({'type': 'token', 'content': value})}\n\n"
+                elif kind == "done":
+                    yield f"data: {_json.dumps({'type': 'done'})}\n\n"
+                elif kind == "correction":
+                    answer = value
+                    yield f"data: {_json.dumps({'type': 'correction', 'text': value})}\n\n"
+                elif kind == "suggestions":
+                    yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': value})}\n\n"
 
             # In voice mode, detect the actual language of the AI response
             # (which mirrors what Gemini chose) and emit it so the frontend
             # uses the right TTS voice. langdetect is much more reliable than
             # Unicode-range heuristics for Romanized Hindi.
             if req.voice_mode and answer:
+                detected_lang = effective_language
                 try:
                     from langdetect import detect  # noqa: PLC0415
                     _dl = detect(answer)
-                    _supported = {"en", "hi", "sa", "te", "ta", "bn", "mr"}
-                    if _dl in _supported:
+                    if _dl in {"en", "hi", "sa", "te", "ta", "bn", "mr"}:
                         detected_lang = _dl
                 except Exception:
                     pass
                 yield f"data: {_json.dumps({'type': 'detected_language', 'language': detected_lang})}\n\n"
-
-            # Suggested follow-up queries
-            try:
-                suggestions = await llm_svc.generate_suggestions(
-                    req.query, answer, effective_language, history=history,
-                    stage=stage_result.get("stage"),
-                    companion=bool(stage_result.get("companion")),
-                    v20=bool(stage_result.get("v20")),
-                )
-                if suggestions:
-                    yield f"data: {_json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
-            except Exception as exc:
-                logger.warning("prompt_test_suggestions_failed", error=str(exc))
-
-            # History already saved above before suggestions.
 
         except Exception as exc:
             logger.error("prompt_test_llm_error", error=str(exc))
@@ -2022,6 +1889,13 @@ class ChatScopeSettings(BaseModel):
     rag_enabled: Optional[bool] = None
     show_verse_numbers: Optional[bool] = None
     return_chat_enabled: Optional[bool] = None
+    verse_retry: Optional[bool] = None
+    early_search: Optional[bool] = None
+    verse_books: Optional[bool] = None
+    verse_stream: Optional[bool] = None
+    practice_lang: Optional[bool] = None
+    verse_choice_v2: Optional[bool] = None
+    risk_judge: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -2043,6 +1917,13 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             rag_enabled=req.rag_enabled,
             show_verse_numbers=req.show_verse_numbers,
             return_chat_enabled=req.return_chat_enabled,
+            verse_retry=req.verse_retry,
+            early_search=req.early_search,
+            verse_books=req.verse_books,
+            verse_stream=req.verse_stream,
+            practice_lang=req.practice_lang,
+            verse_choice_v2=req.verse_choice_v2,
+            risk_judge=req.risk_judge,
             by=_actor_label(identity),
         )
     except ValueError as exc:
@@ -2573,23 +2454,24 @@ def _utcnow_iso() -> str:
 # ── Deity Personas (chat identity layer) ─────────────────────────────────────
 #
 # Admin editing of the per-deity CHAT persona (identity + voice + scripture
-# canon), Phase B of the per-deity prompt layer. Code defaults live in
-# app/services/prompt_deities.py; overrides are stored PER-FIELD on the same
-# deity_mappings/{canonical_god} record and overlaid at chat time by
-# deity_profile_service. See DEITY_PROMPT_LAYER.md.
+# canon). [R-H47] deity_mappings/{canonical_god} holds each god's whole persona (its
+# one home); code holds only its copy (prompt_snapshot/personas.json), which the
+# record is laid on at chat time by deity_profile_service.
 #
 # GET    /deity-personas          — all deities: effective persona + overrides
 # GET    /deity-personas/{god}    — one deity: effective persona + overrides
 # PUT    /deity-personas/{god}    — save field overrides (merge)
 # DELETE /deity-personas/{god}    — revert to code defaults (clear persona fields)
 
-_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
+_PERSONA_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source",
+                       "practice_source_hi", "practice_source_hinglish")
 
 
 class DeityScriptureIn(BaseModel):
     name: str
     addressed_to: str = ""
     about_deity: bool = False
+    spoken_in_book: bool = False
 
 
 class DeityPersonaUpsert(BaseModel):
@@ -2603,6 +2485,8 @@ class DeityPersonaUpsert(BaseModel):
     examples: Optional[str] = None
     companion_examples: Optional[str] = None
     practice_source: Optional[str] = None
+    practice_source_hi: Optional[str] = None
+    practice_source_hinglish: Optional[str] = None
 
 
 def _effective_persona_entry(code_key: str, record: dict, builtin: bool) -> dict:
@@ -2643,9 +2527,8 @@ async def list_deity_personas() -> dict[str, Any]:
 
 
 @router.get("/deity-personas/{god}")
-async def get_deity_persona(god: str, version: Optional[str] = None) -> dict[str, Any]:
-    """One deity's effective chat persona + its Firestore overrides.
-    ?version=v22: that version's own copy (normal persona + the version's deltas)."""
+async def get_deity_persona(god: str) -> dict[str, Any]:
+    """One deity's effective chat persona + its Firestore overrides."""
     from app.services.prompt_deities import normalize_god_key  # noqa: PLC0415
     from app.services.prompt_deities import DEITY_PERSONAS      # noqa: PLC0415
 
@@ -2653,31 +2536,11 @@ async def get_deity_persona(god: str, version: Optional[str] = None) -> dict[str
     key = normalize_god_key(god)
     doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
     record = (doc.to_dict() or {}) if doc.exists else {}
-    if version:
-        return {"deity": key, "version": version,
-                **(await _versioned_persona_entry(db, key, record, version))}
     return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
 
 
-async def _versioned_persona_entry(db, key: str, base_record: dict, version: str) -> dict:
-    """A version's god file: code persona + deity_mappings deltas + the version's deltas."""
-    from app.services import deity_profile_service          # noqa: PLC0415
-    from app.services.prompt_deities import persona_to_dict, resolve_persona  # noqa: PLC0415
-    coll = deity_profile_service.version_collection(version)
-    if coll is None:
-        raise HTTPException(status_code=400, detail=f"no versioned god files for {version!r}")
-    vdoc = await db.collection(coll).document(key).get()
-    vrecord = (vdoc.to_dict() or {}) if vdoc.exists else {}
-    code_persona, _ = resolve_persona(key)
-    base, _ = deity_profile_service.overlay_from_record(code_persona, base_record)
-    effective, _ = deity_profile_service.overlay_from_record(base, vrecord)
-    return {"effective": persona_to_dict(effective),
-            "overrides": deity_profile_service.extract_overrides(vrecord)}
-
-
 @router.put("/deity-personas/{god}")
-async def upsert_deity_persona(god: str, req: DeityPersonaUpsert,
-                               version: Optional[str] = None) -> dict[str, Any]:
+async def upsert_deity_persona(god: str, req: DeityPersonaUpsert) -> dict[str, Any]:
     """Save persona field overrides for a deity (merge). Only provided fields are
     written; omitted fields keep inheriting the code default. Retrieval mapping
     fields on the same record are untouched."""
@@ -2694,30 +2557,29 @@ async def upsert_deity_persona(god: str, req: DeityPersonaUpsert,
             patch[f] = v
     if req.allowed_scriptures is not None:
         patch["allowed_scriptures"] = [
-            {"name": s.name.strip(), "addressed_to": (s.addressed_to or "").strip(), "about_deity": bool(s.about_deity)}
+            {"name": s.name.strip(), "addressed_to": (s.addressed_to or "").strip(), "about_deity": bool(s.about_deity),
+             "spoken_in_book": bool(s.spoken_in_book)}
             for s in req.allowed_scriptures if s.name.strip()
         ]
     if req.forbidden_scriptures is not None:
         patch["forbidden_scriptures"] = [x.strip() for x in req.forbidden_scriptures if x.strip()]
 
-    if version:
-        # ?version=v22 writes ONLY that version's own copy; live god files are untouched.
-        coll = deity_profile_service.version_collection(version)
-        if coll is None:
-            raise HTTPException(status_code=400, detail=f"no versioned god files for {version!r}")
-        await db.collection(coll).document(key).set(patch, merge=True)
-        deity_profile_service.invalidate_cache(key)
-        doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
-        record = (doc.to_dict() or {}) if doc.exists else {}
-        return {"deity": key, "version": version,
-                **(await _versioned_persona_entry(db, key, record, version))}
-
+    await _keep_previous_persona(db, key)
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(patch, merge=True)
     deity_profile_service.invalidate_cache(key)
 
     doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
     record = doc.to_dict() or {}
     return {"deity": key, **_effective_persona_entry(key, record, builtin=key in DEITY_PERSONAS)}
+
+
+async def _keep_previous_persona(db, key: str) -> None:
+    """[R-H43] Record the persona fields a save or revert is about to replace."""
+    from app.services import deity_profile_service, prompt_snapshot  # noqa: PLC0415
+    doc = await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).get()
+    previous = deity_profile_service.extract_overrides(doc.to_dict() or {}) if doc.exists else {}
+    if previous:
+        await prompt_snapshot.record_history(db, "persona", key, previous)
 
 
 @router.delete("/deity-personas/{god}")
@@ -2734,6 +2596,7 @@ async def revert_deity_persona(god: str) -> dict[str, Any]:
     clear["allowed_scriptures"] = DELETE_FIELD
     clear["forbidden_scriptures"] = DELETE_FIELD
     clear["updated_at"] = _utcnow_iso()
+    await _keep_previous_persona(db, key)
     await db.collection(_DEITY_MAPPINGS_COLLECTION).document(key).set(clear, merge=True)
     deity_profile_service.invalidate_cache(key)
 

@@ -1,9 +1,10 @@
 # app/services/deity_profile_service.py
 #
 # Firestore overlay for the per-deity identity layer (Phase B of the per-deity
-# prompt layer). The code personas in prompt_deities.py are the source-of-truth
-# DEFAULTS; this service lets the admin panel override any persona field per
-# deity from Firestore, taking effect immediately (no redeploy).
+# prompt layer). [R-H47] deity_mappings/{god} holds each god's WHOLE persona and is
+# its one home; the code personas (prompt_deities, built from the code copy
+# prompt_snapshot/personas.json) are only the base it is laid on and the fallback.
+# A panel edit takes effect immediately (no redeploy).
 #
 # STORAGE: persona overrides live on the SAME record as the retrieval mapping —
 # deity_mappings/{canonical_god} — under persona-specific field names (identity,
@@ -15,12 +16,8 @@
 # llm.py resolves personas (chat god → normalize → canonical → overlay). So an
 # admin edits deity_mappings/krishna, deity_mappings/khatoo_shyam, etc.
 #
-# OVERLAY IS PER-FIELD: only fields the admin actually set override the code, so
-# code improvements to un-edited fields still reach production. There is NO full
-# seed of the code personas into Firestore — Firestore holds only deltas. A field
-# that is absent / empty inherits the code default. (Consequence: you cannot
-# "clear" a code default to empty via the overlay — you edit it to new text or
-# delete the whole override to revert. This is the intended, simple semantics.)
+# OVERLAY IS PER-FIELD: a field that is absent / empty inherits the code copy, so
+# you cannot "clear" a field to empty from the panel (edit it to new text instead).
 #
 # NEW DEITIES: because overlay applies even when the god is unknown to the code
 # (it overlays onto DEFAULT_PERSONA), an admin can define a brand-new deity purely
@@ -35,28 +32,24 @@ from typing import Any, Optional
 
 from app.services.prompt_deities import (
     DeityPersona,
-    Scripture,
     normalize_god_key,
     resolve_persona,
+    scriptures_from_list,
 )
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 COLLECTION = "deity_mappings"
-# V22 (Aryaman 2026-10-10): a prompt version can have its OWN copy of each god file,
-# stored as per-field deltas in deity_personas_<version>/{god} and laid ON TOP of the
-# normal persona. Every version reads deity_mappings; only that version reads its own
-# copy, so editing V22's god files never changes what live V20/V21 users get.
-VERSIONED_PERSONA_VERSIONS = frozenset({"v22", "v23"})
-
-
-def version_collection(version: str | None) -> str | None:
-    """The Firestore collection for a version's own god files (None = no copy)."""
-    return f"deity_personas_{version}" if version in VERSIONED_PERSONA_VERSIONS else None
+# [R-H47] The per-version god files (deity_personas_v22 / _v23, laid on top for the
+# v22 / v23 flows) were folded into deity_mappings on 19 Nov 2026; every prompt
+# version reads this one record per god.
 
 # Persona string fields overlaid verbatim when present + non-empty.
-_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source")
+_STR_FIELDS = ("display_name", "identity", "personality", "format_example", "behavior_overrides", "examples", "companion_examples", "practice_source",
+               "practice_source_hi", "practice_source_hinglish")
+_VERBATIM = ("identity", "personality", "format_example", "behavior_overrides", "practice_source",
+             "practice_source_hi", "practice_source_hinglish")
 
 # Short TTL cache (read on every chat turn, changed rarely from the admin panel).
 _CACHE_TTL_SECONDS = 5.0
@@ -68,38 +61,10 @@ def invalidate_cache(god: str | None = None) -> None:
     if god is None:
         _cache.clear()
         return
-    key = normalize_god_key(god)
-    for ckey in [k for k in _cache if k == key or k.endswith("/" + key)]:
-        _cache.pop(ckey, None)
+    _cache.pop(normalize_god_key(god), None)
 
 
 # ── pure parsing / overlay (unit-testable, no Firestore) ─────────────────────
-
-def _parse_scriptures(raw: Any) -> Optional[tuple[Scripture, ...]]:
-    """Parse a stored allowed_scriptures list into Scripture objects.
-
-    Accepts either bare strings or {name, addressed_to?, about_deity?} dicts.
-    Returns None when absent/empty/invalid so the code default is inherited.
-    """
-    if not isinstance(raw, list) or not raw:
-        return None
-    out: list[Scripture] = []
-    for item in raw:
-        if isinstance(item, str):
-            name = item.strip()
-            if name:
-                out.append(Scripture(name))
-        elif isinstance(item, dict):
-            name = str(item.get("name", "")).strip()
-            if not name:
-                continue
-            out.append(Scripture(
-                name,
-                addressed_to=str(item.get("addressed_to", "") or "").strip(),
-                about_deity=bool(item.get("about_deity", False)),
-            ))
-    return tuple(out) or None
-
 
 def _parse_str_list(raw: Any) -> Optional[tuple[str, ...]]:
     if not isinstance(raw, list) or not raw:
@@ -121,8 +86,8 @@ def overlay_from_record(persona: DeityPersona, record: dict) -> tuple[DeityPerso
     for f in _STR_FIELDS:
         v = record.get(f)
         if isinstance(v, str) and v.strip():
-            changes[f] = v if f in ("identity", "personality", "format_example", "behavior_overrides", "practice_source") else v.strip()
-    allowed = _parse_scriptures(record.get("allowed_scriptures"))
+            changes[f] = v if f in _VERBATIM else v.strip()
+    allowed = scriptures_from_list(record.get("allowed_scriptures"))
     if allowed is not None:
         changes["allowed_scriptures"] = allowed
     forbidden = _parse_str_list(record.get("forbidden_scriptures"))
@@ -153,44 +118,38 @@ def extract_overrides(record: dict) -> dict:
 
 # ── Firestore-backed resolution ──────────────────────────────────────────────
 
-async def _get_record(db, key: str, collection: str = COLLECTION) -> Optional[dict]:
-    doc = await db.collection(collection).document(key).get()
+async def _get_record(db, key: str) -> Optional[dict]:
+    doc = await db.collection(COLLECTION).document(key).get()
     if not doc.exists:
         return None
     return doc.to_dict() or {}
 
 
-async def _get_record_cached(db, key: str, collection: str = COLLECTION) -> Optional[dict]:
+async def _get_record_cached(db, key: str) -> Optional[dict]:
     now = time.monotonic()
-    ckey = key if collection == COLLECTION else f"{collection}/{key}"
-    hit = _cache.get(ckey)
+    hit = _cache.get(key)
     if hit and now < hit[0]:
         return hit[1]
-    record = await _get_record(db, key, collection)
-    _cache[ckey] = (now + _CACHE_TTL_SECONDS, record)
+    record = await _get_record(db, key)
+    _cache[key] = (now + _CACHE_TTL_SECONDS, record)
     return record
 
 
 async def overlay_persona(db, god: str | None, persona: DeityPersona,
-                          version: str | None = None) -> tuple[DeityPersona, bool]:
+                          fallback: dict | None = None) -> tuple[DeityPersona, bool]:
     """Overlay the Firestore record for `god` onto a code persona.
 
-    Returns (persona, overridden). Cached briefly. Any read failure returns the
-    input persona unchanged (overridden=False) — the code persona is always a safe
-    fallback."""
+    Returns (persona, overridden). Cached briefly. On a read failure the `fallback`
+    record (the code copy of the live persona, [R-H43]) is laid on instead; without
+    one the input persona is returned unchanged (overridden=False)."""
     key = normalize_god_key(god)
     if not key:
         return persona, False
-    collection = COLLECTION
-    if version is not None:
-        collection = version_collection(version)
-        if collection is None:
-            return persona, False
     try:
-        record = await _get_record_cached(db, key, collection)
+        record = await _get_record_cached(db, key)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("deity_overlay_read_failed", god=god, error=str(exc))
-        return persona, False
+        logger.warning("deity_overlay_read_failed", god=god, error=str(exc), fallback=bool(fallback))
+        return overlay_from_record(persona, fallback) if fallback else (persona, False)
     if not record:
         return persona, False
     return overlay_from_record(persona, record)

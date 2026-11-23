@@ -19,6 +19,16 @@ const DEFAULT_GODS = [
   { value: "", label: "All Deities" },
 ];
 
+// Names for the test-scope switches; a new backend switch shows up under its key.
+const SWITCH_LABELS = {
+  rag_enabled: "RAG",
+  show_verse_numbers: "Verse numbers",
+  return_chat_enabled: "Return chat",
+  verse_retry: "Verse retry",
+  early_search: "Early search",
+  practice_lang: "Practice in chat language",
+};
+
 export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profileId }) {
   const t = useTheme();
   const [msgs, setMsgs] = useState([]);
@@ -54,6 +64,14 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
   // The test user behind this chat. "New visit" keeps it, so memory and the return chat can be tried.
   const previewUser = useRef(crypto.randomUUID());
   const hindiWordsRef = useRef(HINDI_ROMAN_SEED);
+  // The prompt this chat started on. Editing no longer wipes the chat; a note says
+  // later replies use the edited text.
+  const chatPromptKey = useRef(null);
+  const promptKey = `${sysTxt}\u0000${augTxt}\u0000${grtTxt}`;
+  const promptEdited = msgs.length > 0 && chatPromptKey.current !== null && chatPromptKey.current !== promptKey;
+  // TEST scope of runtime_config/chat_settings: drives this preview only. This
+  // component never writes the live scope.
+  const [testSw, setTestSw] = useState(null);
 
   // Fetch deity list dynamically so newly-added custom deities appear here too.
   //
@@ -182,12 +200,29 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
     setSuggestions([]);
   }
 
-  // Clear chat when prompts change so stale results aren't confusing
-  useEffect(() => { clearChat(); }, [sysTxt, augTxt, grtTxt]);
+  // A different profile is a different prompt: start a new chat.
+  useEffect(() => { clearChat(); }, [profileId]);
+
+  useEffect(() => {
+    api.getChatSettings().then(r => setTestSw(r.test || null)).catch(() => {});
+  }, []);
+
+  // Saved on click (no Save button) and only to the test scope.
+  async function flipTestSwitch(key) {
+    const next = !testSw[key];
+    setTestSw({ ...testSw, [key]: next });
+    try {
+      const r = await api.setChatSettings("test", { [key]: next });
+      setTestSw(r.test);
+    } catch {
+      api.getChatSettings().then(r => setTestSw(r.test || null)).catch(() => {});
+    }
+  }
 
   async function send(overrideQuery) {
     const q = (overrideQuery || input).trim();
     if (!q || loading) return;
+    if (msgs.length === 0) chatPromptKey.current = promptKey;
     setInput("");
     setSourceCount(null);
     setSuggestions([]);
@@ -265,7 +300,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
           onClose={() => setVoiceChatOpen(false)}
         />
       )}
-      <div style={{ padding: "7px 12px", borderBottom: `1px solid ${t.border}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div style={{ padding: "7px 12px", borderBottom: `1px solid ${t.border}`, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, position: "relative", zIndex: 1 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <I.Eye style={{ color: t.accent2 }} size={14}/>
           <span style={{ fontSize: "0.72rem", fontWeight: 600, color: t.accent2 }}>Live Preview</span>
@@ -276,7 +311,7 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
             </span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <select
             value={testModel}
             onChange={e => { setTestModel(e.target.value); clearChat(); }}
@@ -328,6 +363,24 @@ export default function ChatPreview({ sysTxt, augTxt, grtTxt, profileName, profi
           <button onClick={clearChat} title="New test user, with nothing remembered" style={{ background: "none", border: "none", color: t.textFaint, cursor: "pointer", padding: "2px 4px", fontSize: "0.62rem", whiteSpace: "nowrap" }}>New test user ✕</button>
         </div>
       </div>
+      {testSw && (
+        <div title="Test switches change this preview for everyone using the panel. They never change the live app."
+             style={{ padding: "4px 12px", borderBottom: `1px solid ${t.border}`, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, fontSize: "0.62rem", position: "relative", zIndex: 1 }}>
+          <span style={{ color: t.textFaint }}>Test switches · saved on click · never live:</span>
+          {Object.keys(testSw).map(k => (
+            <label key={k} style={{ display: "flex", alignItems: "center", gap: 3, color: testSw[k] ? t.accent2 : t.textFaint, cursor: "pointer", userSelect: "none" }}>
+              <input type="checkbox" checked={!!testSw[k]} onChange={() => flipTestSwitch(k)} style={{ cursor: "pointer", margin: 0 }}/>
+              {SWITCH_LABELS[k] || k.replace(/_/g, " ")}
+            </label>
+          ))}
+        </div>
+      )}
+      {promptEdited && (
+        <div style={{ padding: "4px 12px", fontSize: "0.62rem", color: t.accent, background: t.surface2, borderBottom: `1px solid ${t.border}`, display: "flex", alignItems: "center", gap: 8, position: "relative", zIndex: 1 }}>
+          Prompt edited since this chat began. Later replies use the edited text.
+          <button onClick={clearChat} style={{ background: "none", border: `1px solid ${t.accent}`, borderRadius: 4, color: t.accent, cursor: "pointer", padding: "0 6px", fontSize: "0.62rem" }}>Restart</button>
+        </div>
+      )}
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10, position: "relative", zIndex: 1 }}>
         {msgs.length === 0 && (
           <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 4, color: t.textFaint }}>

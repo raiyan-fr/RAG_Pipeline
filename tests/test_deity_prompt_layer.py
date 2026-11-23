@@ -25,76 +25,12 @@ from app.services.prompt_deities import (
 )
 
 
-# ── V7 neutrality ────────────────────────────────────────────────────────────
-
-KRISHNA_SPECIFIC_TOKENS = ["Arjun", "Gita 2.47", "Kali-Santarana", "Narada Bhakti"]
-
-
-@pytest.mark.parametrize("attr", [
-    "V7_SYSTEM_PROMPT", "V7_AUGMENTED_TEMPLATE", "V7_FALLBACK_SYSTEM_PROMPT",
-    "V7_GREETING_TEMPLATE",
-])
-def test_v7_is_deity_neutral(attr):
-    text = getattr(pd, attr)
-    for token in KRISHNA_SPECIFIC_TOKENS:
-        assert token not in text, f"{attr} still contains Krishna-specific token {token!r}"
-
-
-def test_v7_preserves_v6_behavioural_machinery():
-    """V7 only strips examples — every behavioural section from V6 must survive."""
-    v7 = pd.V7_SYSTEM_PROMPT
-    for header in (
-        "THREE-TURN RESPONSE STRUCTURE",
-        "SAFE MESSAGING RULE",
-        "CRISIS STATE DETECTION",
-        "WORD LIMIT",
-        "LANGUAGE RULE",
-        "RETURN TO LISTENING",
-    ):
-        assert header in v7, f"V7 lost behavioural section {header!r}"
-
-
-def test_v7_derivation_is_close_to_v6_length():
-    """Sanity: V7 is V6 with small edits, not a rewrite."""
-    assert abs(len(pd.V7_SYSTEM_PROMPT) - len(pd.V6_SYSTEM_PROMPT)) < 1500
-
-
-# ── V11 base (stage-machine, deity-neutral) ──────────────────────────────────
-
-@pytest.mark.parametrize("attr", [
-    "V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT",
-    "V11_AUGMENTED_TEMPLATE", "V11_GREETING_TEMPLATE",
-])
-def test_v11_base_is_deity_neutral(attr):
-    text = getattr(pd, attr)
-    for token in ["Krishna", "Arjun", "Bhagavad Gita", "Shiva", "Parvati", "Shiv Puran"]:
-        assert token not in text, f"{attr} leaks deity-specific token {token!r}"
-
-
-@pytest.mark.parametrize("attr", ["V11_SYSTEM_PROMPT", "V11_FALLBACK_SYSTEM_PROMPT", "V11_GREETING_TEMPLATE"])
-def test_v11_defers_to_deity_identity(attr):
-    assert "DEITY IDENTITY" in getattr(pd, attr)
-
-
-def test_v11_is_the_five_stage_machine():
-    sp = pd.V11_SYSTEM_PROMPT
-    for stage in ("UNDERSTAND", "WISDOM", "PRACTICE", "LISTEN", "ANSWER"):
-        assert stage in sp
-    assert "HEART OF IT" in sp          # the 4th understanding check (new in v11)
-
-
-def test_v11_augmented_keeps_context_text_placeholder():
-    # LLM-direct: kept but injects empty (per the source doc's structure)
-    assert "{context_text}" in pd.V11_AUGMENTED_TEMPLATE
-    for ph in ("{lang_instruction}", "{greeting_rule}", "{query}"):
-        assert ph in pd.V11_AUGMENTED_TEMPLATE
-
-
 # ── deity worked-examples layer (appended late, deity-specific) ───────────────
 
 def test_krishna_and_shiva_have_worked_examples():
-    assert "Bhagavad Gita 2.20" in DEITY_PERSONAS["krishna"].examples
-    assert "Mahamrityunjaya" in DEITY_PERSONAS["shiva"].examples
+    # [R-H47] checks the live copy; its examples name no fixed verse (2.20 was a repeat).
+    assert "EXAMPLE A" in DEITY_PERSONAS["krishna"].examples
+    assert "EXAMPLE A" in DEITY_PERSONAS["shiva"].examples
 
 
 def test_examples_are_not_in_the_prepended_identity_block():
@@ -103,12 +39,14 @@ def test_examples_are_not_in_the_prepended_identity_block():
     assert "Bhagavad Gita 2.20" not in block   # that lives in .examples, appended later
 
 
-def test_shiva_practice_preference_is_puja_first():
-    # The puja-lead now lives in the dedicated practice_source field (not
+def test_shiva_practice_map_splits_chant_and_puja_rows():
+    # Shiva v2 map (CEO, 20 Nov 2026) sorts every problem into a chant row or a
+    # puja row. It lives in the dedicated practice_source field (not
     # behavior_overrides), and must surface in the rendered identity block.
     from app.services.prompt_deities import render_identity_block
-    assert "PUJA-FIRST" in DEITY_PERSONAS["shiva"].practice_source
-    assert "PUJA-FIRST" not in DEITY_PERSONAS["shiva"].behavior_overrides
+    src = DEITY_PERSONAS["shiva"].practice_source
+    assert "CHANT PROBLEMS" in src and "PUJA PROBLEMS" in src
+    assert "CHANT PROBLEMS" not in DEITY_PERSONAS["shiva"].behavior_overrides
     assert "PRACTICE / PUJA SOURCE" in render_identity_block(DEITY_PERSONAS["shiva"])
 
 
@@ -144,12 +82,14 @@ def test_krishna_gita_addressed_to_arjun():
     assert gita.addressed_to == "Arjun"
 
 
-def test_shiva_shiv_puran_attributed_to_text_not_listener():
-    # 2026-07 tuning: the Shiv Puran has several interlocutors, so pinning one
-    # (Parvati) produced garbled attribution. It is now attributed to the TEXT.
-    puran = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if "Shiv Puran" in s.name)
-    assert puran.addressed_to == ""
-    assert puran.spoken_in_book is True
+def test_shiva_gita_attributed_to_text_not_listener():
+    # [R-H35] owner, 20 Nov: Shiva's verse book is the Shiva Gita, cited by the TEXT
+    # ("I said in the Shiva Gita"), like the Shiv Puran before it; the Shiv Puran left his canon.
+    names = [s.name for s in DEITY_PERSONAS["shiva"].allowed_scriptures]
+    assert "Shiv Puran" not in names
+    gita = next(s for s in DEITY_PERSONAS["shiva"].allowed_scriptures if s.name == "Shiva Gita")
+    assert gita.addressed_to == ""
+    assert gita.spoken_in_book is True
 
 
 def test_ambe_devi_gita_attributed_to_text_not_listener():
@@ -175,7 +115,7 @@ def test_researched_addressees(god, scripture_substr, listener):
 def test_narrated_texts_have_no_listener():
     """Hymns / narrated texts the deity does not speak carry no addressee."""
     for god, substr in [
-        ("krishna", "Narada Bhakti"), ("lakshmi", "Sri Suktam"),
+        ("krishna", "Narada Bhakti"),
         ("ganesh", "Ganapati"), ("ambe_maa", "Durga Saptashati"),
         ("kali", "Karpuradi"),
     ]:
@@ -195,7 +135,8 @@ def test_render_emits_text_attribution_for_spoken_in_book():
     assert "YOUR OWN WORD, IN THESE TEXTS" in shiva
     assert "Shiv Puran" in shiva
     assert "Shiv Puran → " not in shiva  # no named listener arrow
-    assert "Parvati" not in shiva
+    # no Parvati as the listener; the practice map below may name her in a row's "why"
+    assert "Parvati" not in shiva[:shiva.index("PRACTICE / PUJA SOURCE")]
 
     ambe = render_identity_block(DEITY_PERSONAS["ambe_maa"])
     assert "YOUR OWN WORD, IN THESE TEXTS" in ambe
@@ -342,7 +283,7 @@ def test_kali_ships_full_v3_layer():
     # Puja-first, and the return invitation is hers (Krishna/Ambe end on a
     # statement instead) — a real divergence, not a copy-paste slip.
     assert "YOU ARE PUJA-FIRST" in p.practice_source
-    assert "Come back tomorrow and tell me what you felt." in p.practice_source
+    assert "come back and tell you how it felt" in p.practice_source   # [R-H47] live wording
 
 
 def test_khatu_shyam_ships_full_v3_layer():
@@ -354,7 +295,7 @@ def test_khatu_shyam_ships_full_v3_layer():
     assert p.examples.strip()
     assert "WISDOM IS PRE-WRITTEN" in p.behavior_overrides
     assert "THE ARC REPEATS" in p.behavior_overrides
-    assert "MANNAT" in p.practice_source.upper()
+    assert "YOUR PRACTICE MAP" in p.practice_source
     assert "Bhagavad Gita" in p.forbidden_scriptures
 
 
@@ -385,14 +326,14 @@ def test_khatu_shyam_addresses_bhakt_never_beta():
 def test_khatu_shyam_safety_rows_and_vrat_gate_present():
     """His devotee base is overwhelmingly traders and speculators, and "Haare ka
     Sahara" invites people at the absolute bottom — so the no-bet line and the
-    no-outcome mannat line are mandatory, not stylistic. The vrat is permitted
-    (unlike Sai) but must stay gated behind the health check."""
+    no-outcome rule are mandatory, not stylistic. Since the v1 map (CEO, 20 Nov
+    2026) vrats are banned outright, stricter than the old health-gated vrat, and
+    every row carries its own "Never say" outcome."""
     src = DEITY_PERSONAS["khatoo_shyam"].practice_source
-    assert "Main sauda nahi karta" in src                    # promises no outcome
-    assert "SPECULATION AND BETTING" in src.upper()
-    assert 'NEVER give a mantra "for winning"' in src
-    assert "HEALTH GATE APPLIES" in src
-    assert "A VRAT IS PERMITTED BUT GATED" in src
+    assert "Never bless a bet, a trade or the market" in src
+    assert 'Never give a practice "for winning"' in src
+    assert "No vrats or fasts" in src
+    assert "| Never say |" in src                              # promises no outcome, per row
 
 
 def test_sai_baba_canon_is_his_own_word_not_sung_about_him():

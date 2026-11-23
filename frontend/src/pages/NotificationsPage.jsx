@@ -259,7 +259,7 @@ export default function NotificationsPage() {
       const res = await api.sendBroadcast(title.trim(), body.trim(), route, testUid.trim(), audience);
       setToast({
         message: res.test
-          ? `TEST send delivered to ${res.sent} device${res.sent === 1 ? "" : "s"} of that uid`
+          ? `TEST send delivered to ${res.sent} device${res.sent === 1 ? "" : "s"} of that account`
           : `Broadcast sent to ${res.sent} device${res.sent === 1 ? "" : "s"}`,
         type: "success",
       });
@@ -461,9 +461,9 @@ export default function NotificationsPage() {
             </div>
 
             <div>
-              <div style={label}>Test send — deliver ONLY to this uid (leave empty for real broadcast)</div>
+              <div style={label}>Test send — deliver ONLY to this account: Firebase uid or phone number (leave empty for real broadcast)</div>
               <input value={testUid} onChange={e => setTestUid(e.target.value)}
-                placeholder="Firebase uid of your test account — always test first!"
+                placeholder="uid or phone (9876543210) of your test account — always test first!"
                 style={{ ...inp, maxWidth: 420, borderColor: testUid.trim() ? "rgba(61,189,111,0.4)" : undefined }} />
             </div>
 

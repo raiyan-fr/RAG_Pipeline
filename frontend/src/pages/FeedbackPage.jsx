@@ -12,6 +12,9 @@ import { I } from "../lib/icons.jsx";
 import { Btn, Badge, Toast, Toggle } from "../components/primitives.jsx";
 import { api } from "../lib/api.js";
 
+// The in-app pop-up's rating (rag #191).
+const RATINGS = { 1: "Bad", 2: "Okay", 3: "Good", 4: "Love it" };
+
 const STATUS_TABS = [
   { id: "all",   label: "All"    },
   { id: "new",   label: "New"    },
@@ -176,7 +179,7 @@ export default function FeedbackPage() {
             }}>
               <span>When</span>
               <span>Phone / User</span>
-              <span>Message</span>
+              <span>Feedback</span>
               <span>Screen · Ver</span>
               <span style={{ textAlign: "center" }}>Noted</span>
               <span style={{ textAlign: "center" }}>Fixed</span>
@@ -204,10 +207,19 @@ export default function FeedbackPage() {
                   </span>
                 </div>
 
-                {/* Message body — full-width, wraps naturally */}
-                <span style={{ color: t.textSoft, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {/* Message body — full-width, wraps naturally; pop-up answers under it */}
+                <div style={{ color: t.textSoft, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                   {it.message}
-                </span>
+                  {(it.rating || it.recommend) && (
+                    <div style={{ color: t.text, fontWeight: 600, fontSize: "0.76rem" }}>
+                      {[it.rating && RATINGS[it.rating], it.recommend && `Recommend: ${it.recommend}`,
+                        it.day && `day ${it.day}`].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                  {[["Liked", it.liked], ["Didn't like", it.disliked], ["Add", it.to_add]]
+                    .filter(([, v]) => v)
+                    .map(([k, v]) => <div key={k}><span style={{ color: t.textMuted }}>{k}: </span>{v}</div>)}
+                </div>
 
                 {/* Screen · App version · Platform */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: "0.7rem" }}>

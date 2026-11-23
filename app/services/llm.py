@@ -43,7 +43,8 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, verse_check
+from app.services import (astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, practice_days, safety,
+                          verse_check)
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -321,6 +322,7 @@ _GENDER_RULE = (
 from app.services.prompt_deities import (  # noqa: E402
     DEITY_PERSONAS as _DEITY_PERSONAS,
     DEFAULT_PERSONA as _DEFAULT_PERSONA,
+    normalize_god_key as _normalize_god_key,
     render_identity_block as _render_identity_block,
     resolve_persona as _resolve_persona,
 )
@@ -403,6 +405,17 @@ _CITATION_ALIASES: dict[str, tuple[str, ...]] = {
     # Ganesh's Gita. Deliberately NO bare "gita"/"गीता": his Gita echoes the Bhagavad Gita, so only
     # "Ganesh Gita" forms may pass, or a Bhagavad Gita quote in his voice would survive the sanitizer.
     "ganesh gita": ("ganesh geeta", "ganesha gita", "गणेश गीता", "गणेशगीता"),
+    # [R-H35] Shiva's verse book. Same rule as Ganesh: no bare "gita"/"गीता", or a Bhagavad Gita
+    # quote in his voice would pass. "शिव गीता" also covers "श्री शिव गीता".
+    "shiva gita": ("shiv gita", "shiva geeta", "shiv geeta", "शिव गीता", "शिवगीता"),
+    # [R-H51] Kali's book (title "Devi Mahatmya" on the live and the v2 books). Her canon name
+    # adds "(Durga Saptashati)", and in Hindi she writes "— देवी महात्म्य 12.29" (dropped live,
+    # 21 Nov). "सप्तशती" covers every Saptashati spelling. No bare "माहात्म्य": Shiva, Ganga,
+    # Gita all have a "Mahatmya", and those must not pass in her voice.
+    "devi mahatmya": (
+        "saptashati", "saptshati", "सप्तशती",
+        "देवी माहात्म्य", "देवीमाहात्म्य", "देवी महात्म्य", "देवीमहात्म्य",
+    ),
 }
 
 
@@ -463,6 +476,11 @@ def build_allowed_citation_titles(chunks, god: str | None = None) -> set[str]:
             if name:
                 allowed.add(name)
                 allowed.update(_CITATION_ALIASES.get(name, ()))
+        # [R-H78] Khatu's credit lines are written by khatu_teachings.fix_reply after it checks the
+        # quote is one of his 40 teachings. "Khatu Shyam katha" left his canon when canon moved to
+        # Firestore (R-H47, 19 Nov), so the sanitizer cut his KATHA quotes after sending.
+        if _normalize_god_key(god) == "khatoo_shyam":
+            allowed.update(khatu_teachings.CREDIT_LABELS)
     return allowed
 
 
@@ -696,8 +714,11 @@ def _sanitize_response_conduct(text: str) -> str:
     return result
 
 
-# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७".
-_CITATION_VERSE_NUM_RE = re.compile(r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+\s*$")
+# Chapter.verse number on a citation line, e.g. " 2.47" / " 2-47" / " २.४७", or a range
+# " 11.50-51" / " 5.14-16" (Kali's Saptashati numbers, Sundarkand ids [R-H51]).
+_CITATION_VERSE_NUM_RE = re.compile(
+    r"\s*[\d०-९]+\s*[.:\-]\s*[\d०-९]+(?:\s*[-–]\s*[\d०-९]+)?\s*$"
+)
 
 
 def _strip_citation_verse_numbers(text: str) -> str:
@@ -911,9 +932,22 @@ def _facts_block(facts: list[dict]) -> str:
             "say now; never list these back, never say you have notes): " + lines)
 
 
+_HINDI_DAYS = [("Somvaar", "सोमवार"), ("Mangalvaar", "मंगलवार"), ("Budhvaar", "बुधवार"), ("Guruvaar", "गुरुवार"),
+               ("Shukravaar", "शुक्रवार"), ("Shanivaar", "शनिवार"), ("Ravivaar", "रविवार")]
+
+
+def _day_names(d: "_dt.datetime") -> str:
+    return f"{d:%A} ({', '.join(_HINDI_DAYS[d.weekday()])})"
+
+
 def _date_line(now: "_dt.datetime") -> str:
-    """Follow-ups like "how did the interview go?" need today's date."""
-    return f"TODAY: {now.astimezone(_IST):%A, %d %B %Y, %I:%M %p} (India time)."
+    """Follow-ups like "how did the interview go?" need today's date. [R-H81] Tomorrow and the
+    Hindi day names too: with only "TODAY: Monday" the god said "kal Somvaar" on a Monday."""
+    t = now.astimezone(_IST)
+    tm = t + _dt.timedelta(days=1)
+    return (f"TODAY: {_day_names(t)}, {t:%d %B %Y, %I:%M %p} (India time). "
+            f"TOMORROW: {_day_names(tm)}, {tm.day} {tm:%B}. "
+            "Say aaj, kal or a weekday only as these lines give it; never work out a day yourself.")
 
 
 def _memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datetime") -> str:
@@ -1306,6 +1340,23 @@ def _v22_guard_text(text: str, patterns: list[re.Pattern]) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
 
 
+def _verse_check_label(report: dict) -> str:
+    """The turn log's verse_check ([R-H11]): none | failed (no verse found in the
+    passages) | verified | unverifiable (only Sanskrit the passages cannot show)."""
+    if not report["blocks"]:
+        return "none"
+    if report["removed"] and not report["kept"]:
+        return "failed"
+    return "verified" if report["kept"] > report.get("unverifiable", 0) else "unverifiable"
+
+
+def _record_quoted(stage_result: dict, report: dict, chunks) -> None:
+    """[R-M20] the chunk the verse was copied from (chat.py saves it as quoted_ids)."""
+    i = report.get("quoted_index")
+    if i is not None and chunks and i < len(chunks):
+        stage_result["quoted_chunk_id"] = chunks[i].chunk_id
+
+
 _V22_VERSE_RETRY_NOTE = (
     "\n\n[YOUR LAST TRY QUOTED A VERSE THAT IS NOT IN THE CONTEXT PASSAGES. Write this reply "
     "again. The verse must be copied word for word from ONE of the CONTEXT passages above, the "
@@ -1453,10 +1504,12 @@ _V20_PRACTICE_LANG_NOTE: dict[str, str] = {
           "words, in Devanagari. Not one English sentence anywhere in this reply.]",
 }
 # V16 practice offer, appended by code after an OFFER reply (same line as Companion).
+# Aryaman (CEO) 23 Nov: "puja or chant" — what the map gives (chants, home pujas; pandit
+# pujas only while booking works, rag #219). Direct, so the person knows what comes next.
 _LIGHT_OFFER_LINES: dict[str, str] = {
-    "en": "Would you like a practice to help with this?",
-    "hi-en": "Kya main iske liye ek upay bataun?",
-    "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+    "en": "Would you like a puja or a chant to help you with this?",
+    "hi-en": "Kya main iske liye ek puja ya mantra bataun?",
+    "hi": "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
 }
 
 _NO_QUESTION_NOTE = (
@@ -1899,9 +1952,9 @@ _COMPANION_FIXED_LINES: dict[str, dict[str, str]] = {
         "hi": "पहले मुझे बताओ, हुआ क्या है?",
     },
     chat_flow.C_TALK_OFFER: {
-        "en": "Would you like a practice to help with this?",
-        "hi-en": "Kya main iske liye ek upay bataun?",
-        "hi": "क्या मैं इसके लिए एक उपाय बताऊँ?",
+        "en": "Would you like a puja or a chant to help you with this?",
+        "hi-en": "Kya main iske liye ek puja ya mantra bataun?",
+        "hi": "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
     },
 }
 
@@ -1932,28 +1985,28 @@ def _companion_fixed_line(stage: str | None, language: str) -> str:
 # questions to copy the STYLE from. Spec: "V20 Flow Spec v1 (2026-10-08)".
 _V20_OFFER_LINES: dict[str, list[str]] = {
     "en": [
-        "Would you like a practice to help with this?",
-        "There is something you can do each day for this. Shall I tell you?",
-        "Shall I give you a small practice for this?",
+        "Would you like a puja or a chant to help you with this?",
+        "There is a puja or a chant that can help with this. Shall I tell you?",
+        "Shall I give you a puja or a chant for this?",
     ],
     "hi-en": [
-        "Kya main iske liye ek upay bataun?",
-        "Iske liye roz karne ki ek cheez hai. Bataun?",
-        "Ek chhota sa upay bataun iske liye?",
+        "Kya main iske liye ek puja ya mantra bataun?",
+        "Iske liye ek puja ya mantra hai jo madad karega. Bataun?",
+        "Iske liye ek puja ya mantra bataun?",
     ],
     "hi": [
-        "क्या मैं इसके लिए एक उपाय बताऊँ?",
-        "इसके लिए रोज़ करने की एक चीज़ है। बताऊँ?",
-        "इसके लिए एक छोटा-सा उपाय बताऊँ?",
+        "क्या मैं इसके लिए एक पूजा या मंत्र बताऊँ?",
+        "इसके लिए एक पूजा या मंत्र है जो मदद करेगा। बताऊँ?",
+        "इसके लिए एक पूजा या मंत्र बताऊँ?",
     ],
 }
 
 # V21: said by code before the offer is repeated to someone unsure. Neutral on
 # purpose — the practice itself (a chant, water, a vrat…) is chosen later by the Map.
 _V21_OFFER_EXPLAIN: dict[str, str] = {
-    "en": "It is a simple practice for this, something small you can do yourself at home.",
-    "hi-en": "Yeh iske liye ek simple sa upay hai, jo tum ghar par khud kar sakte ho.",
-    "hi": "यह इसके लिए एक सरल-सा उपाय है, जो तुम घर पर ख़ुद कर सकते हो।",
+    "en": "It is a simple puja or chant that can help with this.",
+    "hi-en": "Yeh iske liye ek simple puja ya mantra hai jo madad karega.",
+    "hi": "यह इसके लिए एक सरल पूजा या मंत्र है जो मदद करेगा।",
 }
 
 # Each V20 step note says only WHAT this reply must do. HOW it sounds — the
@@ -2459,6 +2512,8 @@ def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = Fals
               ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
+    if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+        return ""                              # [R-H69] its note goes last, in generate_stream
     note = _v25_note(base, ret)
     if note is not None:                       # V25 return chat: one of its three new steps
         return note
@@ -2792,7 +2847,14 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
             "greeting_template": prof.get("greeting_template") or _FALLBACK_GREETING_TEMPLATE,
         }
     except Exception as exc:
-        logger.warning("profile_load_failed_using_fallback", error=str(exc))
+        # [R-H43] The code snapshot of the live profile comes first, under its own id,
+        # so the live chat flow keeps running; the old constants only without one.
+        from app.services import prompt_snapshot  # noqa: PLC0415
+        snap = prompt_snapshot.load_profile()
+        logger.warning("profile_load_failed_using_fallback", error=str(exc),
+                       fallback=snap["id"] if snap else "constants")
+        if snap:
+            return {"id": snap["id"], **{f: snap[f] for f in prompt_snapshot.PROFILE_FIELDS}}
         return {
             "id": "fallback",
             "system_prompt": _FALLBACK_SYSTEM_PROMPT,
@@ -2801,27 +2863,28 @@ async def _load_active_profile(user_tier: str = "all") -> dict[str, str]:
         }
 
 
-async def _load_deity_persona(god: str | None, version: str | None = None):
-    """Resolve the deity layer: the prompt_deities code persona overlaid with any
-    admin persona edits stored in Firestore (deity_profile_service). Returns
-    (persona, effective_known). Silent fallback to the pure code persona if
-    Firestore is unreachable — the code layer is always a safe default."""
+async def _load_deity_persona(god: str | None):
+    """Resolve the deity layer: the god's one record, deity_mappings/{god} ([R-H47]),
+    laid on the code persona (built from the code copy). Returns (persona,
+    effective_known). If Firestore is unreachable the code copy answers alone."""
     persona, code_known = _resolve_persona(god)
+    # [R-H43] The code copy of the live persona: used when Firestore cannot answer.
+    from app.services import prompt_snapshot  # noqa: PLC0415
+    from app.services.prompt_deities import normalize_god_key  # noqa: PLC0415
+    copy = prompt_snapshot.load_personas().get(normalize_god_key(god) or "")
     try:
         from app.dependencies import get_firestore_client  # noqa: PLC0415
         from app.services import deity_profile_service       # noqa: PLC0415
 
         db = get_firestore_client()
-        persona, overridden = await deity_profile_service.overlay_persona(db, god, persona)
-        if version:
-            # V22 reads its own copy of each god file on top (deity_profile_service),
-            # so editing it never changes what live V20/V21 users get.
-            persona, v_over = await deity_profile_service.overlay_persona(
-                db, god, persona, version=version)
-            overridden = overridden or v_over
+        persona, overridden = await deity_profile_service.overlay_persona(db, god, persona, fallback=copy)
         return persona, (code_known or overridden)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc))
+        logger.warning("deity_layer_overlay_failed_using_code", god=god, error=str(exc), copy=bool(copy))
+        if copy:
+            from app.services import deity_profile_service  # noqa: PLC0415
+            persona, overridden = deity_profile_service.overlay_from_record(persona, copy)
+            return persona, (code_known or overridden)
         return persona, code_known
 
 
@@ -2899,6 +2962,9 @@ class LLMService:
                 ref += f" Ch.{chapter}"
             if verse:
                 ref += f" v.{verse}"
+            # [R-H51] who speaks it, when it isn't the god (Kali's hymns sung TO her); set per unit
+            if voice := chunk.metadata.get("voice"):
+                ref += f" ({voice})"
             # Mark the top-ranked passage as MOST RELEVANT (for grounding a quote
             # when one is actually warranted) — deliberately NOT "prioritise this
             # for quoting", which nudged the model to quote prematurely during the
@@ -3471,6 +3537,11 @@ class LLMService:
         only the practice step reads the Practice Map. Pure code, the same decision
         generate_stream uses, so the two always agree. None = not V23, or a greeting /
         safety turn (no step)."""
+        # [R-H69] A level-2 turn or the crisis hold: care, before anything else (no verse, no
+        # practice, no search). On older flows the hold keeps OPEN, as before.
+        care = chat_flow.care_stage(history)
+        if care and (v20_plan or {}).get("profile") in _V23_FLOW_PROFILES:
+            return care
         ret = (v20_plan or {}).get("ret")
         if ((v20_plan or {}).get("profile") in _RETURN_CHAT_PROFILES and ret and ret.get("mode") == "return"
                 and ret.get("stage") and not chat_flow.is_safety_signal(query)):
@@ -3701,6 +3772,9 @@ class LLMService:
         flow_profile_id: str | None = None,
         v20_plan: dict | None = None,
         birth_frame: dict | None = None,
+        verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
+        verse_stream: bool = False,  # [R-H18] stream the verse reply (its search used verse-level books)
+        practice_lang: bool = False,  # the practice step gets the practice map in the chat's language
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
         #   panel's test/preview chat). Takes precedence over everything.
@@ -3825,20 +3899,21 @@ class LLMService:
         # Layer the per-deity identity ON TOP of the deity-neutral base engine.
         # The identity/canon block is prepended EARLY (models weight early text as
         # identity); any per-deity behaviour override is appended LATE (recency)
-        # below. The persona = the prompt_deities code default overlaid with any
-        # admin edits from Firestore (deity_profile_service). Alias normalisation +
+        # below. The persona = the god's one Firestore record (deity_mappings, [R-H47])
+        # laid on the code copy (deity_profile_service). Alias normalisation +
         # unknown-god fallback live in prompt_deities; an unknown/unset god with no
         # Firestore override resolves to the formless-divine default and is logged
         # so a frontend↔RAG god-id mismatch surfaces instead of going silently
         # generic.
-        persona, god_known = await _load_deity_persona(
-            god, version="v23" if v23_flow else ("v22" if v22_flow else None))
+        persona, god_known = await _load_deity_persona(god)
         if god and not god_known:
             logger.warning("deity_persona_unknown_god_fell_back_to_default", god=god)
         v23_full = self.v23_stage(query, history, v20_plan) if v23_flow else None
         v23_step = chat_flow.base_stage(v23_full)
-        deity_block = (_render_identity_block(persona, verse=v23_step == chat_flow.C_VERSE,
-                                              practice=v23_step == chat_flow.PRACTICE)
+        practice_step = v23_step == chat_flow.PRACTICE
+        deity_block = (_render_identity_block(
+                           persona, verse=v23_step == chat_flow.C_VERSE, practice=practice_step,
+                           lang=_resolve_chat_language(query, history) if practice_step and practice_lang else None)
                        if v23_flow else _render_identity_block(persona))
 
         context_text = self._build_context(context_chunks)
@@ -3899,7 +3974,10 @@ class LLMService:
                            and not chat_flow.is_safety_signal(query))
         if (v20_flow and not history and greeting_bank.has_bank(persona.id) and not v22_returning
                 and not ret
-                and (_is_v20_bare_greeting(query, self._is_simple_greeting(query)) or v22_first_hello)):
+                and (_is_v20_bare_greeting(query, self._is_simple_greeting(query))
+                     # [R-H69] under care (hold / level 2) only a real hello gets a bank line
+                     or (v22_first_hello
+                         and chat_flow.base_stage(v23_full) not in (chat_flow.CARE, chat_flow.HARM_OTHER)))):
             g_lang = chat_lang if chat_lang in ("en", "hi-en", "hi") else "en"
             if _resolve_chat_language(query, history) is None and memory_lang:
                 g_lang = {"en": "en", "hindi": "hi", "hinglish": "hi-en"}.get(memory_lang, g_lang)
@@ -4244,6 +4322,12 @@ class LLMService:
             if (v21_flow and persona.id == "khatoo_shyam"
                     and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
                 step_note = _v21_khatu_verse_note(step_note)
+            if chat_flow.base_stage(stage_used) in (chat_flow.V_PLAN, chat_flow.V_STAY):
+                # [R-H81] after a practice: its exact first day (the push's Day 1), never a guessed "kal"
+                practice = next((r.get("content") or "" for r in reversed(deity_replies)
+                                 if chat_flow.base_stage(r.get("stage")) == chat_flow.PRACTICE), "")
+                if practice:
+                    step_note += practice_days.start_day_note(practice, _dt.datetime.now(_dt.timezone.utc)) or ""
             augmented_query += step_note
             if v24_flow and chat_flow.is_astro_talk(query):
                 augmented_query += _V24_STARS_NOTE      # code adds the STARS rule note, whatever the step
@@ -4379,6 +4463,18 @@ class LLMService:
                 augmented_query = augmented_query.replace(
                     " You may still give a practice from your Practice Map if the moment calls for it.", "")
 
+        # [R-H69] Care (a level-2 turn or the crisis hold) goes LAST, after every other note, so
+        # it wins, and also on turns the old safety word list hears (those get no step note and
+        # left the prompt's Rule 8 to ask "are you thinking of harming yourself?").
+        # Harm to someone else gets its own note the same way (chat 2c).
+        base = chat_flow.base_stage(v23_full)
+        if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+            augmented_query += (safety.harm_note(persona.id) if base == chat_flow.HARM_OTHER else
+                                safety.care_note(persona.id,
+                                                 give_number=chat_flow.stage_suffix(v23_full) != "held"))
+            if stage_result is not None:
+                stage_result["stage"] = v23_full
+
         messages = self._build_history(history)
         messages.append({"role": "user", "content": augmented_query})
 
@@ -4447,11 +4543,14 @@ class LLMService:
             and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
         )
         # V22: every god's verse reply is held whole and checked against the passages
-        # the search returned (verse_check) before the user sees it.
-        verse_hold = bool(
+        # the search returned (verse_check) before the user sees it. [R-H18] With
+        # verse_stream (the route sets it only when the search used the god's verse-level
+        # books) it streams through the line guards instead and is checked after.
+        verse_turn = bool(
             v22_flow and not khatu_hold
             and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE
         )
+        verse_hold = verse_turn and not verse_stream
         if khatu_hold or verse_hold:
             v20_state["held"] = []
 
@@ -4640,14 +4739,19 @@ class LLMService:
             if khatu_hold and v20_state["held"]:
                 checked, report = khatu_teachings.fix_reply("".join(v20_state["held"]), chat_lang)
                 logger.info("v21_khatu_quote", result=report)
+                cid = khatu_teachings.quoted_chunk_id(report, context_chunks)   # [R-M53]
+                if stage_result is not None and cid:
+                    stage_result["quoted_chunk_id"] = cid
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns) if v22_flow else checked]
             if verse_hold and v20_state["held"]:
                 passages = [c.text for c in (context_chunks or [])]
                 original = "".join(v20_state["held"])
                 checked, report = verse_check.check_reply(original, passages)
-                if report["removed"] and not report["kept"] and passages:
+                retried = False
+                if verse_retry and report["removed"] and not report["kept"] and passages:
                     # The verse was not in the passages (quoted from memory). Ask once
                     # more, in this same reply, for a verse copied from the passages.
+                    retried = True
                     retry = ""
                     try:
                         async for d in self._provider_stream_with_fallback(
@@ -4672,6 +4776,12 @@ class LLMService:
                     checked = original
                     report = dict(report, kept_unverified=True)
                 logger.info("v22_verse_check", god=persona.id, result=report)
+                if stage_result is not None:
+                    # [R-H11] for the turn log: did a second model call run, and what
+                    # did the check find in the end.
+                    stage_result["verse_retried"] = retried
+                    stage_result["verse_check"] = _verse_check_label(report)
+                    _record_quoted(stage_result, report, context_chunks)
                 v20_state["held"] = [_v22_guard_text(checked, v20_patterns)]
             # V20: a question line still held at the end is the reply's one question.
             if v20_state["held"] is not None:
@@ -4684,6 +4794,16 @@ class LLMService:
                 token_count += 1
                 emitted_text += tail
                 yield tail
+            if verse_turn and verse_stream:
+                # [R-H18] already shown: the check only says whether the quote was in the
+                # passages (a miss is logged, never retried or cut).
+                _, report = verse_check.check_reply(emitted_text, [c.text for c in (context_chunks or [])])
+                logger.info("v22_verse_check", god=persona.id, result=report, streamed=True)
+                if stage_result is not None:
+                    stage_result["verse_retried"] = False
+                    stage_result["verse_check"] = _verse_check_label(report)
+                    stage_result["verse_streamed"] = True
+                    _record_quoted(stage_result, report, context_chunks)
             # V20: a guard cut the closing question (or the model forgot it) — add one.
             v20_q = (_v20_fallback_question(
                 stage_used, chat_lang, emitted_text,

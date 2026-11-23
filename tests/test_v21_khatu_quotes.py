@@ -86,3 +86,55 @@ async def test_v21_khatu_reply_gets_the_right_credit():
 async def test_v20_and_other_gods_unchanged(profile, god):
     out = await _verse_turn(_REPLY, profile, god)
     assert "(katha)" not in out
+
+
+# [R-M53] Khatu's verse turn takes khatu_teachings.fix_reply, not verse_check, so it never
+# recorded which passage he quoted (`quoted_ids`), and "skip what this person already got"
+# (R-H21) could never work for him. The kept teaching's number names the passage: block
+# "13" in the one-passage-per-teaching books (R-M65), "a13"/"b13" in today's book.
+def _kb_chunks(blocks):
+    from app.models.document import DocumentChunk
+    return [DocumentChunk(chunk_id=f"c-{b}", doc_id="d", text="t", language="mul", chunk_index=i,
+                          char_start=0, char_end=1, metadata={"block": b, "title": "Skanda Puran"})
+            for i, b in enumerate(blocks)]
+
+
+async def _khatu_turn(reply, chunks):
+    svc = _service([ScriptedProvider("gemini", reply)], glm_languages=())
+    sr: dict = {}
+    orig = chat_flow.decide_v20_stage
+    chat_flow.decide_v20_stage = lambda *a, **k: chat_flow.C_VERSE
+    try:
+        async for _ in svc.generate_stream(
+                "meri wife se kal raat ladai hui", chunks, [{"role": "user", "content": "Jai shree shyam"},
+                                                            {"role": "assistant", "content": "Bol, kya baat hai?"}],
+                "hi", system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
+                greeting_template_override="GREET: {query}", flow_profile_id="v21", god="khatoo_shyam",
+                stage_result=sr):
+            pass
+    finally:
+        chat_flow.decide_v20_stage = orig
+    return sr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blocks,expected", [
+    (["7", "13", "2"], "c-13"),           # one passage per teaching
+    (["b7", "a13", "b13"], "c-a13"),      # today's book: the first half that holds #13
+])
+async def test_khatu_records_the_quoted_teaching(blocks, expected):
+    sr = await _khatu_turn(_REPLY, _kb_chunks(blocks))
+    assert sr["quoted_chunk_id"] == expected
+
+
+@pytest.mark.asyncio
+async def test_khatu_invented_quote_records_nothing():
+    invented = "Maine kaha tha —\n> Rishton mein jeet nahi hoti, sirf samajh hoti hai\n> — Skanda Puran\n\nBas."
+    sr = await _khatu_turn(invented, _kb_chunks(["13"]))
+    assert sr.get("quoted_chunk_id") is None
+
+
+@pytest.mark.asyncio
+async def test_khatu_teaching_not_among_the_passages_records_nothing():
+    sr = await _khatu_turn(_REPLY, _kb_chunks(["7", "2"]))
+    assert sr.get("quoted_chunk_id") is None

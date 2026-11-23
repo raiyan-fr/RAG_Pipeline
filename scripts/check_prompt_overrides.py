@@ -11,17 +11,15 @@ Both prompt surfaces are admin-editable from the RAG panel, and in BOTH cases
 Firestore WINS over code at runtime:
 
   1. UNIVERSAL PROMPT — config_profiles/{active}.system_prompt is what every
-     chat turn actually uses. prompt_defaults.V13_SYSTEM_PROMPT is only the
-     SEED. If an admin edited the prompt in the panel, the live text has drifted
-     from code: your code edit does nothing until re-seeded, AND re-seeding with
-     --force silently destroys the panel edit. Both directions are data loss.
+     chat turn actually uses. Its code copy is the snapshot in
+     app/services/prompt_snapshot/ ([R-H43]), refreshed by scripts/snapshot_prompts.py
+     and used only when Firestore cannot answer. A panel edit since the last
+     snapshot shows here as DRIFTED: run the snapshot script and commit.
 
-  2. DEITY PERSONAS — deity_mappings/{god} overlays code personas PER FIELD
-     (see deity_profile_service). A field edited in the panel (personality,
-     examples, practice_source, identity, format_example, behavior_overrides)
-     permanently shadows prompt_deities.py for that deity. Editing the code
-     field changes nothing for that god, with no error and no warning — the
-     deity just keeps its old behaviour while every other deity changes.
+  2. DEITY PERSONAS — deity_mappings/{god} holds each god's whole persona
+     ([R-H47]: text, scripture canon, and since 19 Nov 2026 the old v23 god
+     files too). Code holds only its copy, prompt_snapshot/personas.json. A
+     panel edit since the last snapshot shows here: run the snapshot script.
 
 Run this BEFORE editing, so you know which surface to edit, and AFTER seeding,
 to confirm the change actually landed.
@@ -61,12 +59,7 @@ async def _run(project: str, database: str, verbose: bool) -> int:
     from google.cloud.firestore_v1 import AsyncClient  # noqa: PLC0415
 
     from app.services import deity_profile_service  # noqa: PLC0415
-    from app.services.prompt_defaults import (  # noqa: PLC0415
-        V13_AUGMENTED_TEMPLATE,
-        V13_GREETING_TEMPLATE,
-        V13_SYSTEM_PROMPT,
-    )
-    from app.services.prompt_deities import DEITY_PERSONAS  # noqa: PLC0415
+    from app.services import prompt_snapshot  # noqa: PLC0415
 
     db = AsyncClient(project=project, database=database)
     drift = False
@@ -85,51 +78,49 @@ async def _run(project: str, database: str, verbose: bool) -> int:
             drift = True
         else:
             rec = doc.to_dict() or {}
-            code = {
-                "system_prompt": V13_SYSTEM_PROMPT,
-                "augmented_query_template": V13_AUGMENTED_TEMPLATE,
-                "greeting_template": V13_GREETING_TEMPLATE,
-            }
+            # [R-H43] Compare with the code snapshot of the live profile
+            # (app/services/prompt_snapshot), not with V13 as before.
+            snap = prompt_snapshot.load_profile()
+            drifted = prompt_snapshot.profile_drift(profile_id, rec, snap)
             print(f"  active profile: {profile_id}")
-            for field, code_text in code.items():
-                live_text = rec.get(field) or ""
-                if live_text == code_text:
-                    print(f"    {field:26s} in sync with code")
+            if drifted is None:
+                drift = True
+                print(f"    no code snapshot of {profile_id} "
+                      f"(snapshot is of {snap.get('id') if snap else 'nothing'}) -> run scripts/snapshot_prompts.py")
+            for field in prompt_snapshot.PROFILE_FIELDS:
+                if drifted is None:
+                    break
+                live_text, code_text = rec.get(field) or "", snap.get(field) or ""
+                if field not in drifted:
+                    print(f"    {field:26s} in sync with the code snapshot")
                 else:
                     drift = True
                     print(f"    {field:26s} DRIFTED  live={_fingerprint(live_text)} "
-                          f"code={_fingerprint(code_text)} "
+                          f"snapshot={_fingerprint(code_text)} "
                           f"({len(live_text)} vs {len(code_text)} chars)")
-                    print("        -> panel edits are live. Editing code alone changes NOTHING;")
-                    print("           re-seeding with --force DESTROYS the panel edit. Reconcile first.")
+                    print("        -> panel edits since the last snapshot: run scripts/snapshot_prompts.py")
 
-    # ── 2. Deity personas: which fields does Firestore shadow? ───────────────
-    print("\nDEITY PERSONA OVERRIDES (Firestore wins per field)")
-    docs = await db.collection(deity_profile_service.COLLECTION).get()
-    found = False
-    for d in docs:
-        overrides = deity_profile_service.extract_overrides(d.to_dict() or {})
-        if not overrides:
-            continue
-        found = True
+    # ── 2. Deity personas: Firestore is their one home ([R-H43]) ─────────────
+    print("\nDEITY PERSONAS (Firestore deity_mappings is the one home; code copy in prompt_snapshot)")
+    docs = {d.id: d.to_dict() or {} for d in await db.collection(deity_profile_service.COLLECTION).get()}
+    live = {god: deity_profile_service.extract_overrides(rec) for god, rec in docs.items()}
+    live = {god: fields for god, fields in live.items() if fields}
+    behind = prompt_snapshot.persona_drift(live, prompt_snapshot.load_personas())
+    for god, fields in behind.items():
         drift = True
-        known = "" if d.id in DEITY_PERSONAS else "  (Firestore-only deity — no code persona)"
-        print(f"  {d.id}{known}")
-        for field, value in overrides.items():
-            size = len(value) if isinstance(value, str) else len(value)
-            print(f"    - {field}  ({size} chars/items) — code default is IGNORED for this deity")
-            if verbose and isinstance(value, str):
-                head = value.strip().replace("\n", " ")[:160]
-                print(f"        live: {head}...")
-    if not found:
-        print("  none — every deity uses its code persona (prompt_deities.py is the truth)")
+        print(f"  {god}: code copy differs from live in {', '.join(fields)} -> run scripts/snapshot_prompts.py")
+    if not behind:
+        print(f"  {len(live)} gods: code copy in sync with live")
+    if verbose:
+        for god, fields in sorted(live.items()):
+            print(f"  {god}: " + ", ".join(f"{f} ({len(v)})" for f, v in fields.items()))
 
     print()
     if drift:
         print("RESULT: drift found. Code is NOT the whole truth — read the notes above")
         print("        before editing prompts or seeding.")
     else:
-        print("RESULT: clean. Code changes will reach production after a normal seed/deploy.")
+        print("RESULT: clean. Firestore (the live home) and the code copy agree; edit prompts in the panel.")
     return 1 if drift else 0
 
 

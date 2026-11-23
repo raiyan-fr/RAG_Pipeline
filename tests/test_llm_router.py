@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from app.services.llm import LLMService
+from app.services.prompt_deities import DEITY_PERSONAS
 from app.services.providers.base import ChatProvider
 
 
@@ -432,7 +433,9 @@ async def test_krishna_companion_examples_only_on_companion(profile, companion):
     system = gemini.last_system
     assert res["memory"] is True and "fights with wife" in system   # memory on every profile
     assert ("the user will not say what is wrong" in system) is companion
-    assert ("EXAMPLE A: grief, full arc" in system) is not companion
+    # [R-H47] a line only Krishna's (live) worked examples have
+    marker = next(ln for ln in DEITY_PERSONAS["krishna"].examples.splitlines() if ln.startswith("EXAMPLE A"))
+    assert (marker in system) is not companion
 
 
 @pytest.mark.asyncio
@@ -442,9 +445,9 @@ async def test_v16_offer_line_and_hinglish_lock():
         hist += [{"role": "user", "content": u}, {"role": "assistant", "content": "Haan, main sun raha hoon.", "stage": "mood"}]
     hist.insert(0, {"role": "assistant", "content": "Kaise ho?", "stage": "mood"})
     text, sent = await _v16_turn(hist, query="main office mein uski baat kar raha tha")
-    assert text.rstrip().endswith("Kya main iske liye ek upay bataun?")
+    assert text.rstrip().endswith("Kya main iske liye ek puja ya mantra bataun?")
     assert "END THIS REPLY WITH EXACTLY ONE QUESTION" not in sent
-    assert 'written exactly: "Kya main iske liye ek upay bataun?"' in sent
+    assert 'written exactly: "Kya main iske liye ek puja ya mantra bataun?"' in sent
     assert sent.rstrip().endswith("no English sentences.]")
 
 
@@ -555,14 +558,14 @@ class ScriptedProvider(FakeProvider):
 async def test_system_adds_line_never_reaches_the_devotee():
     text = ("Main hoon na tumhare saath.\n\n"
             "[system adds: \"Would you like a practice to help with this?\"]\n\n"
-            "Kya main iske liye ek upay bataun?")
+            "Kya main iske liye ek puja ya mantra bataun?")
     svc = _service([ScriptedProvider("gemini", text)], glm_languages=())
     out = "".join([d async for d in svc.generate_stream(
         "haan din bhar", [], [], "hi",
         system_prompt_override="SYS", augmented_query_template_override="ANSWER: {query}",
         greeting_template_override="GREET: {query}", flow_profile_id="v18")])
     assert "[system adds" not in out
-    assert "Main hoon na tumhare saath." in out and "upay bataun" in out
+    assert "Main hoon na tumhare saath." in out and "puja ya mantra bataun" in out
 
 
 

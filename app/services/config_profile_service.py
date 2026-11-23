@@ -88,9 +88,9 @@ RUNTIME_COLLECTION = "runtime_config"
 ACTIVE_PROFILE_DOC = "active_profile"      # base pointer
 FESTIVAL_PROFILE_DOC = "active_festival"   # festival overlay pointer (optional)
 # Canonical default + fallback everywhere: if the base pointer is unset or
-# dangling, the live base is always v12 (the deity-neutral two-check-gate base;
-# v11 is kept as a rollback profile).
-DEFAULT_PROFILE_ID = "v12"
+# dangling, the live base is the live version, v26 ([R-H43], 18 Nov 2026; was v12).
+# If even that profile is missing, llm.py uses the code snapshot (prompt_snapshot).
+DEFAULT_PROFILE_ID = "v26"
 
 # Short TTL cache (read on every chat turn, changed rarely from Settings/toggle).
 _PROD_CACHE_TTL_SECONDS = 5.0
@@ -180,6 +180,11 @@ async def upsert_profile(
             if sdata.get("type", "base") == record["type"] and sdata.get("active"):
                 await s.reference.update({"active": False, "updated_at": now})
 
+    # [R-H43] Keep the version this save replaces.
+    existing = await db.collection(COLLECTION).document(profile_id).get()
+    if existing.exists:
+        from app.services import prompt_snapshot  # noqa: PLC0415
+        await prompt_snapshot.record_history(db, "profile", profile_id, existing.to_dict() or {})
     await db.collection(COLLECTION).document(profile_id).set(record, merge=True)
     # If this is the production profile, its edited content must go live promptly.
     _invalidate_prod_cache()
@@ -224,7 +229,7 @@ async def resolve_active_profile(
 async def get_production_selection(db: AsyncClient) -> dict[str, Any]:
     """Raw production pointer: {"profile_id", "updated_at", "updated_by"}.
 
-    Defaults to DEFAULT_PROFILE_ID ("v6") when the pointer has never been set.
+    Defaults to DEFAULT_PROFILE_ID when the pointer has never been set.
     """
     doc = await db.collection(RUNTIME_COLLECTION).document(ACTIVE_PROFILE_DOC).get()
     if not doc.exists:
@@ -307,8 +312,8 @@ async def resolve_production_profile(db: AsyncClient) -> Optional[dict[str, Any]
 
     Resolution is deterministic and override-free:
       pointer (runtime_config/active_profile) → that profile
-      → DEFAULT_PROFILE_ID ("v7") if the pointer is unset/dangling
-      → None only if even v7 is missing (llm.py then uses hardcoded V7 fallback).
+      → DEFAULT_PROFILE_ID if the pointer is unset/dangling
+      → None only if even that is missing (llm.py then uses the code snapshot).
     Festival/subscription `active` flags are intentionally NOT consulted — they
     can never override the live prompt.
     """
@@ -330,7 +335,7 @@ async def _resolve_production_uncached(db: AsyncClient) -> Optional[dict[str, An
     if prof:
         return prof
 
-    # Pointer dangles (profile was deleted) → fall back to v4.
+    # Pointer dangles (profile was deleted) → fall back to DEFAULT_PROFILE_ID.
     if pid != DEFAULT_PROFILE_ID:
         logger.warning("production_profile_missing_fell_back", missing=pid, fallback=DEFAULT_PROFILE_ID)
         prof = await get_profile(db, DEFAULT_PROFILE_ID)
