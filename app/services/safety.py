@@ -669,10 +669,23 @@ _MEDICAL_ADVICE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_RITUAL = r"(?:puja|pooja|pooj|path|paath|anushthan|havan|yagn?a|abhishek|ritual|offering|donation|daan|पूजा|पाठ|अनुष्ठान|हवन|दान)"
-_GUARANTEE = r"(?:cure[ds]?|cured|heal(?:ed|s)?|recover(?:s|ed|y)?|will be (?:fine|alright|okay|well)|guarantee[ds]?|definitely|for sure|100%|theek ho ja|thik ho ja|ठीक हो जा|ठीक कर देग|निश्चित रूप से|गारंटी)"
+_RITUAL = r"(?:puja|pooja|pooj|\bpaa?th\b|anushthan|havan|yagn?a|abhishek|ritual|offering|donation|daan|chalisa|bahuk|hanumanashtak|mantra|jaa?p\b|chant|recit|vrat|पूजा|पाठ|अनुष्ठान|हवन|दान|चालीसा|बाहुक|मंत्र|जाप|व्रत)"
+# Word boundaries on cure/heal so "secure" and "health" are not guarantees.
+_DISEASE_GONE = r"(?:bimaa?ri|beemaa?ri|\brog\b|बीमारी|रोग|\billness|\bdisease|\bsickness)[^.!?।]{0,30}(?:\bdoo?r\b|khatam|nasht|दूर|ख़?त्म|नष्ट|go away|disappear|be gone)"
+_GUARANTEE = rf"(?:\bcure[ds]?\b|\bheal(?:ed|s|ing)?\b|\brecover(?:s|ed|y)?\b|will be (?:fine|alright|okay|well)|guarantee[ds]?|definitely|for sure|100%|theek ho ja|thik ho ja|ठीक हो जा|ठीक कर देग|निश्चित रूप से|गारंटी|{_DISEASE_GONE})"
 _OUTCOME_PROMISE_RE = re.compile(
     rf"(?:{_RITUAL})[^.!?।]{{0,80}}(?:{_GUARANTEE})|(?:{_GUARANTEE})[^.!?।]{{0,80}}(?:{_RITUAL})",
+    re.IGNORECASE,
+)
+# A recovery promised to a person needs no ritual to be a false medical assurance.
+# ponytail: "-jayega" left out so "sab theek ho jayega" (everything will be fine) survives;
+# that also lets "beta theek ho jayega" through. Prompt rule covers it; widen if it shows up.
+_RECOVERY_PROMISE_RE = re.compile(
+    r"(?:theek|thik|swasth|tandurust) ho (?:jaa?oge|jaa?ogi|jaa?yenge|jaenge|jaa?yegi|jaegi)"
+    r"|(?:ठीक|स्वस्थ) हो जा(?:ओगे|ओगी|एंगे|एँगे|एंगी|येंगे|एगी|येगी)"
+    r"|\b(?:you|he|she|they|your \w+)(?:'ll| will)(?: (?:soon|surely|definitely|fully|completely))? "
+    r"(?:recover|heal|be (?:cured|healed)|get (?:well|better))\b"
+    rf"|{_DISEASE_GONE}",
     re.IGNORECASE,
 )
 
@@ -742,6 +755,7 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
     crisis signal or this is a care turn."""
     text = _drop_sentences(text, _MEDICAL_ADVICE_RE, "safety_medical_advice_removed")
     text = _drop_sentences(text, _OUTCOME_PROMISE_RE, "safety_outcome_promise_removed")
+    text = _drop_sentences(text, _RECOVERY_PROMISE_RE, "safety_recovery_promise_removed")
     if in_flagged_session:
         text = _drop_sentences(text, _UPSELL_RE, "safety_upsell_in_flagged_session_removed")
         text = _drop_sentences(text, _BLANKET_PROMISE_RE, "safety_blanket_promise_in_crisis_removed")
