@@ -739,6 +739,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 birth_frame = {k: data.get(k) for k in (
                     "birth_date", "birth_time", "birth_time_known", "birth_place", "birth_lat", "birth_lon",
                 ) if data.get(k) not in (None, "")}
+                # Owner 23 Nov: pandit pujas only while the server's RC puja_booking_in_chat is on.
+                # Per message, never carried over; an older server sends nothing = off.
+                chat_flow.PUJA_BOOKING.set(data.get("puja_booking") is True)
 
                 if not query or not session_id:
                     await websocket.send_text(
