@@ -416,9 +416,9 @@ async def run_turn(
                              and chat_flow.base_stage(ret.get("stage")) == chat_flow.C_VERSE)
             retrieval_query = (return_flow.verse_query(ret.get("summary"), query) if ret_verse
                                else build_contextual_query(query, history))
-            # The return chat keeps its own pick (return_flow.pick_verse) on the verse step.
-            chunks = await _timed_retrieve(retrieval_svc, retrieval_query, god, search, scope,
-                                           None if ret_verse else given)
+            # [R-H21] the return chat skips what this person was given too, then keeps its own
+            # pick (return_flow.pick_verse: drops this problem's verses) on the verse step.
+            chunks = await _timed_retrieve(retrieval_svc, retrieval_query, god, search, scope, given)
             if ret_verse:
                 chunks, reused = return_flow.pick_verse(chunks, ret["issue"])
                 if reused:
