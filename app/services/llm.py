@@ -43,7 +43,8 @@ import unicodedata
 from typing import AsyncGenerator, Awaitable, Callable, Optional
 
 from app.models.document import DocumentChunk
-from app.services import astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, safety, verse_check
+from app.services import (astro, astro_text, devotee_profile, greeting_bank, khatu_teachings, practice_days, safety,
+                          verse_check)
 from app.services.language_config import LanguageConfigService
 from app.services.providers.base import ChatProvider
 from app.utils.logging import get_logger
@@ -931,9 +932,22 @@ def _facts_block(facts: list[dict]) -> str:
             "say now; never list these back, never say you have notes): " + lines)
 
 
+_HINDI_DAYS = [("Somvaar", "सोमवार"), ("Mangalvaar", "मंगलवार"), ("Budhvaar", "बुधवार"), ("Guruvaar", "गुरुवार"),
+               ("Shukravaar", "शुक्रवार"), ("Shanivaar", "शनिवार"), ("Ravivaar", "रविवार")]
+
+
+def _day_names(d: "_dt.datetime") -> str:
+    return f"{d:%A} ({', '.join(_HINDI_DAYS[d.weekday()])})"
+
+
 def _date_line(now: "_dt.datetime") -> str:
-    """Follow-ups like "how did the interview go?" need today's date."""
-    return f"TODAY: {now.astimezone(_IST):%A, %d %B %Y, %I:%M %p} (India time)."
+    """Follow-ups like "how did the interview go?" need today's date. [R-H81] Tomorrow and the
+    Hindi day names too: with only "TODAY: Monday" the god said "kal Somvaar" on a Monday."""
+    t = now.astimezone(_IST)
+    tm = t + _dt.timedelta(days=1)
+    return (f"TODAY: {_day_names(t)}, {t:%d %B %Y, %I:%M %p} (India time). "
+            f"TOMORROW: {_day_names(tm)}, {tm.day} {tm:%B}. "
+            "Say aaj, kal or a weekday only as these lines give it; never work out a day yourself.")
 
 
 def _memory_block(memory: str, last_seen: "_dt.datetime | None", now: "_dt.datetime") -> str:
@@ -4308,6 +4322,12 @@ class LLMService:
             if (v21_flow and persona.id == "khatoo_shyam"
                     and chat_flow.base_stage(stage_used) == chat_flow.C_VERSE):
                 step_note = _v21_khatu_verse_note(step_note)
+            if chat_flow.base_stage(stage_used) in (chat_flow.V_PLAN, chat_flow.V_STAY):
+                # [R-H81] after a practice: its exact first day (the push's Day 1), never a guessed "kal"
+                practice = next((r.get("content") or "" for r in reversed(deity_replies)
+                                 if chat_flow.base_stage(r.get("stage")) == chat_flow.PRACTICE), "")
+                if practice:
+                    step_note += practice_days.start_day_note(practice, _dt.datetime.now(_dt.timezone.utc)) or ""
             augmented_query += step_note
             if v24_flow and chat_flow.is_astro_talk(query):
                 augmented_query += _V24_STARS_NOTE      # code adds the STARS rule note, whatever the step
