@@ -51,7 +51,7 @@ def test_curious_what_gets_the_practice_on_v21_only():
 def test_unsure_gets_the_explained_offer_once_then_counts_as_no():
     first = _next("maybe")
     assert first == "c_talk_offer:1x"
-    assert llm._companion_fixed_line(first, "en").startswith("It is a simple puja or chant")
+    assert llm._companion_fixed_line(first, "en").startswith("It is a simple solution or mantra")
     assert "Shall I tell you?" in llm._companion_fixed_line(first, "en")
     assert llm._companion_fixed_line(first, "hi-en").endswith("Bataun?")
     again = _AFTER_OFFER + [{"stage": first, "content": "It is a simple practice… Shall I tell you?"}]
@@ -122,3 +122,15 @@ def test_v20_still_checks():
                {"stage": "v_ask:when", "content": "When did it happen?"}]
     card = {"what": "fight with my wife", "who": "wife", "when": "today", "summary": "x"}
     assert cf.decide_v20_stage(replies, "today", card, "seed") == cf.C_CONFIRM
+
+
+def test_offer_names_a_solution_or_a_mantra_never_a_puja():
+    """Owner 23 Nov: upay = "solution" in English, never "practice" or "chant"; "puja" is kept
+    for when the chat can offer a Tirth puja booking."""
+    lines = [*llm._LIGHT_OFFER_LINES.values(), *llm._V21_OFFER_EXPLAIN.values(),
+             *(t for ls in llm._V20_OFFER_LINES.values() for t in ls),
+             *llm._COMPANION_FIXED_LINES[llm.chat_flow.C_TALK_OFFER].values()]
+    for t in lines:
+        low = t.lower()
+        assert not any(w in low for w in ("puja", "पूजा", "practice", "chant")), t
+        assert any(w in low for w in ("solution", "upay", "उपाय")) and any(w in low for w in ("mantra", "मंत्र")), t
