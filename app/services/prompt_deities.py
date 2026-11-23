@@ -27,6 +27,7 @@
 """Structured per-deity personas (identity + scripture canon) for the deity layer."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -178,6 +179,26 @@ def _scripture_canon_block(p: DeityPersona) -> str:
     return "\n".join(lines)
 
 
+# A pandit-puja row: its English cell is "Have a/an/the … done" (Shiva v2, Krishna v3).
+_PANDIT_ROW = re.compile(r"^\|([^|]*)\|\s*Have (?:a|an|the) [^|]*\bdone\b")
+
+
+def drop_pandit_rows(practice_map: str) -> str:
+    """The map without pandit-puja rows and their PUJA DETAILS rows (booking switch off)."""
+    lines = practice_map.splitlines()
+    problems = {m.group(1).strip() for m in map(_PANDIT_ROW.match, lines) if m}
+    if not problems:
+        return practice_map
+    out, details = [], False
+    for line in lines:
+        details = details or line.startswith("PUJA DETAILS")
+        problem = line.split("|")[1].strip() if line.startswith("|") and line.count("|") > 2 else None
+        if _PANDIT_ROW.match(line) or (details and problem in problems):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = True,
                           lang: str | None = None) -> str:
     """Compose the EARLY-prepended identity block: identity + personality +
@@ -209,6 +230,9 @@ def render_identity_block(p: DeityPersona, verse: bool = True, practice: bool = 
     # lang = the chat's language ("hindi" / "hinglish"); the English map otherwise or when untranslated.
     practice_map = ({"hindi": p.practice_source_hi, "hinglish": p.practice_source_hinglish}.get(lang or "", "").strip()
                     or p.practice_source.strip())
+    from app.services import chat_flow  # noqa: PLC0415 (cycle: chat_flow → safety → here)
+    if not chat_flow.PUJA_BOOKING.get():
+        practice_map = drop_pandit_rows(practice_map)
     if practice and practice_map:
         parts.append(
             "YOUR PRACTICE / PUJA SOURCE — for the PRACTICE stage (which chant or "

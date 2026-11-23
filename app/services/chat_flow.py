@@ -66,6 +66,10 @@ CARE_TURN: ContextVar[bool] = ContextVar("care_turn", default=False)
 # plainly this is not the way (safety.harm_note); never the fixed reply or the care note. Per turn.
 HARM_OTHER = "harm_other"
 HARM_TURN: ContextVar[bool] = ContextVar("harm_turn", default=False)
+# Owner 23 Nov: the god gives a pandit puja ("Have a Rudrabhishek done for you") only while
+# HareHare's puja booking works. The server sends its RC switch puja_booking_in_chat with each
+# message (chat router sets this per message); missing = off. prompt_deities.drop_pandit_rows.
+PUJA_BOOKING: ContextVar[bool] = ContextVar("puja_booking", default=False)
 
 
 def care_stage(history: list[dict]) -> str | None:
