@@ -3774,6 +3774,7 @@ class LLMService:
         birth_frame: dict | None = None,
         verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
         verse_stream: bool = False,  # [R-H18] stream the verse reply (its search used verse-level books)
+        stream_filter: bool = False,  # [R-H28] drop promise/planet/revenge/forecast sentences before sending
         practice_lang: bool = False,  # the practice step gets the practice map in the chat's language
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
@@ -4557,8 +4558,14 @@ class LLMService:
         if khatu_hold or verse_hold:
             v20_state["held"] = []
 
+        stream_care = chat_flow.base_stage(v23_full) in (chat_flow.CARE, chat_flow.HARM_OTHER, chat_flow.CARE_RETURN)
+
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
+            if stream_filter and line.strip():
+                line, _cats = safety.stream_filter_line(line, care=stream_care)
+                if not line.strip():
+                    return ""
             if dash_flow and not (khatu_hold or verse_hold):   # held text is cleaned when it is let out
                 line = _v24_no_long_dash(line)
             if khatu_hold or verse_hold:
@@ -4646,7 +4653,7 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard or khatu_hold or verse_hold or dash_flow:
+                    if v20_guard or khatu_hold or verse_hold or dash_flow or stream_filter:
                         pass              # V20 guards (and V24's dash cleaner): hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):

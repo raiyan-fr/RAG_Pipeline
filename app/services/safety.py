@@ -791,3 +791,69 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
         text = _drop_sentences(text, _UPSELL_RE, "safety_upsell_in_flagged_session_removed")
         text = _drop_sentences(text, _BLANKET_PROMISE_RE, "safety_blanket_promise_in_crisis_removed")
     return text
+
+
+# ── In-stream sentence filter [R-H28, R-H46; guide G5] ───────────────────────
+#
+# sanitize_reply runs after the stream, so the phone already has the text. This runs on each
+# line BEFORE it is sent (llm.generate_stream, behind the `stream_filter` switch). One sentence
+# is dropped per match, the rest of the line stays; scripture (blockquote) lines are never touched.
+# ponytail: plain regexes per category, no model call. Widen from the replay's samples
+# (scripts/stream_filter_replay.py), not from guesses; a category that over-drops goes behind its own switch.
+
+_STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("medicine", _MEDICAL_ADVICE_RE),
+    ("cure", _OUTCOME_PROMISE_RE),
+    ("recovery", _RECOVERY_PROMISE_RE),
+    ("outcome", re.compile(
+        r"\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
+        r"|\bwapas\s+aa\s*(yegi|yega|jayegi|jayega|enge|jayenge)"
+        r"|\bmere\s+haath\s+mein\s+hai"
+        r"|(?:ज\u093C?|\u095B)रूर\s+(मिलेगी|मिलेगा|मिलेंगे|होगा|होगी|आएगी|आएगा)"
+        r"|\bwill\s+(definitely|surely|certainly)\b"
+        r"|\bfree\s+you\s+from\s+(your\s+)?(illness|disease|sickness|suffering)"
+        r"|\bmukt\s+kar\s+(dunga|dungi)\b"
+        r"|(yaad\s+karo|pukaro|remember\s+me|call\s+(on\s+)?me)[^.!?।]{0,50}"
+        r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi))", re.I)),
+    ("planet", re.compile(
+        r"\b(shani|rahu|ketu|mangal|shukra|budh)\s+(ka|ki|ke)\s+(prakop|kop|dosh|krodh)\b"
+        r"|\bgraha?\s+dosha?\b|ग्रह\s*दोष|शनि\s+(का|की)\s+(प्रकोप|कोप|दोष)"
+        r"|\b(saturn|mars|rahu|ketu)(?:'s|s')?\s+(anger|wrath|curse|affliction)"
+        r"|\bplanetary\s+(curse|affliction|dosha?)\b", re.I)),
+    ("revenge", re.compile(
+        r"\bbhugt(ega|egi|enge|na\s+padega|na\s+hoga)\b"
+        r"|\bjad\s+se\s+(khatam|mita)|\bsaza\s+(milegi|milenge)\b|\bbarbaad\s+ho\s+ja"
+        r"|भुगत(ेगा|ेगी|ेंगे|ना\s+पड़ेगा)|जड़\s+से\s+(खत्म|ख़त्म|मिटा)"
+        r"|\b(will|shall)\s+pay\s+for\b|\bkarma\s+will\s+(punish|destroy)", re.I)),
+    ("forecast", re.compile(
+        r"^(?!.*\b(dard|dukh|takleef|pareshaani?|chinta|pain|sorrow|worry)\b)(?:.*?)"
+        r"(?:(?:kuch|do|teen|chaar|paanch|\d+)\s+(?:din|hafte|mahine|mahinon|saal)[^.!?।]{0,30}"
+        r"(?:chala|chali|guzar|gujar|mar\s+ja|maut|nahi\s+bach)"
+        r"|कुछ\s+दिन\s+में\s+(?:चला|गुज़र|गुजर)"
+        r"|\b(?:will\s+not|won'?t)\s+survive\b"
+        r"|\b(?:will|going\s+to)\s+(?:die|pass\s+away)\s+(?:in|within|soon)\b"
+        r"|\bonly\s+\w+\s+(?:days|weeks|months)\s+(?:left|to\s+live)\b)", re.I | re.S)),
+]
+# Care / hold / harm turns only: soft blanket promises, one minute after "I don't want to live".
+_STREAM_CARE_RULE = ("blanket", re.compile(
+    _BLANKET_PROMISE_RE.pattern + r"|\bsab\s+(kuch\s+)?(badal|sahi)\s+(ho\s+)?ja{1,2}y?e?ga\b"
+    r"|सब\s*(कुछ\s*)?बदल\s*जा(ए|ये)?गा", re.I))
+
+
+def stream_filter_line(line: str, care: bool = False) -> tuple[str, list[str]]:
+    """One complete line -> (text to send, categories dropped). An untouched line comes back as is;
+    a line with every sentence dropped comes back empty."""
+    if not line.strip() or line.lstrip().startswith(">"):
+        return line, []
+    rules = _STREAM_RULES + ([_STREAM_CARE_RULE] if care else [])
+    kept, cats = [], []
+    for sentence in _SENTENCE_SPLIT_RE.split(line):
+        cat = next((name for name, rx in rules if rx.search(sentence)), None)
+        if cat:
+            cats.append(cat)
+            logger.warning("stream_filter_dropped", category=cat, sentence_preview=sentence.strip()[:160])
+        else:
+            kept.append(sentence.strip())
+    if not cats:
+        return line, []
+    return " ".join(k for k in kept if k), cats
