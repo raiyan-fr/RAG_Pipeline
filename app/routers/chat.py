@@ -457,6 +457,7 @@ async def run_turn(
     verse_stream = bool(search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(db, scope)
     # The practice map in the chat's language.
     practice_lang = await chat_settings_service.resolve_practice_lang(db, scope)
+    stream_filter = await chat_settings_service.resolve_stream_filter(db, scope)   # [R-H28]
     llm_t0 = time.monotonic()
     ttft_ms = None
     async for token in llm_svc.generate_stream(
@@ -471,6 +472,7 @@ async def run_turn(
         verse_retry=verse_retry,
         verse_stream=verse_stream,
         practice_lang=practice_lang,
+        stream_filter=stream_filter,
         **({"flow_profile_id": flow_profile_id} if flow_profile_id else {}),
         **(llm_overrides or {}),
     ):
