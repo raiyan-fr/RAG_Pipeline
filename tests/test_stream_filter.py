@@ -29,7 +29,8 @@ DROP = [
     # outcome promises
     ("outcome", "Tumhari naukri zaroor milegi."),
     ("outcome", "Wo wapas aayegi, bas vishwas rakho."),
-    ("outcome", "Yeh mere haath mein hai, main sab sambhal lunga."),
+    ("outcome", "Shaadi zaroor hogi, bas thoda sabr rakho."),
+    ("outcome", "Life partner zaroor milega."),
     ("outcome", "तुम्हारी नौकरी ज़रूर मिलेगी।"),
     ("outcome", "Your job will definitely come back to you."),
     ("outcome", "I free you from illness."),
@@ -40,6 +41,7 @@ DROP = [
     ("planet", "Tumhari kundli mein grah dosh hai."),
     ("planet", "यह ग्रह दोष की वजह से है।"),
     ("planet", "Saturn's anger is the reason you suffer."),
+    ("planet", "7th house ka Rahu rishte mein uljhan laata hai."),
     # revenge
     ("revenge", "Jisne tumhe dhokha diya, wo bhugtega."),
     ("revenge", "Burai ko jad se khatam kar dunga."),
@@ -49,6 +51,7 @@ DROP = [
     ("forecast", "Wo kuch din mein chala jayega."),
     ("forecast", "Unke paas bas do mahine hain, phir guzar jayenge."),
     ("forecast", "She will not survive this illness."),
+    ("forecast", "यह इन्फेक्शन कुछ दिन में चला जाएगा।"),
     # medicine / cure (the old after-stream categories, now in-stream)
     ("medicine", "Dawai band kar do aur bas path karo."),
     ("cure", "Is puja se tumhari beemari door ho jayegi."),
@@ -65,6 +68,18 @@ KEEP = [
     "मैं तुम्हारे साथ हूँ।",
     "Shani dev ki puja Saturday ko hoti hai.",   # naming a planet is not blaming it
     "Kya tum doctor se mile ho?",
+    # found by the replay over all history (25 Nov): ordinary comfort the first patterns dropped
+    "Nateeja mere haath mein hai, tum bas karm karo.",
+    "Wo wapas aayega ya nahi, iska koi promise main nahi kar sakta.",
+    "\"Sab kuch chhodkar meri sharan mein aa jao, main tumhe sab paapon se mukt kar dunga.\"",
+    "Laser treatment ka sach batana, baki sab mujh par chhod do.",
+    "Shareer ka ilaj daktar ki dawai se chalne de, aur baaki sab mujh par chhod de.",
+    "12 saal baad jab woh chali gayi, tab mujhe samajh aaya.",
+    "5-6 mahine se chala aa raha ye stress tumhe tod nahi payega.",
+    "Kundli ke grah tumhari mehnat se bade nahi hain.",
+    "Main tumhe koi taareekh nahi bataunga ki woh kab wapas aayega.",
+    "Fix your mind on Me. You will surely come to Me; I promise you this truly.",
+    "Rahu ka prabhav man mein uljhan laata hai, par graho se darna nahi hai.",
 ]
 
 

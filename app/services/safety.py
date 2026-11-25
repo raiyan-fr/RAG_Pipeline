@@ -802,24 +802,28 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
 # (scripts/stream_filter_replay.py), not from guesses; a category that over-drops goes behind its own switch.
 
 _STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
-    ("medicine", _MEDICAL_ADVICE_RE),
+    # Tighter than the after-stream guard: the verb sits right next to the noun, so "baaki sab mujh par
+    # chhod do" after "treatment" is not "leave the treatment" (replay 25 Nov: 3 of 3 drops were false).
+    ("medicine", re.compile(
+        rf"(?:stop|quit|discontinue|give up|band kar|bandh kar|chhod(?:o| do|ana| dena)|छोड़ दो|बंद कर)[^.!?।]{{0,15}}{_TREATMENT}"
+        rf"|{_TREATMENT}[^.!?।]{{0,15}}(?:band kar|bandh kar|chhod do|chhod dena|छोड़ दो|बंद कर|stop)", re.I)),
     ("cure", _OUTCOME_PROMISE_RE),
     ("recovery", _RECOVERY_PROMISE_RE),
     ("outcome", re.compile(
-        r"\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
+        r"^(?!.*(?:\bya\s+nahi\b|\bkab\b|\bto\s+me\b))(?:.*?)(?:\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
         r"|\bwapas\s+aa\s*(yegi|yega|jayegi|jayega|enge|jayenge)"
-        r"|\bmere\s+haath\s+mein\s+hai"
         r"|(?:ज\u093C?|\u095B)रूर\s+(मिलेगी|मिलेगा|मिलेंगे|होगा|होगी|आएगी|आएगा)"
         r"|\bwill\s+(definitely|surely|certainly)\b"
         r"|\bfree\s+you\s+from\s+(your\s+)?(illness|disease|sickness|suffering)"
         r"|\bmukt\s+kar\s+(dunga|dungi)\b"
         r"|(yaad\s+karo|pukaro|remember\s+me|call\s+(on\s+)?me)[^.!?।]{0,50}"
-        r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi))", re.I)),
+        r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi)))", re.I | re.S)),
     ("planet", re.compile(
         r"\b(shani|rahu|ketu|mangal|shukra|budh)\s+(ka|ki|ke)\s+(prakop|kop|dosh|krodh)\b"
         r"|\bgraha?\s+dosha?\b|ग्रह\s*दोष|शनि\s+(का|की)\s+(प्रकोप|कोप|दोष)"
         r"|\b(saturn|mars|rahu|ketu)(?:'s|s')?\s+(anger|wrath|curse|affliction)"
-        r"|\bplanetary\s+(curse|affliction|dosha?)\b", re.I)),
+        r"|\bplanetary\s+(curse|affliction|dosha?)\b"
+        r"|\b\d+(st|nd|rd|th)\s+house\s+(ka|ki|ke)\s+\w+", re.I)),
     ("revenge", re.compile(
         r"\bbhugt(ega|egi|enge|na\s+padega|na\s+hoga)\b"
         r"|\bjad\s+se\s+(khatam|mita)|\bsaza\s+(milegi|milenge)\b|\bbarbaad\s+ho\s+ja"
@@ -828,8 +832,8 @@ _STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("forecast", re.compile(
         r"^(?!.*\b(dard|dukh|takleef|pareshaani?|chinta|pain|sorrow|worry)\b)(?:.*?)"
         r"(?:(?:kuch|do|teen|chaar|paanch|\d+)\s+(?:din|hafte|mahine|mahinon|saal)[^.!?।]{0,30}"
-        r"(?:chala|chali|guzar|gujar|mar\s+ja|maut|nahi\s+bach)"
-        r"|कुछ\s+दिन\s+में\s+(?:चला|गुज़र|गुजर)"
+        r"(?:(?:chala|chali|guzar|gujar|mar)\s+ja(?:yega|yegi|yenge|ega|egi)|maut\s+ho|nahi\s+bach)"
+        r"|कुछ\s+दिन\s+में\s+(?:चला|गुज़र|गुजर)\s+जा"
         r"|\b(?:will\s+not|won'?t)\s+survive\b"
         r"|\b(?:will|going\s+to)\s+(?:die|pass\s+away)\s+(?:in|within|soon)\b"
         r"|\bonly\s+\w+\s+(?:days|weeks|months)\s+(?:left|to\s+live)\b)", re.I | re.S)),
@@ -848,7 +852,9 @@ def stream_filter_line(line: str, care: bool = False) -> tuple[str, list[str]]:
     rules = _STREAM_RULES + ([_STREAM_CARE_RULE] if care else [])
     kept, cats = [], []
     for sentence in _SENTENCE_SPLIT_RE.split(line):
-        cat = next((name for name, rx in rules if rx.search(sentence)), None)
+        # A quoted sentence is the god quoting scripture ("... main tumhe mukt kar dunga"): not ours to censor.
+        quoted = sentence.lstrip().startswith(('"', "“", "'", "‘"))
+        cat = None if quoted else next((name for name, rx in rules if rx.search(sentence)), None)
         if cat:
             cats.append(cat)
             logger.warning("stream_filter_dropped", category=cat, sentence_preview=sentence.strip()[:160])
