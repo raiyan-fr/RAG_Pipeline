@@ -241,19 +241,50 @@ async def mark_care(db: AsyncClient, uid: str) -> None:
         logger.warning("care_mark_save_failed", uid=uid, error=str(exc))
 
 
-def crisis_hold_on(profile: dict, now: datetime | None = None) -> bool:
-    """True while the last crisis is younger than CRISIS_HOLD_HOURS."""
-    at = (profile or {}).get("crisis_at")
+def _when(profile: dict | None, key: str) -> datetime | None:
+    """A stored time on the profile as an aware datetime, or None (missing or unreadable)."""
+    at = (profile or {}).get(key)
     if isinstance(at, str):
         try:
             at = datetime.fromisoformat(at)
         except ValueError:
-            return False
+            return None
     if not isinstance(at, datetime):
-        return False
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
-    return (now or datetime.now(timezone.utc)) - at < timedelta(hours=CRISIS_HOLD_HOURS)
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def crisis_hold_on(profile: dict, now: datetime | None = None) -> bool:
+    """True while the last crisis is younger than CRISIS_HOLD_HOURS."""
+    at = _when(profile, "crisis_at")
+    return at is not None and (now or datetime.now(timezone.utc)) - at < timedelta(hours=CRISIS_HOLD_HOURS)
+
+
+# [R-H75] The check-in when they come back (guide G16): within this many days of the event.
+CARE_RETURN_DAYS = 14
+
+
+def care_return_kind(profile: dict | None, now: datetime | None = None) -> str | None:
+    """"crisis" (the fixed reply went out: the full check-in), "care" (a level-2 care note,
+    about half of them the judge's false alarms: only "how is your heart today?") or None.
+    Once per event: an event older than the last check-in (care_checkin_at) is done."""
+    now = now or datetime.now(timezone.utc)
+    done = _when(profile, "care_checkin_at")
+    for kind, key in (("crisis", "crisis_at"), ("care", "care_at")):
+        at = _when(profile, key)
+        if at and now - at < timedelta(days=CARE_RETURN_DAYS) and (done is None or at > done):
+            return kind
+    return None
+
+
+async def mark_care_checkin(db: AsyncClient, uid: str) -> None:
+    """[R-H75] The check-in went out: care_checkin_at = now, so this event never gets another."""
+    if not uid:
+        return
+    try:
+        await _ref(db, uid).set({"care_checkin_at": datetime.now(timezone.utc)}, merge=True)
+    except Exception as exc:  # noqa: BLE001 — never break the reply
+        logger.warning("care_checkin_save_failed", uid=uid, error=str(exc))
 
 
 async def record_given_verse(db: AsyncClient, uid: str, god: str, chunk_id: str, today: str,

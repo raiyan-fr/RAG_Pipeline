@@ -66,6 +66,11 @@ CARE_TURN: ContextVar[bool] = ContextVar("care_turn", default=False)
 # plainly this is not the way (safety.harm_note); never the fixed reply or the care note. Per turn.
 HARM_OTHER = "harm_other"
 HARM_TURN: ContextVar[bool] = ContextVar("harm_turn", default=False)
+# [R-H75] The god's opener when they come back within 14 days of a crisis ("crisis": the full
+# check-in) or a care note ("care": only "how is your heart today?"); safety.care_return_note.
+# Set per turn by run_turn (None = no check-in); the stage is "care_return:<kind>".
+CARE_RETURN = "care_return"
+CARE_RETURN_KIND: ContextVar[str | None] = ContextVar("care_return_kind", default=None)
 # Owner 23 Nov: the god gives a pandit puja ("Have a Rudrabhishek done for you") only while
 # HareHare's puja booking works. The server sends its RC switch puja_booking_in_chat with each
 # message (chat router sets this per message); missing = off. prompt_deities.drop_pandit_rows.
@@ -75,9 +80,12 @@ PUJA_BOOKING: ContextVar[bool] = ContextVar("puja_booking", default=False)
 def care_stage(history: list[dict]) -> str | None:
     """CARE for this reply, "care:held" when one of the god's last two replies already gave the
     number (so it is not repeated every turn), HARM_OTHER on a harm-to-others turn (it beats the
-    hold for that turn), or None = neither."""
+    hold for that turn), "care_return:<kind>" on the check-in opener (R-H75; it beats the hold,
+    not a care turn), or None = none of them."""
     if HARM_TURN.get():
         return HARM_OTHER
+    if CARE_RETURN_KIND.get() and not CARE_TURN.get():     # [R-H75] beats the hold's care note
+        return f"{CARE_RETURN}:{CARE_RETURN_KIND.get()}"
     replies = [m for m in history if m.get("role") == "assistant"]
     if not (CARE_TURN.get() or _session_flagged(replies)):
         return None
