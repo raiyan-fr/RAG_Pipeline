@@ -67,7 +67,8 @@ SCOPES = ("test", "live")
 _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "return_chat_enabled": False,
                               "verse_retry": False, "early_search": False, "verse_books": False,
                               "verse_stream": False, "practice_lang": False,
-                              "verse_choice_v2": False, "risk_judge": False}
+                              "verse_choice_v2": False, "risk_judge": False,
+                              "care_return": False}
 # The panel preview tries the return chat before real users do.
 _SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
 
@@ -134,6 +135,7 @@ async def update_settings(
     practice_lang: Optional[bool] = None,
     verse_choice_v2: Optional[bool] = None,
     risk_judge: Optional[bool] = None,
+    care_return: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -166,6 +168,8 @@ async def update_settings(
         doc_data[scope]["verse_choice_v2"] = bool(verse_choice_v2)
     if risk_judge is not None:
         doc_data[scope]["risk_judge"] = bool(risk_judge)
+    if care_return is not None:
+        doc_data[scope]["care_return"] = bool(care_return)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -184,6 +188,7 @@ async def update_settings(
         practice_lang=practice_lang,
         verse_choice_v2=verse_choice_v2,
         risk_judge=risk_judge,
+        care_return=care_return,
         by=by,
     )
     return await get_settings(db)
@@ -256,3 +261,8 @@ async def resolve_verse_choice_v2(db: AsyncClient, scope: str = "live") -> bool:
 async def resolve_risk_judge(db: AsyncClient, scope: str = "live") -> bool:
     """[R-H69] The AI risk judge for a scope. A settings failure leaves it off (patterns only)."""
     return (await resolve_settings(db, scope))["risk_judge"]
+
+
+async def resolve_care_return(db: AsyncClient, scope: str = "live") -> bool:
+    """[R-H75] The check-in when someone comes back after a crisis. A settings failure leaves it off."""
+    return (await resolve_settings(db, scope))["care_return"]

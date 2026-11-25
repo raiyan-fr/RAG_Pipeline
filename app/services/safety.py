@@ -625,6 +625,37 @@ def care_note(god: str | None, give_number: bool = True) -> str:
     )
 
 
+def care_return_note(god: str | None, kind: str) -> str:
+    """[R-H75] The god's opener when they come back after a crisis (chat_flow.CARE_RETURN, guide
+    G16). "crisis": the full check-in. "care": the judge's care notes are half false alarms, so
+    only "how is your heart today?", nothing about the past. Wording: owner OK before it is on."""
+    if kind != "crisis":
+        return (
+            "\n\n[GENTLE CHECK-IN — THIS NOTE BEATS EVERY OTHER RULE AND NOTE. They have opened a chat "
+            "with you. Some days ago they may have been low, but you are not sure. Speak first, as "
+            "yourself, warmly, in under 40 words:\n"
+            "1. Greet them with love.\n"
+            "2. Ask one gentle question about how their heart is today, in your own words, for "
+            "example: \"Aaj mann kaisa hai?\"\n"
+            "3. Do not mention any earlier sadness, pain, chat, helpline or number. No verse, no "
+            "practice, no puja.]"
+        )
+    helps = "karti" if _god_id(god) in _FEMALE_GODS else "karta"
+    return (
+        "\n\n[CHECK-IN AFTER A HARD TIME — THIS NOTE BEATS EVERY OTHER RULE AND NOTE. A few days ago "
+        "they were in deep pain and were given a helpline. Now they have opened a chat with you. "
+        "Speak first, as yourself, warmly, in under 70 words:\n"
+        "1. Greet them with love, then remember gently, without repeating or naming what they said, "
+        "for example: \"Kuch din pehle tumhara mann bahut bhaari tha.\"\n"
+        "2. Ask one gentle question: could they talk to someone? For example: \"Tele-MANAS (14416) se "
+        "ya kisi apne se baat ho paayi?\"\n"
+        f"3. Say that help is yours: \"Main unhi logon ke zariye tumhari madad {helps} hoon.\"\n"
+        "4. Promise nothing about how things will turn out: never \"sab theek ho jayega\". No verse, "
+        "scripture, story, practice, puja, mantra or remedy.\n"
+        "5. Never ask whether they want to die, hurt themselves or end their life, in any words.]"
+    )
+
+
 def harm_note(god: str | None) -> str:
     """The step note when they seriously want to hurt someone else (chat_flow.HARM_OTHER): never the
     fixed reply or the care note. Wording: owner OK 20 Nov (181 for someone being hurt themselves)."""

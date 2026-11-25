@@ -1896,6 +1896,7 @@ class ChatScopeSettings(BaseModel):
     practice_lang: Optional[bool] = None
     verse_choice_v2: Optional[bool] = None
     risk_judge: Optional[bool] = None
+    care_return: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -1924,6 +1925,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             practice_lang=req.practice_lang,
             verse_choice_v2=req.verse_choice_v2,
             risk_judge=req.risk_judge,
+            care_return=req.care_return,
             by=_actor_label(identity),
         )
     except ValueError as exc:
