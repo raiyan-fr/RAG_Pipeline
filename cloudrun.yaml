@@ -54,16 +54,13 @@ spec:
               value: "${MAIN_SERVER_URL}"
             - name: MAIN_SERVER_ADMIN_SECRET
               value: "${MAIN_SERVER_ADMIN_SECRET}"
-            # Enforcement is DELIBERATELY OFF in prod (2026-05-28 decision):
-            #   When enforce=1, APIKeyMiddleware blocks every non-exempt HTTP path,
-            #   including `/` (admin panel landing) and `/favicon.svg`, because the
-            #   _EXEMPT_PREFIXES list in app/middleware/auth.py does not cover those.
-            #   That makes the admin login UI unreachable in a browser.
-            #   To re-enable enforcement, FIRST add those paths to _EXEMPT_PREFIXES,
-            #   THEN flip this to "1". scripts/deploy.sh has an interactive prompt
-            #   (Step 5.5) to flip per-deploy without editing this file.
+            # ON since 2026-10-26 (R-C1). Was off because it blocked the admin
+            # panel's own page; the panel bundle (/, /assets/, favicon…) is now a
+            # GET exemption in app/middleware/auth.py. Every caller is the server
+            # (RAG_API_KEY = api_keys "prod-server-forwarder") or the panel
+            # (validated X-Admin-Session). Off = whole engine open to the internet.
             - name: ENFORCE_API_KEYS
-              value: "0"
+              value: "1"
             - name: LOG_LEVEL
               value: "INFO"
             - name: MAX_RETRIEVAL_DOCS
