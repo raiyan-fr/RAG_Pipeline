@@ -18,13 +18,12 @@
 """API key authentication middleware."""
 from __future__ import annotations
 
-import hashlib
-
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from app.config import get_settings
+from app.services import api_key_service
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -54,10 +53,6 @@ _EXEMPT_GET_PREFIXES = (
     "/favicon",
     "/apple-touch-icon",
 )
-
-
-def _hash_key(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
 
 
 class APIKeyMiddleware(BaseHTTPMiddleware):
@@ -102,26 +97,16 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         if not api_key:
             return JSONResponse({"detail": "Missing API key"}, status_code=401)
 
-        # Validate against Firestore
+        # Validate against Firestore (one shared rule: exists, active, not expired)
         try:
             from app.dependencies import get_firestore_client  # noqa: PLC0415
 
-            db = get_firestore_client()
-            key_hash = _hash_key(api_key)
-            doc = await db.collection("api_keys").document(key_hash).get()
-
-            if not doc.exists:
-                logger.warning("auth_invalid_key", path=path)
-                return JSONResponse({"detail": "Invalid API key"}, status_code=401)
-
-            key_data = doc.to_dict() or {}
-            if not key_data.get("active", False):
-                logger.warning(
-                    "auth_inactive_key",
-                    path=path,
-                    name=key_data.get("name"),
+            key_data = await api_key_service.find_usable_key(get_firestore_client(), api_key)
+            if key_data is None:
+                logger.warning("auth_rejected_key", path=path)
+                return JSONResponse(
+                    {"detail": "Invalid, inactive or expired API key"}, status_code=401
                 )
-                return JSONResponse({"detail": "API key is inactive"}, status_code=401)
 
             request.state.api_key_name = key_data.get("name", "unknown")
             logger.info("auth_ok", path=path, key_name=request.state.api_key_name)
@@ -145,12 +130,7 @@ async def validate_ws_api_key(api_key: str) -> bool:
     try:
         from app.dependencies import get_firestore_client  # noqa: PLC0415
 
-        db = get_firestore_client()
-        key_hash = _hash_key(api_key)
-        doc = await db.collection("api_keys").document(key_hash).get()
-        if not doc.exists:
-            return False
-        return bool((doc.to_dict() or {}).get("active", False))
+        return await api_key_service.find_usable_key(get_firestore_client(), api_key) is not None
     except Exception as exc:
         logger.error("ws_auth_error", error=str(exc))
         return False

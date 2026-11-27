@@ -49,6 +49,19 @@ def _hash_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode()).hexdigest()
 
 
+async def find_usable_key(db: AsyncClient, raw_key: str) -> dict[str, Any] | None:
+    """The one key check every caller uses (HTTP middleware, WebSocket auth
+    frame, admin identity): the key exists, is active, and is not past
+    expires_at. Returns the key doc, or None. Kept in one place because three
+    hand-copied lookups drifted (none of them checked expires_at)."""
+    doc = await db.collection("api_keys").document(_hash_key(raw_key)).get()
+    data = (doc.to_dict() or {}) if doc.exists else {}
+    expires = data.get("expires_at")
+    if not data.get("active") or (expires and expires <= datetime.now(timezone.utc)):
+        return None
+    return data
+
+
 def _generate_raw_key() -> str:
     # 32 bytes of entropy → ~43 chars of url-safe base64. Prefix makes keys
     # recognizable in logs and prevents accidental paste of other tokens.
