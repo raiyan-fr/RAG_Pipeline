@@ -272,8 +272,6 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
        2. API key (X-API-Key header — validated directly against Firestore)
        3. 403 — no valid credentials
     """
-    import hashlib  # noqa: PLC0415
-
     # 1. Session token?
     sess_token = request.headers.get("X-Admin-Session")
     if sess_token:
@@ -292,19 +290,15 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
     # 2. API key — validate directly regardless of whether middleware is on/off
     raw_key = (request.headers.get("X-API-Key") or "").strip()
     if raw_key:
-        db = get_firestore_client()
-        key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
-        doc = await db.collection("api_keys").document(key_hash).get()
-        if doc.exists:
-            key_data = doc.to_dict() or {}
-            if key_data.get("active", False):
-                return {
-                    "kind": "api_key",
-                    "name": key_data.get("name", "unknown"),
-                    "email": None,
-                    "role": "super_admin",
-                    "client_id": None,
-                }
+        key_data = await api_key_service.find_usable_key(get_firestore_client(), raw_key)
+        if key_data:
+            return {
+                "kind": "api_key",
+                "name": key_data.get("name", "unknown"),
+                "email": None,
+                "role": "super_admin",
+                "client_id": None,
+            }
 
     raise HTTPException(status_code=403, detail="Authentication required")
 
