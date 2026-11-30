@@ -18,6 +18,8 @@
 """API key authentication middleware."""
 from __future__ import annotations
 
+import re
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -118,6 +120,47 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
                 status_code=503,
             )
 
+        return await call_next(request)
+
+
+# [R-C83] `developer` = outside partner login: the TEST side of the prompt page
+# only. Deny by default, so a new admin route is closed to developers until it is
+# added here. What changes what users get is never here: the live prompt pointers,
+# live switches, personas, mappings, live model, team, keys, user data.
+_DEV_ALLOWED = [(m, re.compile(p)) for m, p in (
+    ("GET", r"/admin/api/(whoami|profiles(/[^/]+)?|chat-settings|chat-models|chat-model"
+            r"|deity-personas(/[^/]+)?|deity-mappings|hindi-roman-words|language-neutral-words"
+            r"|voice-profiles|scriptures|jobs/[^/]+"
+            r"|analytics/(overview|scriptures-summary|queries-per-day))"),  # counts only, no user text
+    ("POST", r"/admin/api/(auth/logout|profiles/test|tts"
+             r"|profiles/(?!production$|festival$)[^/]+(/toggle)?)"),
+    ("PUT", r"/admin/api/chat-settings"),  # handler refuses scope=live for developers
+)]
+
+
+def developer_may(method: str, path: str) -> bool:
+    return any(m == method and p.fullmatch(path) for m, p in _DEV_ALLOWED)
+
+
+class RoleGateMiddleware(BaseHTTPMiddleware):
+    """403 for a developer session outside _DEV_ALLOWED. Runs whether or not the
+    API-key check is on. super_admin sessions and API keys pass untouched."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        sess_token = (request.headers.get("X-Admin-Session") or "").strip()
+        if sess_token and not developer_may(request.method, request.url.path):
+            try:
+                from app.dependencies import get_firestore_client  # noqa: PLC0415
+                from app.services import admin_session_service  # noqa: PLC0415
+
+                sess = await admin_session_service.validate_session(get_firestore_client(), sess_token)
+            except Exception as exc:
+                logger.error("role_gate_session_error", error=str(exc))
+                return JSONResponse({"detail": "Authentication service unavailable"}, status_code=503)
+            if sess and sess.get("role") == "developer":
+                logger.warning("role_gate_denied", path=request.url.path, method=request.method,
+                               email=sess.get("email"))
+                return JSONResponse({"detail": "Not allowed for a developer login"}, status_code=403)
         return await call_next(request)
 
 
