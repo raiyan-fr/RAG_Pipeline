@@ -75,6 +75,7 @@ _BLOCKED = [
     ("POST", "/admin/api/devotee-data/u1/forget-identity", None),
     ("GET", "/admin/api/feedback", None),
     ("GET", "/admin/api/analytics/trending", None),  # real users' message text
+    ("GET", "/admin/api/analytics/overview", None),  # R-H84: carries the same trending list
     ("POST", "/admin/api/remote-config/sync", None),
     ("DELETE", "/admin/api/deity-media/krishna/image", None),
     ("DELETE", "/admin/api/scriptures/krishna/gita", None),
@@ -104,7 +105,6 @@ _ALLOWED = [
     ("GET", "/admin/api/voice-profiles", None),
     ("POST", "/admin/api/tts", {"text": "hi"}),
     ("GET", "/admin/api/scriptures", None),
-    ("GET", "/admin/api/analytics/overview", None),
 ]
 
 
@@ -132,6 +132,36 @@ def test_developer_can_use_the_prompt_page(method, path, body):
 def test_developer_cannot_edit_the_live_prompt():
     with _client(_DEV) as client:
         assert _send(client, "POST", f"/admin/api/profiles/{_LIVE_PROFILE}", _PROFILE_BODY).status_code == 403
+
+
+def test_developer_cannot_edit_the_fallback_prompt():
+    """R-H84: if the live pointer ever dangles, chat falls back to DEFAULT_PROFILE_ID."""
+    from app.services.config_profile_service import DEFAULT_PROFILE_ID
+    assert DEFAULT_PROFILE_ID != _LIVE_PROFILE
+    with _client(_DEV) as client:
+        assert _send(client, "POST", f"/admin/api/profiles/{DEFAULT_PROFILE_ID}", _PROFILE_BODY).status_code == 403
+
+
+def test_test_chat_never_touches_a_real_chat_id():
+    """R-H84: the test chat reads and writes only panel-preview- conversations, so a
+    real chat's id (e.g. leaked) can't be loaded into or appended from the panel."""
+    seen = {}
+
+    async def fake_run_turn(**kw):
+        seen["run_turn"] = kw["session_id"]
+        return
+        yield  # noqa: B901 - makes this an async generator
+
+    history = MagicMock()
+    history.get_history = AsyncMock(return_value=[])
+    with _client(_DEV) as client, \
+         patch("app.dependencies.get_chat_history_service", return_value=history), \
+         patch("app.routers.chat.run_turn", new=fake_run_turn):
+        resp = _send(client, "POST", "/admin/api/profiles/test",
+                     {"query": "hi", "session_id": "3f2c9a1e-real-chat"})
+    assert resp.status_code == 200
+    history.get_history.assert_awaited_with("panel-preview-3f2c9a1e-real-chat")
+    assert seen["run_turn"] == "panel-preview-3f2c9a1e-real-chat"
 
 
 def test_developer_cannot_flip_live_switches():
