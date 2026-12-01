@@ -42,7 +42,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.config import get_settings
 from app.dependencies import init_language_config, init_vertex_ai
-from app.middleware.auth import APIKeyMiddleware
+from app.middleware.auth import APIKeyMiddleware, RoleGateMiddleware
 from app.routers import chat, health, ingestion, languages      # ← NEW ROUTER
 from app.routers import admin_api_v2
 from app.routers import feedback  # user feedback collection + dev triage
@@ -120,6 +120,7 @@ app = FastAPI(
 )
 
 # ── Middleware ────────────────────────────────────────────────────────────────
+app.add_middleware(RoleGateMiddleware)  # inner: runs after the key check
 app.add_middleware(APIKeyMiddleware)
 app.add_middleware(
     CORSMiddleware,

@@ -1,7 +1,8 @@
 // src/components/Sidebar.jsx
 // Collapsible left navigation for the RAG Admin Panel.
 // Nav items are role-filtered: SUPER_ADMIN sees all pages; CLIENT_ADMIN sees
-// only Scriptures and Configs. Shows the logged-in user chip and logout button.
+// only Scriptures and Configs; DEVELOPER (outside partner, R-C83) sees only
+// LLM Prompts, Config Profiles (new drafts) + Deity Personas (read). Shows the logged-in user chip and logout button.
 // Theme toggle (dark/light) lives here so it's always accessible.
 import { useState } from "react";
 import { useTheme } from "../lib/theme.js";
@@ -15,19 +16,19 @@ export default function Sidebar({ page, setPage, collapsed, setCollapsed, user, 
   const [peek, setPeek] = useState(false);
   const narrow = collapsed && !peek;
   const nav = [
-    { id: "prompts",   label: "LLM Prompts",    icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
+    { id: "prompts",   label: "LLM Prompts",    icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
     { id: "books",     label: "Scriptures",     icon: I.Book,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
-    { id: "analytics", label: "Analytics",      icon: I.Chart,  roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
-    { id: "configs",   label: "Config Profiles", icon: I.Layers, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
+    { id: "analytics", label: "Analytics",      icon: I.Chart,  roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
+    { id: "configs",   label: "Config Profiles", icon: I.Layers, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
     { id: "voice",     label: "Voice Profiles",  icon: I.Voice,  roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
     { id: "deity-map", label: "Deity Mappings",  icon: I.Link,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
-    { id: "deity-persona", label: "Deity Personas", icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
+    { id: "deity-persona", label: "Deity Personas", icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
     { id: "notifications", label: "Notifications", icon: I.Send, roles: [ROLES.SUPER_ADMIN] },
     { id: "user-credits", label: "User Credits",  icon: I.Users, roles: [ROLES.SUPER_ADMIN] },
     { id: "clients",   label: "API Clients",    icon: I.Key,    roles: [ROLES.SUPER_ADMIN] },
-    { id: "feedback",    label: "Feedback",        icon: I.Prompt, roles: [ROLES.SUPER_ADMIN, ROLES.DEVELOPER] },
+    { id: "feedback",    label: "Feedback",        icon: I.Prompt, roles: [ROLES.SUPER_ADMIN] },
     { id: "hindi-words", label: "Language Words", icon: I.Tag,    roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
-    { id: "settings",    label: "Settings",        icon: I.Gear,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN, ROLES.DEVELOPER] },
+    { id: "settings",    label: "Settings",        icon: I.Gear,   roles: [ROLES.SUPER_ADMIN, ROLES.CLIENT_ADMIN] },
   ].filter(n => n.roles.includes(user.role));
 
   return (
