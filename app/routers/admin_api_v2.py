@@ -62,6 +62,7 @@ from app.services import (
     chat_settings_service,
     config_profile_service,
     devotee_profile,
+    partner_data,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
 from app.utils.logging import get_logger
@@ -296,7 +297,7 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
                 "kind": "api_key",
                 "name": key_data.get("name", "unknown"),
                 "email": None,
-                "role": "super_admin",
+                "role": key_data.get("role") or "super_admin",   # [RG-H180] a partner key stays partner
                 "client_id": None,
             }
 
@@ -2176,6 +2177,19 @@ async def get_job_status(job_id: str) -> dict[str, Any]:
         )
         data["files"] = [v for _, v in indexed]
     return data
+
+
+# [RG-H180] Partner API (read-only key, auth.partner_may): one book's passages, and the
+# stored chat quality snapshots.
+@router.get("/partner/passages")
+async def partner_passages(god: str, book: str) -> dict[str, Any]:
+    rows = await partner_data.book_passages(get_firestore_client(), god, book)
+    return {"god": god, "book": book, "count": len(rows), "passages": rows}
+
+
+@router.get("/partner/quality")
+async def partner_quality() -> dict[str, Any]:
+    return {"snapshots": await partner_data.quality_snapshots(get_firestore_client())}
 
 
 @router.get("/scriptures")
