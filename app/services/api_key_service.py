@@ -73,11 +73,15 @@ async def create_api_key(
     name: str,
     created_by: str = "cli",
     expires_at: datetime | None = None,
+    role: str | None = None,
 ) -> dict[str, Any]:
     """Generate a new API key and persist its hash.
 
     Returns a dict with `raw_key` (show ONCE to the admin, then discard) plus
     the metadata that was persisted. The raw key is never stored anywhere.
+
+    role: None = full access (every key so far). "partner" [RG-H180] = the outside
+    team's read-only key (auth.partner_may lists what it can call).
     """
     raw_key = _generate_raw_key()
     key_hash = _hash_key(raw_key)
@@ -91,6 +95,7 @@ async def create_api_key(
         "expires_at": expires_at,
         "revoked_at": None,
         "revoked_by": None,
+        **({"role": role} if role else {}),
     }
     await db.collection("api_keys").document(key_hash).set(record)
     logger.info("api_key_created", name=name, created_by=created_by)

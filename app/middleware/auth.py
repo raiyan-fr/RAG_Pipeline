@@ -111,6 +111,10 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
                 )
 
             request.state.api_key_name = key_data.get("name", "unknown")
+            if key_data.get("role") == "partner" and not partner_may(request.method, path):
+                logger.warning("partner_key_denied", path=path, method=request.method,
+                               key_name=request.state.api_key_name)
+                return JSONResponse({"detail": "Not allowed for a partner key"}, status_code=403)
             logger.info("auth_ok", path=path, key_name=request.state.api_key_name)
 
         except Exception as exc:
@@ -139,6 +143,18 @@ _DEV_ALLOWED = [(m, re.compile(p)) for m, p in (
 
 def developer_may(method: str, path: str) -> bool:
     return any(m == method and p.fullmatch(path) for m, p in _DEV_ALLOWED)
+
+
+# [RG-H180] `partner` API key = the outside team's engine reading our data: READ only, deny
+# by default. Scripture passages, prompts, personas + practice maps (the panel already shows
+# them to their developer login), switches, and quality numbers. Never user data or a write.
+_PARTNER_ALLOWED = re.compile(
+    r"/admin/api/(profiles(/[^/]+)?|chat-settings|deity-personas(/[^/]+)?|deity-mappings|scriptures"
+    r"|partner/(passages|quality))")
+
+
+def partner_may(method: str, path: str) -> bool:
+    return method == "GET" and bool(_PARTNER_ALLOWED.fullmatch(path))
 
 
 class RoleGateMiddleware(BaseHTTPMiddleware):
@@ -172,7 +188,9 @@ async def validate_ws_api_key(api_key: str) -> bool:
     try:
         from app.dependencies import get_firestore_client  # noqa: PLC0415
 
-        return await api_key_service.find_usable_key(get_firestore_client(), api_key) is not None
+        key = await api_key_service.find_usable_key(get_firestore_client(), api_key)
+        # [RG-H180] a partner key reads data; it never chats (any uid, on our bill).
+        return key is not None and key.get("role") != "partner"
     except Exception as exc:
         logger.error("ws_auth_error", error=str(exc))
         return False
