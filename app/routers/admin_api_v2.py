@@ -1764,6 +1764,11 @@ class ProfileUpsert(BaseModel):
 async def upsert_profile(profile_id: str, req: ProfileUpsert, request: Request) -> dict[str, Any]:
     identity = await _resolve_identity(request)
     db = get_firestore_client()
+    if identity.get("role") == "developer":  # [R-C83] drafts only, never the live prompt
+        live = {(await config_profile_service.get_production_selection(db)).get("profile_id"),
+                (await config_profile_service.get_festival_selection(db)).get("profile_id")}
+        if profile_id in live:
+            raise HTTPException(status_code=403, detail="This prompt is live; save it under a new name")
     try:
         return await config_profile_service.upsert_profile(
             db, profile_id, req.model_dump(), updated_by=_actor_label(identity),
@@ -1905,6 +1910,8 @@ async def get_chat_settings() -> dict[str, Any]:
 async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[str, Any]:
     """Flip a chat setting for one scope (test panel or live app) — no redeploy."""
     identity = await _resolve_identity(request)
+    if identity.get("role") == "developer" and req.scope != "test":  # [R-C83]
+        raise HTTPException(status_code=403, detail="Developers can change test switches only")
     db = get_firestore_client()
     try:
         return await chat_settings_service.update_settings(
