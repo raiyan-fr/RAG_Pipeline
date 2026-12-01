@@ -1567,6 +1567,9 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     if req.session_id:
         test_user = req.preview_user if re.fullmatch(r"[A-Za-z0-9-]{1,64}", req.preview_user or "") else req.session_id
         preview_uid = f"panel-preview-{test_user}"
+        # [R-H84] Read and write only panel-preview- conversations, never a real chat's id.
+        if not req.session_id.startswith("panel-preview-"):
+            req.session_id = f"panel-preview-{req.session_id}"
 
     # When voice_mode is active, prepend a spoken-word instruction to the
     # system prompt so Gemini replies conversationally without markdown.
@@ -1766,7 +1769,8 @@ async def upsert_profile(profile_id: str, req: ProfileUpsert, request: Request) 
     db = get_firestore_client()
     if identity.get("role") == "developer":  # [R-C83] drafts only, never the live prompt
         live = {(await config_profile_service.get_production_selection(db)).get("profile_id"),
-                (await config_profile_service.get_festival_selection(db)).get("profile_id")}
+                (await config_profile_service.get_festival_selection(db)).get("profile_id"),
+                config_profile_service.DEFAULT_PROFILE_ID}  # [R-H84] chat's fallback if the pointer dangles
         if profile_id in live:
             raise HTTPException(status_code=403, detail="This prompt is live; save it under a new name")
     try:

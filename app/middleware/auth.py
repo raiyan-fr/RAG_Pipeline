@@ -130,8 +130,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 _DEV_ALLOWED = [(m, re.compile(p)) for m, p in (
     ("GET", r"/admin/api/(whoami|profiles(/[^/]+)?|chat-settings|chat-models|chat-model"
             r"|deity-personas(/[^/]+)?|deity-mappings|hindi-roman-words|language-neutral-words"
-            r"|voice-profiles|scriptures|jobs/[^/]+"
-            r"|analytics/(overview|scriptures-summary|queries-per-day))"),  # counts only, no user text
+            r"|voice-profiles|scriptures|jobs/[^/]+)"),  # no analytics: overview carries users' messages (R-H84)
     ("POST", r"/admin/api/(auth/logout|profiles/test|tts"
              r"|profiles/(?!production$|festival$)[^/]+(/toggle)?)"),
     ("PUT", r"/admin/api/chat-settings"),  # handler refuses scope=live for developers
