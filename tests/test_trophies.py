@@ -136,8 +136,11 @@ def test_the_pick_prompt_lists_the_choices_and_no_problem_words_reach_the_trophy
     rec = issue_with("lost job")
     rec["topic"] = "job or exams"
     t = di.make_trophy(rec, "Krishna", "Nayi shuruaat", "hinglish", TODAY)
-    assert set(t) == {"line", "lang", "god", "topic", "solved_on", "days"}
+    # issue_id (2 Dec): the server keys its copy on it, so a repeat or a repair never doubles a
+    # trophy and the two copies can be matched exactly. An id, not words the person wrote.
+    assert set(t) == {"line", "lang", "god", "topic", "solved_on", "days", "issue_id"}
     assert t["god"] == "krishna" and t["solved_on"] == TODAY.isoformat()
+    assert t["issue_id"] == rec["issue_id"]
 
 
 def test_days_count_from_the_day_the_problem_began():

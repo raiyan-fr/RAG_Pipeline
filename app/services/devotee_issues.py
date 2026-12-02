@@ -984,7 +984,9 @@ def make_trophy(issue: dict, god: str, line: str, lang: str, today: date) -> dic
     started = _aware(started_at).date() if isinstance(started_at, datetime) and started_at > _MIN_DT else today
     days = max(1, (today - started).days + 1)
     return {"line": line, "lang": lang, "god": (god or "").strip().lower(),
-            "topic": issue.get("topic") or "other", "solved_on": today.isoformat(), "days": days}
+            "topic": issue.get("topic") or "other", "solved_on": today.isoformat(), "days": days,
+            # the server keys its copy on it: one problem = one trophy, and the copies match exactly
+            "issue_id": issue.get("issue_id")}
 
 
 def mark_solved(issue: dict, trophy: dict, now: datetime) -> bool:
