@@ -348,7 +348,7 @@ async def run_turn(
             ret = await return_flow.plan_turn(
                 db, uid, god, session_id, history, query,
                 getattr(llm_svc, "read_issue_message", None), opening=opening,
-                trophies=trophies_on, chat_lang=_resolve_chat_language(query, history),
+                trophies=trophies_on, chat_lang=_resolve_chat_language(query, history), app_lang=language,
             )
     except Exception as exc:  # noqa: BLE001 — never block a turn on planning
         log.warning("v25_plan_failed", error=type(exc).__name__)

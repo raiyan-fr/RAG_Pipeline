@@ -243,3 +243,43 @@ def test_the_done_message_carries_the_trophy_only_when_there_is_one():
     msg = json.loads(WSDoneMessage(stage=chat_flow.R_WIN, trophy=t).model_dump_json())
     assert msg["trophy"] == t
     assert json.loads(WSDoneMessage(stage="practice").model_dump_json())["trophy"] is None
+
+
+# ── trophy language (owner, 2 Dec) ───────────────────────────────────────────
+# The chat language comes from llm._resolve_chat_language: "hindi" | "hinglish" | "en" | None.
+# Bengali, Marathi, Tamil and Telugu have no lines of their own: English when the chat
+# language is unclear and the app is set to one of them.
+
+def test_trophy_language_reads_the_engines_own_language_names():
+    assert di.trophy_lang("hindi") == "hindi"        # a Devanagari chat got the Roman Hinglish line
+    assert di.trophy_lang("hinglish") == "hinglish"
+    assert di.trophy_lang("en") == "english"
+
+
+def test_bengali_marathi_tamil_telugu_app_users_get_english():
+    for app_lang in ("bn", "mr", "ta", "te"):
+        assert di.trophy_lang(None, app_lang) == "english"
+    assert di.trophy_lang("hinglish", "bn") == "hinglish"  # the chat's own language still wins
+    assert di.trophy_lang(None, "hi") == "hinglish"
+    assert di.trophy_lang(None, None) == "hinglish"
+
+
+@pytest.mark.asyncio
+async def test_a_tamil_app_user_wins_an_english_trophy_through_the_whole_plan():
+    rec = old_issue()
+    db = FakeDB()
+    seed(db, rec)
+    over = raw_json(items=[{"ref": rec["issue_id"], "kind": "resolved_claim"}])
+    first = await return_flow.plan_turn(db, UID, GOD, "s2", [], "வேலை கிடைத்தது", Reader(over), now=NOW,
+                                        trophies=True, chat_lang=None, app_lang="ta")
+    assert first["stage"] == chat_flow.R_WIN_CONFIRM
+    history = [
+        {"role": "user", "content": "வேலை கிடைத்தது", "timestamp": NOW},
+        {"role": "assistant", "content": "Sach mein? Poori tarah hal ho gayi?", "stage": chat_flow.R_WIN_CONFIRM,
+         "issue_id": rec["issue_id"], "timestamp": NOW},
+    ]
+    yes = raw_json(items=[{"ref": rec["issue_id"], "kind": "same"}], confirms_solved="yes")
+    got = await return_flow.plan_turn(db, UID, GOD, "s2", history, "aama, ellam sari aayiduchu", Reader(yes, "1"), now=NOW,
+                                      trophies=True, chat_lang=None, app_lang="ta")
+    assert got["stage"] == chat_flow.R_WIN
+    assert got["trophy"]["lang"] == "english" and got["trophy"]["line"] == "A new beginning"
