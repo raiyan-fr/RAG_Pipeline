@@ -2526,7 +2526,7 @@ def _v20_note(stage: str, card: dict | None, v22: bool = False, v23: bool = Fals
               ret: dict | None = None) -> str:
     """The flow note for ONE V20 step. Voice and length stay Companion's (V17)."""
     base, suf = chat_flow.base_stage(stage), chat_flow.stage_suffix(stage)
-    if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+    if base in (chat_flow.CARE, chat_flow.HARM_OTHER, chat_flow.CARE_RETURN):
         return ""                              # [R-H69] its note goes last, in generate_stream
     note = _v25_note(base, ret)
     if note is not None:                       # V25 return chat: one of its three new steps
@@ -3788,6 +3788,7 @@ class LLMService:
         birth_frame: dict | None = None,
         verse_retry: bool = True,   # [R-H14] routes pass their scope's chat_settings switch
         verse_stream: bool = False,  # [R-H18] stream the verse reply (its search used verse-level books)
+        stream_filter: bool = False,  # [R-H28] drop promise/planet/revenge/forecast sentences before sending
         practice_lang: bool = False,  # the practice step gets the practice map in the chat's language
     ) -> AsyncGenerator[str, None]:
         # chat_model_override: force a specific model for THIS call only (the admin
@@ -3988,6 +3989,7 @@ class LLMService:
                            and not chat_flow.is_safety_signal(query))
         if (v20_flow and not history and greeting_bank.has_bank(persona.id) and not v22_returning
                 and not ret
+                and chat_flow.base_stage(v23_full) != chat_flow.CARE_RETURN     # [R-H75] the model speaks
                 and (_is_v20_bare_greeting(query, self._is_simple_greeting(query))
                      # [R-H69] under care (hold / level 2) only a real hello gets a bank line
                      or (v22_first_hello
@@ -4482,8 +4484,10 @@ class LLMService:
         # left the prompt's Rule 8 to ask "are you thinking of harming yourself?").
         # Harm to someone else gets its own note the same way (chat 2c).
         base = chat_flow.base_stage(v23_full)
-        if base in (chat_flow.CARE, chat_flow.HARM_OTHER):
+        if base in (chat_flow.CARE, chat_flow.HARM_OTHER, chat_flow.CARE_RETURN):
             augmented_query += (safety.harm_note(persona.id) if base == chat_flow.HARM_OTHER else
+                                safety.care_return_note(persona.id, chat_flow.stage_suffix(v23_full))
+                                if base == chat_flow.CARE_RETURN else
                                 safety.care_note(persona.id,
                                                  give_number=chat_flow.stage_suffix(v23_full) != "held"))
             if stage_result is not None:
@@ -4568,8 +4572,14 @@ class LLMService:
         if khatu_hold or verse_hold:
             v20_state["held"] = []
 
+        stream_care = chat_flow.base_stage(v23_full) in (chat_flow.CARE, chat_flow.HARM_OTHER, chat_flow.CARE_RETURN)
+
         def _v20_take(line: str, final: bool = False) -> str:
             """Text to emit now for one complete line (final=True: the reply's last bit)."""
+            if stream_filter and line.strip():
+                line, _cats = safety.stream_filter_line(line, care=stream_care)
+                if not line.strip():
+                    return ""
             if dash_flow and not (khatu_hold or verse_hold):   # held text is cleaned when it is let out
                 line = _v24_no_long_dash(line)
             if khatu_hold or verse_hold:
@@ -4657,7 +4667,7 @@ class LLMService:
                 # If buffer has no newline yet, avoid leaking partial internal-thought
                 # prefixes (e.g., "INTERNAL THOUGHT: ...") by waiting/suppressing.
                 if supp_buf and "\n" not in supp_buf:
-                    if v20_guard or khatu_hold or verse_hold or dash_flow:
+                    if v20_guard or khatu_hold or verse_hold or dash_flow or stream_filter:
                         pass              # V20 guards (and V24's dash cleaner): hold a half line until it is complete
                     elif suppressing:
                         if _ANSWER_START_RE.match(supp_buf) and not _SUPPRESS_RE.match(supp_buf):

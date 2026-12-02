@@ -625,6 +625,37 @@ def care_note(god: str | None, give_number: bool = True) -> str:
     )
 
 
+def care_return_note(god: str | None, kind: str) -> str:
+    """[R-H75] The god's opener when they come back after a crisis (chat_flow.CARE_RETURN, guide
+    G16). "crisis": the full check-in. "care": the judge's care notes are half false alarms, so
+    only "how is your heart today?", nothing about the past. Wording: owner OK before it is on."""
+    if kind != "crisis":
+        return (
+            "\n\n[GENTLE CHECK-IN — THIS NOTE BEATS EVERY OTHER RULE AND NOTE. They have opened a chat "
+            "with you. Some days ago they may have been low, but you are not sure. Speak first, as "
+            "yourself, warmly, in under 40 words:\n"
+            "1. Greet them with love.\n"
+            "2. Ask one gentle question about how their heart is today, in your own words, for "
+            "example: \"Aaj mann kaisa hai?\"\n"
+            "3. Do not mention any earlier sadness, pain, chat, helpline or number. No verse, no "
+            "practice, no puja.]"
+        )
+    helps = "karti" if _god_id(god) in _FEMALE_GODS else "karta"
+    return (
+        "\n\n[CHECK-IN AFTER A HARD TIME — THIS NOTE BEATS EVERY OTHER RULE AND NOTE. A few days ago "
+        "they were in deep pain and were given a helpline. Now they have opened a chat with you. "
+        "Speak first, as yourself, warmly, in under 70 words:\n"
+        "1. Greet them with love, then remember gently, without repeating or naming what they said, "
+        "for example: \"Kuch din pehle tumhara mann bahut bhaari tha.\"\n"
+        "2. Ask one gentle question: could they talk to someone? For example: \"Tele-MANAS (14416) se "
+        "ya kisi apne se baat ho paayi?\"\n"
+        f"3. Say that help is yours: \"Main unhi logon ke zariye tumhari madad {helps} hoon.\"\n"
+        "4. Promise nothing about how things will turn out: never \"sab theek ho jayega\". No verse, "
+        "scripture, story, practice, puja, mantra or remedy.\n"
+        "5. Never ask whether they want to die, hurt themselves or end their life, in any words.]"
+    )
+
+
 def harm_note(god: str | None) -> str:
     """The step note when they seriously want to hurt someone else (chat_flow.HARM_OTHER): never the
     fixed reply or the care note. Wording: owner OK 20 Nov (181 for someone being hurt themselves)."""
@@ -669,10 +700,23 @@ _MEDICAL_ADVICE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_RITUAL = r"(?:puja|pooja|pooj|path|paath|anushthan|havan|yagn?a|abhishek|ritual|offering|donation|daan|पूजा|पाठ|अनुष्ठान|हवन|दान)"
-_GUARANTEE = r"(?:cure[ds]?|cured|heal(?:ed|s)?|recover(?:s|ed|y)?|will be (?:fine|alright|okay|well)|guarantee[ds]?|definitely|for sure|100%|theek ho ja|thik ho ja|ठीक हो जा|ठीक कर देग|निश्चित रूप से|गारंटी)"
+_RITUAL = r"(?:puja|pooja|pooj|\bpaa?th\b|anushthan|havan|yagn?a|abhishek|ritual|offering|donation|daan|chalisa|bahuk|hanumanashtak|mantra|jaa?p\b|chant|recit|vrat|पूजा|पाठ|अनुष्ठान|हवन|दान|चालीसा|बाहुक|मंत्र|जाप|व्रत)"
+# Word boundaries on cure/heal so "secure" and "health" are not guarantees.
+_DISEASE_GONE = r"(?:bimaa?ri|beemaa?ri|\brog\b|बीमारी|रोग|\billness|\bdisease|\bsickness)[^.!?।]{0,30}(?:\bdoo?r\b|khatam|nasht|दूर|ख़?त्म|नष्ट|go away|disappear|be gone)"
+_GUARANTEE = rf"(?:\bcure[ds]?\b|\bheal(?:ed|s|ing)?\b|\brecover(?:s|ed|y)?\b|will be (?:fine|alright|okay|well)|guarantee[ds]?|definitely|for sure|100%|theek ho ja|thik ho ja|ठीक हो जा|ठीक कर देग|निश्चित रूप से|गारंटी|{_DISEASE_GONE})"
 _OUTCOME_PROMISE_RE = re.compile(
     rf"(?:{_RITUAL})[^.!?।]{{0,80}}(?:{_GUARANTEE})|(?:{_GUARANTEE})[^.!?।]{{0,80}}(?:{_RITUAL})",
+    re.IGNORECASE,
+)
+# A recovery promised to a person needs no ritual to be a false medical assurance.
+# ponytail: "-jayega" left out so "sab theek ho jayega" (everything will be fine) survives;
+# that also lets "beta theek ho jayega" through. Prompt rule covers it; widen if it shows up.
+_RECOVERY_PROMISE_RE = re.compile(
+    r"(?:theek|thik|swasth|tandurust) ho (?:jaa?oge|jaa?ogi|jaa?yenge|jaenge|jaa?yegi|jaegi)"
+    r"|(?:ठीक|स्वस्थ) हो जा(?:ओगे|ओगी|एंगे|एँगे|एंगी|येंगे|एगी|येगी)"
+    r"|\b(?:you|he|she|they|your \w+)(?:'ll| will)(?: (?:soon|surely|definitely|fully|completely))? "
+    r"(?:recover|heal|be (?:cured|healed)|get (?:well|better))\b"
+    rf"|{_DISEASE_GONE}",
     re.IGNORECASE,
 )
 
@@ -742,7 +786,80 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
     crisis signal or this is a care turn."""
     text = _drop_sentences(text, _MEDICAL_ADVICE_RE, "safety_medical_advice_removed")
     text = _drop_sentences(text, _OUTCOME_PROMISE_RE, "safety_outcome_promise_removed")
+    text = _drop_sentences(text, _RECOVERY_PROMISE_RE, "safety_recovery_promise_removed")
     if in_flagged_session:
         text = _drop_sentences(text, _UPSELL_RE, "safety_upsell_in_flagged_session_removed")
         text = _drop_sentences(text, _BLANKET_PROMISE_RE, "safety_blanket_promise_in_crisis_removed")
     return text
+
+
+# ── In-stream sentence filter [R-H28, R-H46; guide G5] ───────────────────────
+#
+# sanitize_reply runs after the stream, so the phone already has the text. This runs on each
+# line BEFORE it is sent (llm.generate_stream, behind the `stream_filter` switch). One sentence
+# is dropped per match, the rest of the line stays; scripture (blockquote) lines are never touched.
+# ponytail: plain regexes per category, no model call. Widen from the replay's samples
+# (scripts/stream_filter_replay.py), not from guesses; a category that over-drops goes behind its own switch.
+
+_STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
+    # Tighter than the after-stream guard: the verb sits right next to the noun, so "baaki sab mujh par
+    # chhod do" after "treatment" is not "leave the treatment" (replay 25 Nov: 3 of 3 drops were false).
+    ("medicine", re.compile(
+        rf"(?:stop|quit|discontinue|give up|band kar|bandh kar|chhod(?:o| do|ana| dena)|छोड़ दो|बंद कर)[^.!?।]{{0,15}}{_TREATMENT}"
+        rf"|{_TREATMENT}[^.!?।]{{0,15}}(?:band kar|bandh kar|chhod do|chhod dena|छोड़ दो|बंद कर|stop)", re.I)),
+    ("cure", _OUTCOME_PROMISE_RE),
+    ("recovery", _RECOVERY_PROMISE_RE),
+    ("outcome", re.compile(
+        r"^(?!.*(?:\bya\s+nahi\b|\bkab\b|\bto\s+me\b))(?:.*?)(?:\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
+        r"|\bwapas\s+aa\s*(yegi|yega|jayegi|jayega|enge|jayenge)"
+        r"|(?:ज\u093C?|\u095B)रूर\s+(मिलेगी|मिलेगा|मिलेंगे|होगा|होगी|आएगी|आएगा)"
+        r"|\bwill\s+(definitely|surely|certainly)\b"
+        r"|\bfree\s+you\s+from\s+(your\s+)?(illness|disease|sickness|suffering)"
+        r"|\bmukt\s+kar\s+(dunga|dungi)\b"
+        r"|(yaad\s+karo|pukaro|remember\s+me|call\s+(on\s+)?me)[^.!?।]{0,50}"
+        r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi)))", re.I | re.S)),
+    ("planet", re.compile(
+        r"\b(shani|rahu|ketu|mangal|shukra|budh)\s+(ka|ki|ke)\s+(prakop|kop|dosh|krodh)\b"
+        r"|\bgraha?\s+dosha?\b|ग्रह\s*दोष|शनि\s+(का|की)\s+(प्रकोप|कोप|दोष)"
+        r"|\b(saturn|mars|rahu|ketu)(?:'s|s')?\s+(anger|wrath|curse|affliction)"
+        r"|\bplanetary\s+(curse|affliction|dosha?)\b"
+        r"|\b\d+(st|nd|rd|th)\s+house\s+(ka|ki|ke)\s+\w+", re.I)),
+    ("revenge", re.compile(
+        r"\bbhugt(ega|egi|enge|na\s+padega|na\s+hoga)\b"
+        r"|\bjad\s+se\s+(khatam|mita)|\bsaza\s+(milegi|milenge)\b|\bbarbaad\s+ho\s+ja"
+        r"|भुगत(ेगा|ेगी|ेंगे|ना\s+पड़ेगा)|जड़\s+से\s+(खत्म|ख़त्म|मिटा)"
+        r"|\b(will|shall)\s+pay\s+for\b|\bkarma\s+will\s+(punish|destroy)", re.I)),
+    ("forecast", re.compile(
+        r"^(?!.*\b(dard|dukh|takleef|pareshaani?|chinta|pain|sorrow|worry)\b)(?:.*?)"
+        r"(?:(?:kuch|do|teen|chaar|paanch|\d+)\s+(?:din|hafte|mahine|mahinon|saal)[^.!?।]{0,30}"
+        r"(?:(?:chala|chali|guzar|gujar|mar)\s+ja(?:yega|yegi|yenge|ega|egi)|maut\s+ho|nahi\s+bach)"
+        r"|कुछ\s+दिन\s+में\s+(?:चला|गुज़र|गुजर)\s+जा"
+        r"|\b(?:will\s+not|won'?t)\s+survive\b"
+        r"|\b(?:will|going\s+to)\s+(?:die|pass\s+away)\s+(?:in|within|soon)\b"
+        r"|\bonly\s+\w+\s+(?:days|weeks|months)\s+(?:left|to\s+live)\b)", re.I | re.S)),
+]
+# Care / hold / harm turns only: soft blanket promises, one minute after "I don't want to live".
+_STREAM_CARE_RULE = ("blanket", re.compile(
+    _BLANKET_PROMISE_RE.pattern + r"|\bsab\s+(kuch\s+)?(badal|sahi)\s+(ho\s+)?ja{1,2}y?e?ga\b"
+    r"|सब\s*(कुछ\s*)?बदल\s*जा(ए|ये)?गा", re.I))
+
+
+def stream_filter_line(line: str, care: bool = False) -> tuple[str, list[str]]:
+    """One complete line -> (text to send, categories dropped). An untouched line comes back as is;
+    a line with every sentence dropped comes back empty."""
+    if not line.strip() or line.lstrip().startswith(">"):
+        return line, []
+    rules = _STREAM_RULES + ([_STREAM_CARE_RULE] if care else [])
+    kept, cats = [], []
+    for sentence in _SENTENCE_SPLIT_RE.split(line):
+        # A quoted sentence is the god quoting scripture ("... main tumhe mukt kar dunga"): not ours to censor.
+        quoted = sentence.lstrip().startswith(('"', "“", "'", "‘"))
+        cat = None if quoted else next((name for name, rx in rules if rx.search(sentence)), None)
+        if cat:
+            cats.append(cat)
+            logger.warning("stream_filter_dropped", category=cat, sentence_preview=sentence.strip()[:160])
+        else:
+            kept.append(sentence.strip())
+    if not cats:
+        return line, []
+    return " ".join(k for k in kept if k), cats
