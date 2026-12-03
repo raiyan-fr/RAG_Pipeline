@@ -486,7 +486,10 @@ async def run_turn(
     llm_ms = round((time.monotonic() - llm_t0) * 1000)
 
     # Win trophies: the trophy this reply celebrates, for the app's trophy card (sent with "done").
-    if ret and ret.get("trophy"):
+    # Only when the reply really took the win step (a safety signal can drop it): the same test
+    # devotee_issues.process_turn uses to mark the problem solved, so the two never disagree.
+    if (ret and ret.get("trophy")
+            and chat_flow.base_stage(stage_result.get("stage")) == chat_flow.R_WIN):
         yield "trophy", ret["trophy"]
 
     # Done (with the stage, so the app can offer practice reminder times)

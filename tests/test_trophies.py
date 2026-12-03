@@ -286,3 +286,41 @@ async def test_a_tamil_app_user_wins_an_english_trophy_through_the_whole_plan():
                                       trophies=True, chat_lang=None, app_lang="ta")
     assert got["stage"] == chat_flow.R_WIN
     assert got["trophy"]["lang"] == "english" and got["trophy"]["line"] == "A new beginning"
+
+
+# ── the trophy rides only on the celebrate reply ──────────────────────────────
+# The win plan is made BEFORE the reply. If the reply then takes another step (a loose
+# safety signal in the same message makes generate_stream drop the return stage), the
+# trophy must not go out: the app would show a card under a non-celebration reply and the
+# server would save a trophy the engine never marks solved (process_turn needs R_WIN).
+
+def _win_turn_frames(reply_stage):
+    from unittest.mock import AsyncMock, patch
+
+    from tests.test_shared_turn import _LLM, _live
+
+    class _WinLLM(_LLM):
+        async def return_chat_on(self, *args, **kwargs):
+            return True
+
+        async def generate_stream(self, query, context_chunks, history, language="en", **kwargs):
+            kwargs["stage_result"]["stage"] = reply_stage
+            yield self.reply
+
+    trophy = di.make_trophy({"issue_id": "i-1", "topic": "job or exams"}, GOD, "Nayi shuruaat",
+                            "hinglish", TODAY)
+    plan = {"mode": "return", "stage": chat_flow.R_WIN, "trophy": trophy, "issue_id": "i-1",
+            "pre_read": None}
+    with patch("app.services.return_flow.plan_turn", AsyncMock(return_value=plan)), \
+         patch("app.services.devotee_issues.process_turn", AsyncMock(return_value=None)):
+        frames = _live(_WinLLM(), query="haan, ho gaya")
+    return [f for f in frames if f["type"] == "done"][-1]
+
+
+def test_the_celebrate_reply_carries_its_trophy():
+    assert _win_turn_frames(chat_flow.R_WIN)["trophy"]["issue_id"] == "i-1"
+
+
+def test_no_trophy_when_the_reply_took_another_step():
+    assert _win_turn_frames(None).get("trophy") is None
+    assert _win_turn_frames(chat_flow.C_VERSE).get("trophy") is None
