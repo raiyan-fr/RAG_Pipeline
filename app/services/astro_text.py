@@ -302,7 +302,8 @@ NO_TIME_LINE = {
 }
 
 
-def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", category: str = "none") -> str:
+def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", category: str = "none",
+                screen: bool = False) -> str:
     """The plain chart lines that sit on top of the practice, as one block of text.
 
     facts: {moon_sign, nakshatra, nak_idx, maha, antar, saturn, good: [planets], tara_name,
@@ -322,7 +323,7 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
     out: list[str] = []
 
     if lang == "en":
-        out.append((name + ", before" if name else "Before") + " you begin, see where you stand right now:")
+        out.append(_lead(name, "before you begin", "see where you stand right now:", screen))
         if no_time:
             out.append("- " + NO_TIME_LINE["en"])
         if sign and nak and isinstance(idx, int):
@@ -340,8 +341,8 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
             out.append(f"- Today's tara is {f['tara_name']}, a good day for you to begin.")
         out.append("Keep this in mind as you do this.")
     elif lang == "hi-en":
-        lead = (name + ", shuru karne se pehle, " if name else "Shuru karne se pehle, ")
-        out.append(lead + ("dekh abhi tu kahan khada hai:" if tu else "dekho abhi tum kahan khade ho:"))
+        out.append(_lead(name, "shuru karne se pehle",
+                         "dekh abhi tu kahan khada hai:" if tu else "dekho abhi tum kahan khade ho:", screen))
         if no_time:
             out.append("- " + NO_TIME_LINE["hi-en"])
         if sign and nak and isinstance(idx, int):
@@ -361,8 +362,8 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
             out.append(f"- Aaj ki tara {f['tara_name']} hai, shuru karne ke liye achha din hai.")
         out.append("Ise yaad rakhkar ye karna.")
     else:
-        lead = (name + ", शुरू करने से पहले, " if name else "शुरू करने से पहले, ")
-        out.append(lead + ("देख अभी तू कहाँ खड़ा है:" if tu else "देखो अभी तुम कहाँ खड़े हो:"))
+        out.append(_lead(name, "शुरू करने से पहले",
+                         "देख अभी तू कहाँ खड़ा है:" if tu else "देखो अभी तुम कहाँ खड़े हो:", screen))
         if no_time:
             out.append("- " + NO_TIME_LINE["hi"])
         if sign and nak and isinstance(idx, int):
@@ -381,7 +382,15 @@ def chart_lines(facts: dict, lang: str, tu: bool = False, name: str = "", catego
         if tara_ok:
             out.append(f"- आज की तारा {_TARA_DEV.get(f['tara_name'], f['tara_name'])} है, शुरू करने के लिए अच्छा दिन है।")
         out.append("इसे याद रखकर यह करना।")
-    return "\n".join(out)
+    # The closer points at the practice below the block; the Astro screen has none (owner 3 Dec).
+    return "\n".join(out[:-1] if screen else out)
+
+
+def _lead(name: str, before: str, see: str, screen: bool) -> str:
+    """"Raju, before you begin, see where you stand right now:" above a practice; on the Astro
+    screen (`screen`, nothing to begin) just "Raju, see where you stand right now:"."""
+    s = ", ".join([p for p in (name, "" if screen else before) if p] + [see])
+    return s[:1].upper() + s[1:]
 
 
 _CLOSERS = frozenset({"Keep this in mind as you do this.", "Ise yaad rakhkar ye karna.",
