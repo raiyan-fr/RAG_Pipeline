@@ -256,6 +256,13 @@ async def run_turn(
     # never carries over to the next one.
     crisis_hold = devotee_profile.crisis_hold_on(profile)
     chat_flow.CRISIS_HOLD.set(crisis_hold)
+    # [R-H75] Back within 14 days of a crisis or a care note: the god's opener checks in, with any
+    # god, once per event. Only on the opener of a new visit, never over a message they typed.
+    care_kind = None
+    if (opening and uid and not return_flow.current_visit(history, datetime.now(timezone.utc))
+            and await chat_settings_service.resolve_care_return(db, scope)):
+        care_kind = devotee_profile.care_return_kind(profile)
+    chat_flow.CARE_RETURN_KIND.set(care_kind)
 
     # CROSS-SESSION MEMORY: only at the START of a session (history
     # empty) do we load what THIS deity remembers about THIS devotee
@@ -334,17 +341,18 @@ async def run_turn(
         return_chat_on = getattr(llm_svc, "return_chat_on", None)
         # The app asks about the live profile and scope; the preview about its own profile and the test scope.
         on_args = () if scope == "live" else (flow_profile_id, scope)
-        if return_chat_on is not None and uid and god and not session_flagged and await return_chat_on(*on_args):
+        if (return_chat_on is not None and uid and god and not session_flagged and not care_kind
+                and await return_chat_on(*on_args)):
             # Win trophies (plan v2): the trophies_enabled switch, per scope (on for test, off for live).
             trophies_on = bool((await chat_settings_service.resolve_settings(db, scope)).get("trophies_enabled"))
             ret = await return_flow.plan_turn(
                 db, uid, god, session_id, history, query,
                 getattr(llm_svc, "read_issue_message", None), opening=opening,
-                trophies=trophies_on, chat_lang=_resolve_chat_language(query, history),
+                trophies=trophies_on, chat_lang=_resolve_chat_language(query, history), app_lang=language,
             )
     except Exception as exc:  # noqa: BLE001 — never block a turn on planning
         log.warning("v25_plan_failed", error=type(exc).__name__)
-    if return_open and not return_flow.may_open(ret):
+    if return_open and not return_flow.may_open(ret) and not care_kind:
         yield "done", None
         return
     if ret and history and uid and god:
@@ -452,6 +460,7 @@ async def run_turn(
     verse_stream = bool(search.get("verse_books")) and await chat_settings_service.resolve_verse_stream(db, scope)
     # The practice map in the chat's language.
     practice_lang = await chat_settings_service.resolve_practice_lang(db, scope)
+    stream_filter = await chat_settings_service.resolve_stream_filter(db, scope)   # [R-H28]
     llm_t0 = time.monotonic()
     ttft_ms = None
     async for token in llm_svc.generate_stream(
@@ -466,6 +475,7 @@ async def run_turn(
         verse_retry=verse_retry,
         verse_stream=verse_stream,
         practice_lang=practice_lang,
+        stream_filter=stream_filter,
         **({"flow_profile_id": flow_profile_id} if flow_profile_id else {}),
         **(llm_overrides or {}),
     ):
@@ -476,7 +486,10 @@ async def run_turn(
     llm_ms = round((time.monotonic() - llm_t0) * 1000)
 
     # Win trophies: the trophy this reply celebrates, for the app's trophy card (sent with "done").
-    if ret and ret.get("trophy"):
+    # Only when the reply really took the win step (a safety signal can drop it): the same test
+    # devotee_issues.process_turn uses to mark the problem solved, so the two never disagree.
+    if (ret and ret.get("trophy")
+            and chat_flow.base_stage(stage_result.get("stage")) == chat_flow.R_WIN):
         yield "trophy", ret["trophy"]
 
     # Done (with the stage, so the app can offer practice reminder times)
@@ -502,7 +515,8 @@ async def run_turn(
     # puja will cure her" are dangerous regardless of what the user
     # said. The flagged-session flag adds the third guard, which
     # strips any paid-ritual mention.
-    sanitized = safety.sanitize_reply(sanitized, in_flagged_session=session_flagged or level == 2)
+    sanitized = safety.sanitize_reply(sanitized,
+                                      in_flagged_session=session_flagged or level == 2 or care_kind == "crisis")
     # Verse-number display is a RUNTIME toggle (runtime_config/
     # chat_settings.show_verse_numbers), flippable from the admin panel
     # with no redeploy. Default ON = keep the model's chapter.verse
@@ -547,6 +561,11 @@ async def run_turn(
             **({"quoted_ids": [stage_result["quoted_chunk_id"]]}
                if stage_result.get("quoted_chunk_id") else {}),
         )
+    # [R-H75] the check-in went out: this event never gets another (live only, like care_at).
+    checked_in = bool(care_kind and answer.strip()
+                      and chat_flow.base_stage(stage_result.get("stage")) == chat_flow.CARE_RETURN)
+    if checked_in and scope == "live":
+        await devotee_profile.mark_care_checkin(db, uid)
 
     # Background: refresh THIS deity's memory of the devotee (problems,
     # remedies, life facts) — only for the versions that use memory (v14,
@@ -664,6 +683,7 @@ async def run_turn(
         given_skipped=search.get("given_skipped"),
         hubs_skipped=search.get("hubs_skipped"),     # [R-H77]
         risk_level=level if judge_task is not None else None,     # [R-H69] None = judge off
+        care_return=care_kind if checked_in else None,            # [R-H75] crisis / care / None
         ttft_ms=ttft_ms,
         llm_ms=llm_ms,
         suggestions_ms=round((time.monotonic() - sugg_t0) * 1000),

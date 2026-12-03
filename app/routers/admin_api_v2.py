@@ -62,6 +62,7 @@ from app.services import (
     chat_settings_service,
     config_profile_service,
     devotee_profile,
+    partner_data,
 )
 from app.services.llm import set_hindi_roman_words, set_language_neutral_words
 from app.utils.logging import get_logger
@@ -272,8 +273,6 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
        2. API key (X-API-Key header — validated directly against Firestore)
        3. 403 — no valid credentials
     """
-    import hashlib  # noqa: PLC0415
-
     # 1. Session token?
     sess_token = request.headers.get("X-Admin-Session")
     if sess_token:
@@ -292,19 +291,15 @@ async def _resolve_identity(request: Request) -> dict[str, Any]:
     # 2. API key — validate directly regardless of whether middleware is on/off
     raw_key = (request.headers.get("X-API-Key") or "").strip()
     if raw_key:
-        db = get_firestore_client()
-        key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
-        doc = await db.collection("api_keys").document(key_hash).get()
-        if doc.exists:
-            key_data = doc.to_dict() or {}
-            if key_data.get("active", False):
-                return {
-                    "kind": "api_key",
-                    "name": key_data.get("name", "unknown"),
-                    "email": None,
-                    "role": "super_admin",
-                    "client_id": None,
-                }
+        key_data = await api_key_service.find_usable_key(get_firestore_client(), raw_key)
+        if key_data:
+            return {
+                "kind": "api_key",
+                "name": key_data.get("name", "unknown"),
+                "email": None,
+                "role": key_data.get("role") or "super_admin",   # [RG-H180] a partner key stays partner
+                "client_id": None,
+            }
 
     raise HTTPException(status_code=403, detail="Authentication required")
 
@@ -1573,6 +1568,9 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
     if req.session_id:
         test_user = req.preview_user if re.fullmatch(r"[A-Za-z0-9-]{1,64}", req.preview_user or "") else req.session_id
         preview_uid = f"panel-preview-{test_user}"
+        # [R-H84] Read and write only panel-preview- conversations, never a real chat's id.
+        if not req.session_id.startswith("panel-preview-"):
+            req.session_id = f"panel-preview-{req.session_id}"
 
     # When voice_mode is active, prepend a spoken-word instruction to the
     # system prompt so Gemini replies conversationally without markdown.
@@ -1772,6 +1770,12 @@ class ProfileUpsert(BaseModel):
 async def upsert_profile(profile_id: str, req: ProfileUpsert, request: Request) -> dict[str, Any]:
     identity = await _resolve_identity(request)
     db = get_firestore_client()
+    if identity.get("role") == "developer":  # [R-C83] drafts only, never the live prompt
+        live = {(await config_profile_service.get_production_selection(db)).get("profile_id"),
+                (await config_profile_service.get_festival_selection(db)).get("profile_id"),
+                config_profile_service.DEFAULT_PROFILE_ID}  # [R-H84] chat's fallback if the pointer dangles
+        if profile_id in live:
+            raise HTTPException(status_code=403, detail="This prompt is live; save it under a new name")
     try:
         return await config_profile_service.upsert_profile(
             db, profile_id, req.model_dump(), updated_by=_actor_label(identity),
@@ -1898,6 +1902,8 @@ class ChatScopeSettings(BaseModel):
     practice_lang: Optional[bool] = None
     verse_choice_v2: Optional[bool] = None
     risk_judge: Optional[bool] = None
+    care_return: Optional[bool] = None
+    stream_filter: Optional[bool] = None
     trophies_enabled: Optional[bool] = None
 
 
@@ -1912,6 +1918,8 @@ async def get_chat_settings() -> dict[str, Any]:
 async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[str, Any]:
     """Flip a chat setting for one scope (test panel or live app) — no redeploy."""
     identity = await _resolve_identity(request)
+    if identity.get("role") == "developer" and req.scope != "test":  # [R-C83]
+        raise HTTPException(status_code=403, detail="Developers can change test switches only")
     db = get_firestore_client()
     try:
         return await chat_settings_service.update_settings(
@@ -1927,6 +1935,8 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             practice_lang=req.practice_lang,
             verse_choice_v2=req.verse_choice_v2,
             risk_judge=req.risk_judge,
+            care_return=req.care_return,
+            stream_filter=req.stream_filter,
             trophies_enabled=req.trophies_enabled,
             by=_actor_label(identity),
         )
@@ -2171,6 +2181,19 @@ async def get_job_status(job_id: str) -> dict[str, Any]:
         )
         data["files"] = [v for _, v in indexed]
     return data
+
+
+# [RG-H180] Partner API (read-only key, auth.partner_may): one book's passages, and the
+# stored chat quality snapshots.
+@router.get("/partner/passages")
+async def partner_passages(god: str, book: str) -> dict[str, Any]:
+    rows = await partner_data.book_passages(get_firestore_client(), god, book)
+    return {"god": god, "book": book, "count": len(rows), "passages": rows}
+
+
+@router.get("/partner/quality")
+async def partner_quality() -> dict[str, Any]:
+    return {"snapshots": await partner_data.quality_snapshots(get_firestore_client())}
 
 
 @router.get("/scriptures")

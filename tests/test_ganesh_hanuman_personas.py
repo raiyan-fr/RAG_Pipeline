@@ -93,3 +93,17 @@ class TestGaneshGitaCitations:
         # his Gita echoes the Bhagavad Gita (1.33 ≈ BG 2.42): a bare "गीता" must not pass as his
         out = _sanitize_response_citations(_quote("Maine kaha —", forbidden), self._allowed())
         assert forbidden.split("—")[1].strip() not in out
+
+
+def test_hanuman_never_claims_to_guard_them_in_body_or_promise_a_cure():
+    # CEO panel test 2026-11-17: "Main tumhare bistar ke paas khada hoon", "har pal tumhari raksha",
+    # the same presence line in every reply, and the Chalisa/Bahuk read as a cure.
+    p, _ = resolve_persona("hanuman")
+    taught = p.personality + p.practice_source.split("WRONG —")[0]   # the WRONG list may quote them
+    for phrase in ("beside the bed", "bistar ke paas", "keep watch", "stand guard", "Nothing reaches you",
+                   "I go in ahead", "aage khada", "standing in front", "will get you up",
+                   "koi cheez tum tak nahi", "girne nahi dunga", "statement of presence"):
+        assert phrase not in taught, phrase
+    assert "in body" in p.personality and "cure" in p.personality       # the never-rules exist
+    illness = next(r for r in p.practice_source.splitlines() if r.startswith("- ILLNESS"))
+    assert "doctor" in illness and "not a cure" in illness

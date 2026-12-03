@@ -927,7 +927,10 @@ TROPHY_LINES: dict[str, dict[str, list[str]]] = {
 assert set(TROPHY_LINES) == set(TOPICS)
 
 # Chat language code (llm._resolve_chat_language) -> trophy language.
-_TROPHY_LANG_OF = {"en": "english", "hi-en": "hinglish", "hi": "hindi"}
+# Chat language as llm._resolve_chat_language names it ("hindi" | "hinglish" | "en"), plus the app codes.
+_TROPHY_LANG_OF = {"en": "english", "hinglish": "hinglish", "hindi": "hindi", "hi-en": "hinglish", "hi": "hindi"}
+# App languages with no trophy lines of their own yet: English (owner, 2 Dec).
+_ENGLISH_APP_LANGS = frozenset({"bn", "mr", "ta", "te"})
 
 PICK_PROMPT = """\
 A person's problem has been solved. Pick the trophy line that fits what they said best.
@@ -941,8 +944,12 @@ LINES:
 Return ONLY the number of the line."""
 
 
-def trophy_lang(chat_lang: str | None) -> str:
-    return _TROPHY_LANG_OF.get(chat_lang or "", "hinglish")
+def trophy_lang(chat_lang: str | None, app_lang: str | None = None) -> str:
+    """The chat's own language when it is clear; else English for a Bengali, Marathi, Tamil
+    or Telugu app; else Hinglish."""
+    if chat_lang in _TROPHY_LANG_OF:
+        return _TROPHY_LANG_OF[chat_lang]
+    return "english" if (app_lang or "").strip().lower() in _ENGLISH_APP_LANGS else "hinglish"
 
 
 def trophy_choices(topic: str | None, lang: str, owned: list[str] | None = None) -> list[str]:
@@ -977,7 +984,9 @@ def make_trophy(issue: dict, god: str, line: str, lang: str, today: date) -> dic
     started = _aware(started_at).date() if isinstance(started_at, datetime) and started_at > _MIN_DT else today
     days = max(1, (today - started).days + 1)
     return {"line": line, "lang": lang, "god": (god or "").strip().lower(),
-            "topic": issue.get("topic") or "other", "solved_on": today.isoformat(), "days": days}
+            "topic": issue.get("topic") or "other", "solved_on": today.isoformat(), "days": days,
+            # the server keys its copy on it: one problem = one trophy, and the copies match exactly
+            "issue_id": issue.get("issue_id")}
 
 
 def mark_solved(issue: dict, trophy: dict, now: datetime) -> bool:

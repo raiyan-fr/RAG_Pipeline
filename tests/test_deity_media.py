@@ -456,3 +456,35 @@ class TestDeityMediaAuth:
                 files={"file": ("k.png", _tiny_png(), "image/png")},
             )
         assert resp.status_code == 401
+
+
+class TestMiddlewareSessionAndPanel:
+    """R-C2/R-C6: a bare X-Admin-Session header must not bypass the key check."""
+
+    _VALIDATE = "app.services.admin_session_service.validate_session"
+
+    def test_fake_session_on_ingest_is_401(self):
+        with _make_client(enforce_keys=True) as client, \
+             patch("app.dependencies.get_firestore_client"), \
+             patch(self._VALIDATE, new=AsyncMock(return_value=None)):
+            resp = client.post("/admin/ingest/text", json={},
+                               headers={"X-Admin-Session": "garbage"})
+        assert resp.status_code == 401
+
+    def test_valid_session_passes_middleware(self):
+        with _make_client(enforce_keys=True) as client, \
+             patch("app.dependencies.get_firestore_client"), \
+             patch(self._VALIDATE, new=AsyncMock(return_value={"user_id": "u"})):
+            resp = client.post("/admin/ingest/text", json={},
+                               headers={"X-Admin-Session": "good"})
+        assert resp.status_code == 422  # reached the route; body validation failed
+
+    def test_no_credentials_on_ingest_is_401(self):
+        with _make_client(enforce_keys=True) as client:
+            resp = client.post("/admin/ingest/text", json={})
+        assert resp.status_code == 401
+
+    def test_panel_bundle_is_public(self):
+        with _make_client(enforce_keys=True) as client:
+            for p in ("/", "/index.html", "/assets/missing.js"):
+                assert client.get(p).status_code != 401, p

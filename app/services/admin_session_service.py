@@ -84,6 +84,13 @@ async def validate_session(db: AsyncClient, raw_token: str) -> Optional[dict[str
     if expires and isinstance(expires, datetime) and expires < datetime.now(timezone.utc):
         return None
 
+    # [R-H2] Follow the CURRENT user record, not the role stored at login: a
+    # deleted or deactivated login stops at once, a role change applies at once.
+    user_doc = await db.collection("admin_users").document(data["user_id"]).get()
+    user = (user_doc.to_dict() or {}) if user_doc.exists else {}
+    if not user.get("active"):
+        return None
+
     # Touch last_seen (throttled to once per hour to avoid write storms)
     last_seen = data.get("last_seen_at")
     if (not last_seen or
@@ -94,7 +101,7 @@ async def validate_session(db: AsyncClient, raw_token: str) -> Optional[dict[str
     return {
         "user_id":   data["user_id"],
         "email":     data["email"],
-        "role":      data["role"],
+        "role":      user.get("role", data["role"]),
         "name":      data.get("name"),
         "client_id": data.get("client_id"),
     }

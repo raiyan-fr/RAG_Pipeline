@@ -190,7 +190,8 @@ def may_open(plan: dict | None, now: datetime | None = None) -> bool:
 
 async def plan_turn(db, uid: str, god: str, session_id: str, history: list[dict], query: str,
                     read_fn, *, opening: bool = False, now: datetime | None = None,
-                    trophies: bool = False, chat_lang: str | None = None) -> dict | None:
+                    trophies: bool = False, chat_lang: str | None = None,
+                    app_lang: str | None = None) -> dict | None:
     """The plan for one turn under v25, or None = nothing to change: no records, or
     not a return chat (every record began in this very session), or a sensitive
     session, or any failure. A None plan is exactly today's (v24) chat.
@@ -203,14 +204,16 @@ async def plan_turn(db, uid: str, god: str, session_id: str, history: list[dict]
         return None
     try:
         return await _plan(db, uid, god.strip().lower(), session_id, history or [], query, read_fn,
-                           opening, now or datetime.now(timezone.utc), trophies=trophies, chat_lang=chat_lang)
+                           opening, now or datetime.now(timezone.utc), trophies=trophies, chat_lang=chat_lang,
+                           app_lang=app_lang)
     except Exception as exc:  # noqa: BLE001, a planning failure must never block a turn
         logger.warning("v25_plan_failed", error=type(exc).__name__)
         return None
 
 
 async def _plan(db, uid, god, session_id, history, query, read_fn, opening, now, *,
-                trophies: bool = False, chat_lang: str | None = None) -> dict | None:
+                trophies: bool = False, chat_lang: str | None = None,
+                app_lang: str | None = None) -> dict | None:
     if di.session_is_sensitive(history, query, None):
         return None
     issues = await di.load_issues(db, uid, god)
@@ -300,7 +303,7 @@ async def _plan(db, uid, god, session_id, history, query, read_fn, opening, now,
             stage = win
             if win == chat_flow.R_WIN:
                 plan["trophy"] = await pick_trophy(old, god, query, chat_lang, read_fn,
-                                                   di.owned_lines(issues), today)
+                                                   di.owned_lines(issues), today, app_lang=app_lang)
             logger.info("trophy_step", stage=win, topic=old.get("topic"))
     plan.update(
         mode="return", stage=stage, point=opening_point(old, today), practice=practice_text(old),
@@ -310,10 +313,10 @@ async def _plan(db, uid, god, session_id, history, query, read_fn, opening, now,
 
 
 async def pick_trophy(issue: dict, god: str, query: str, chat_lang: str | None, read_fn,
-                      owned: list[str], today: date) -> dict:
+                      owned: list[str], today: date, app_lang: str | None = None) -> dict:
     """The trophy for a problem being solved now. Gemini picks one approved line; a failed or
     invalid pick falls back to the first approved line this person does not have yet."""
-    lang = di.trophy_lang(chat_lang)
+    lang = di.trophy_lang(chat_lang, app_lang)
     choices = di.trophy_choices(issue.get("topic"), lang, owned)
     line = None
     if read_fn is not None and len(choices) > 1:

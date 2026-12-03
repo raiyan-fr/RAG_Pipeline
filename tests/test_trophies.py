@@ -136,8 +136,11 @@ def test_the_pick_prompt_lists_the_choices_and_no_problem_words_reach_the_trophy
     rec = issue_with("lost job")
     rec["topic"] = "job or exams"
     t = di.make_trophy(rec, "Krishna", "Nayi shuruaat", "hinglish", TODAY)
-    assert set(t) == {"line", "lang", "god", "topic", "solved_on", "days"}
+    # issue_id (2 Dec): the server keys its copy on it, so a repeat or a repair never doubles a
+    # trophy and the two copies can be matched exactly. An id, not words the person wrote.
+    assert set(t) == {"line", "lang", "god", "topic", "solved_on", "days", "issue_id"}
     assert t["god"] == "krishna" and t["solved_on"] == TODAY.isoformat()
+    assert t["issue_id"] == rec["issue_id"]
 
 
 def test_days_count_from_the_day_the_problem_began():
@@ -243,3 +246,81 @@ def test_the_done_message_carries_the_trophy_only_when_there_is_one():
     msg = json.loads(WSDoneMessage(stage=chat_flow.R_WIN, trophy=t).model_dump_json())
     assert msg["trophy"] == t
     assert json.loads(WSDoneMessage(stage="practice").model_dump_json())["trophy"] is None
+
+
+# ── trophy language (owner, 2 Dec) ───────────────────────────────────────────
+# The chat language comes from llm._resolve_chat_language: "hindi" | "hinglish" | "en" | None.
+# Bengali, Marathi, Tamil and Telugu have no lines of their own: English when the chat
+# language is unclear and the app is set to one of them.
+
+def test_trophy_language_reads_the_engines_own_language_names():
+    assert di.trophy_lang("hindi") == "hindi"        # a Devanagari chat got the Roman Hinglish line
+    assert di.trophy_lang("hinglish") == "hinglish"
+    assert di.trophy_lang("en") == "english"
+
+
+def test_bengali_marathi_tamil_telugu_app_users_get_english():
+    for app_lang in ("bn", "mr", "ta", "te"):
+        assert di.trophy_lang(None, app_lang) == "english"
+    assert di.trophy_lang("hinglish", "bn") == "hinglish"  # the chat's own language still wins
+    assert di.trophy_lang(None, "hi") == "hinglish"
+    assert di.trophy_lang(None, None) == "hinglish"
+
+
+@pytest.mark.asyncio
+async def test_a_tamil_app_user_wins_an_english_trophy_through_the_whole_plan():
+    rec = old_issue()
+    db = FakeDB()
+    seed(db, rec)
+    over = raw_json(items=[{"ref": rec["issue_id"], "kind": "resolved_claim"}])
+    first = await return_flow.plan_turn(db, UID, GOD, "s2", [], "வேலை கிடைத்தது", Reader(over), now=NOW,
+                                        trophies=True, chat_lang=None, app_lang="ta")
+    assert first["stage"] == chat_flow.R_WIN_CONFIRM
+    history = [
+        {"role": "user", "content": "வேலை கிடைத்தது", "timestamp": NOW},
+        {"role": "assistant", "content": "Sach mein? Poori tarah hal ho gayi?", "stage": chat_flow.R_WIN_CONFIRM,
+         "issue_id": rec["issue_id"], "timestamp": NOW},
+    ]
+    yes = raw_json(items=[{"ref": rec["issue_id"], "kind": "same"}], confirms_solved="yes")
+    got = await return_flow.plan_turn(db, UID, GOD, "s2", history, "aama, ellam sari aayiduchu", Reader(yes, "1"), now=NOW,
+                                      trophies=True, chat_lang=None, app_lang="ta")
+    assert got["stage"] == chat_flow.R_WIN
+    assert got["trophy"]["lang"] == "english" and got["trophy"]["line"] == "A new beginning"
+
+
+# ── the trophy rides only on the celebrate reply ──────────────────────────────
+# The win plan is made BEFORE the reply. If the reply then takes another step (a loose
+# safety signal in the same message makes generate_stream drop the return stage), the
+# trophy must not go out: the app would show a card under a non-celebration reply and the
+# server would save a trophy the engine never marks solved (process_turn needs R_WIN).
+
+def _win_turn_frames(reply_stage):
+    from unittest.mock import AsyncMock, patch
+
+    from tests.test_shared_turn import _LLM, _live
+
+    class _WinLLM(_LLM):
+        async def return_chat_on(self, *args, **kwargs):
+            return True
+
+        async def generate_stream(self, query, context_chunks, history, language="en", **kwargs):
+            kwargs["stage_result"]["stage"] = reply_stage
+            yield self.reply
+
+    trophy = di.make_trophy({"issue_id": "i-1", "topic": "job or exams"}, GOD, "Nayi shuruaat",
+                            "hinglish", TODAY)
+    plan = {"mode": "return", "stage": chat_flow.R_WIN, "trophy": trophy, "issue_id": "i-1",
+            "pre_read": None}
+    with patch("app.services.return_flow.plan_turn", AsyncMock(return_value=plan)), \
+         patch("app.services.devotee_issues.process_turn", AsyncMock(return_value=None)):
+        frames = _live(_WinLLM(), query="haan, ho gaya")
+    return [f for f in frames if f["type"] == "done"][-1]
+
+
+def test_the_celebrate_reply_carries_its_trophy():
+    assert _win_turn_frames(chat_flow.R_WIN)["trophy"]["issue_id"] == "i-1"
+
+
+def test_no_trophy_when_the_reply_took_another_step():
+    assert _win_turn_frames(None).get("trophy") is None
+    assert _win_turn_frames(chat_flow.C_VERSE).get("trophy") is None

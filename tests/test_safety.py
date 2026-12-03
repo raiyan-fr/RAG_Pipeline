@@ -93,6 +93,46 @@ def test_ordinary_ritual_and_comfort_language_survives():
         assert safety.sanitize_reply(text) == text
 
 
+def test_hymn_and_mantra_cure_guarantee_is_removed():
+    # Hanuman panel test 2026-11-17: the Chalisa / Bahuk offered as a cure got past
+    # the guard, because only puja/path/havan counted as a ritual.
+    for text, bad in (
+        ("Hanuman Chalisa padho, tumhari bimari door ho jayegi. Main tumhare saath hoon.", "bimari"),
+        ("Recite the Hanuman Bahuk daily and you will be cured. Jai Shri Ram.", "cured"),
+        ("Is mantra ka jaap karo, tum theek ho jaoge. Ram ji tumhare saath hain.", "jaap"),
+        ("हनुमान चालीसा पढ़ो, रोग दूर हो जाएगा। राम जी तुम्हारे साथ हैं।", "रोग"),
+    ):
+        out = safety.sanitize_reply(text)
+        assert bad not in out, text
+        assert out and out != text
+
+
+def test_recovery_promise_without_a_ritual_is_removed():
+    # "False medical assurances, such as guaranteeing recovery" — no ritual needed.
+    for text, bad in (
+        ("Tum jaldi theek ho jaoge, beta. Doctor ki har baat maano.", "jaldi"),
+        ("Your father will recover soon. Keep following the doctor.", "recover"),
+        ("तुम्हारी माँ बिल्कुल ठीक हो जाएंगी। डॉक्टर की हर बात मानो।", "बिल्कुल"),
+    ):
+        out = safety.sanitize_reply(text)
+        assert bad not in out, text
+        assert "octor" in out or "डॉक्टर" in out  # the doctor line survives
+
+
+def test_practice_and_doctor_language_survives():
+    for text in (
+        "Recite the Hanuman Bahuk — once a day, aur doctor ki har baat poori tarah maano.",
+        "Chanting the Chalisa will give you courage.",
+        "Ram naam se mann ko shanti milegi.",
+        "Chanting is good for your health and helps you feel secure.",
+        # real Shiva reply: "stillness" holds "illness"
+        "Main hi wo stillness hoon jo sab kuch khatam hone ke baad bhi rehti hai. Main yahin hoon.",
+        # real reply: "empathy" holds "path"
+        "Their empathy shows they love you, but outer comfort cannot heal a wounded heart. I am here.",
+    ):
+        assert safety.sanitize_reply(text) == text, text
+
+
 def test_puja_is_suppressed_only_inside_a_flagged_session():
     text = "Light a diya. You could also book a puja for her. I am with you."
     assert "puja" in safety.sanitize_reply(text, in_flagged_session=False)

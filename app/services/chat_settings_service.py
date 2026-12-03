@@ -68,6 +68,7 @@ _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "
                               "verse_retry": False, "early_search": False, "verse_books": False,
                               "verse_stream": False, "practice_lang": False,
                               "verse_choice_v2": False, "risk_judge": False,
+                              "care_return": False, "stream_filter": False,
                               # Win trophies (plan v2, 2026-11-23): off for real users until turned on.
                               "trophies_enabled": False}
 # The panel preview tries the return chat before real users do.
@@ -136,6 +137,8 @@ async def update_settings(
     practice_lang: Optional[bool] = None,
     verse_choice_v2: Optional[bool] = None,
     risk_judge: Optional[bool] = None,
+    care_return: Optional[bool] = None,
+    stream_filter: Optional[bool] = None,
     trophies_enabled: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
@@ -169,6 +172,10 @@ async def update_settings(
         doc_data[scope]["verse_choice_v2"] = bool(verse_choice_v2)
     if risk_judge is not None:
         doc_data[scope]["risk_judge"] = bool(risk_judge)
+    if care_return is not None:
+        doc_data[scope]["care_return"] = bool(care_return)
+    if stream_filter is not None:
+        doc_data[scope]["stream_filter"] = bool(stream_filter)
     if trophies_enabled is not None:
         doc_data[scope]["trophies_enabled"] = bool(trophies_enabled)
     doc_data["updated_at"] = datetime.now(timezone.utc)
@@ -189,6 +196,8 @@ async def update_settings(
         practice_lang=practice_lang,
         verse_choice_v2=verse_choice_v2,
         risk_judge=risk_judge,
+        care_return=care_return,
+        stream_filter=stream_filter,
         trophies_enabled=trophies_enabled,
         by=by,
     )
@@ -262,3 +271,14 @@ async def resolve_verse_choice_v2(db: AsyncClient, scope: str = "live") -> bool:
 async def resolve_risk_judge(db: AsyncClient, scope: str = "live") -> bool:
     """[R-H69] The AI risk judge for a scope. A settings failure leaves it off (patterns only)."""
     return (await resolve_settings(db, scope))["risk_judge"]
+
+
+async def resolve_care_return(db: AsyncClient, scope: str = "live") -> bool:
+    """[R-H75] The check-in when someone comes back after a crisis. A settings failure leaves it off."""
+    return (await resolve_settings(db, scope))["care_return"]
+
+
+async def resolve_stream_filter(db: AsyncClient, scope: str = "live") -> bool:
+    """[R-H28] Drop promise / planet / revenge / forecast sentences before they are sent. A settings
+    failure leaves it off (today's stream)."""
+    return (await resolve_settings(db, scope))["stream_filter"]
