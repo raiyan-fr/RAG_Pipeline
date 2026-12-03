@@ -42,30 +42,40 @@ def _post(client, **kw):
     return r.json()
 
 
+# The Astro screen shows the chart alone, so it drops the two practice-only phrases of the chat's
+# chart block: "before you begin" in the lead and the closer "Keep this in mind as you do this."
+# (owner 3 Dec phone test: the closer pointed at a practice that never came). The chat keeps both.
+def _screen(chat_text: str, lead: str, screen_lead: str) -> str:
+    body, closer = chat_text.rsplit("\n", 1)
+    assert closer in astro_text._CLOSERS
+    assert body.startswith(lead)
+    return screen_lead + body[len(lead):]
+
+
 def test_english_kab_question_gives_the_golden_lines_and_the_birth_check(client):
     out = _post(client, message="When will I get a job?", language="en")
     assert out["status"] == "ok"
     assert out["lang"] == "en"
     assert out["ask"] == "You were born on 14 June 1996 at 6:40 AM in Delhi. Is this right?"
-    assert out["lines"] == _GOLDEN["a_en"]
+    assert out["lines"] == _screen(_GOLDEN["a_en"], "Before you begin, see", "See")
 
 
 def test_hinglish_message_gives_hinglish_lines_for_a_tum_god(client):
     out = _post(client, message="meri naukri kab lagegi", language="en", god="krishna")
     assert out["lang"] == "hi-en"
-    assert out["lines"] == _GOLDEN["a_hi-en"]
+    assert out["lines"] == _screen(_GOLDEN["a_hi-en"], "Shuru karne se pehle, dekho", "Dekho")
 
 
 def test_tu_god_uses_tu_forms(client):
     out = _post(client, message="meri naukri kab lagegi", god="khatu_shyam")
-    assert "dekh abhi tu kahan khada hai:" in out["lines"]
+    assert out["lines"].startswith("Dekh abhi tu kahan khada hai:")
     assert "Tere kaam ke liye aaj Surya tere saath hain." in out["lines"]
 
 
 def test_first_name_leads_both_texts(client):
     out = _post(client, message="When will I get a job?", language="en", name="Raju Kumar")
     assert out["ask"].startswith("Raju, you were born on 14 June 1996")
-    assert out["lines"].startswith("Raju, before you begin, see where you stand right now:")
+    assert out["lines"].startswith("Raju, see where you stand right now:")
 
 
 def test_area_line_comes_from_the_kab_message(client):
@@ -127,3 +137,13 @@ def test_texts_carry_no_dates_of_periods_and_no_em_dashes(client):
         lines = _post(client, case=case, place=place, message="naukri kab")["lines"]
         assert "—" not in lines
         assert not any(y in lines for y in ("2026", "2027", "2028", "2029", "2031", "2032"))
+
+
+def test_screen_text_never_ends_on_a_practice_closer_in_any_language(client):
+    for message, start in (("When will I get a job?", "See where you stand right now:"),
+                           ("meri naukri kab lagegi", "Dekho abhi tum kahan khade ho:"),
+                           ("मेरी नौकरी कब लगेगी", "देखो अभी तुम कहाँ खड़े हो:")):
+        lines = _post(client, message=message, god="krishna")["lines"]
+        assert lines.startswith(start)
+        assert lines.split("\n")[-1].startswith("- ")
+        assert not any(c in lines for c in astro_text._CLOSERS)

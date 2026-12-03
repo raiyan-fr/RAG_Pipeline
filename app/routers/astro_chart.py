@@ -89,5 +89,5 @@ async def astro_chart(req: Request, body: AstroChartIn) -> dict[str, Any]:
         "status": "ok",
         "lang": lang,
         "ask": astro_text.birth_text("ask", lang, name, d) if astro.chartable(d) else "",
-        "lines": astro_text.chart_lines(facts, lang, tu=tu, name=name, category=category),
+        "lines": astro_text.chart_lines(facts, lang, tu=tu, name=name, category=category, screen=True),
     }
