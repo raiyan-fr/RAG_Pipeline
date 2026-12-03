@@ -68,9 +68,11 @@ _DEFAULTS: dict[str, bool] = {"rag_enabled": True, "show_verse_numbers": True, "
                               "verse_retry": False, "early_search": False, "verse_books": False,
                               "verse_stream": False, "practice_lang": False,
                               "verse_choice_v2": False, "risk_judge": False,
-                              "care_return": False, "stream_filter": False}
+                              "care_return": False, "stream_filter": False,
+                              # Win trophies (plan v2, 2026-11-23): off for real users until turned on.
+                              "trophies_enabled": False}
 # The panel preview tries the return chat before real users do.
-_SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True}}
+_SCOPE_DEFAULTS: dict[str, dict[str, bool]] = {"test": {"return_chat_enabled": True, "trophies_enabled": True}}
 
 # Short TTL: changes rarely (manual panel action) but is read on every chat turn.
 _CACHE_TTL_SECONDS = 5.0
@@ -137,6 +139,7 @@ async def update_settings(
     risk_judge: Optional[bool] = None,
     care_return: Optional[bool] = None,
     stream_filter: Optional[bool] = None,
+    trophies_enabled: Optional[bool] = None,
     by: str = "unknown",
 ) -> dict[str, Any]:
     """Patch one or more flags on ONE scope ("test" or "live"). Read-modify-write
@@ -173,6 +176,8 @@ async def update_settings(
         doc_data[scope]["care_return"] = bool(care_return)
     if stream_filter is not None:
         doc_data[scope]["stream_filter"] = bool(stream_filter)
+    if trophies_enabled is not None:
+        doc_data[scope]["trophies_enabled"] = bool(trophies_enabled)
     doc_data["updated_at"] = datetime.now(timezone.utc)
     doc_data["updated_by"] = by
 
@@ -193,6 +198,7 @@ async def update_settings(
         risk_judge=risk_judge,
         care_return=care_return,
         stream_filter=stream_filter,
+        trophies_enabled=trophies_enabled,
         by=by,
     )
     return await get_settings(db)

@@ -59,6 +59,9 @@ class WSDoneMessage(BaseModel):
     type: Literal["done"] = "done"
     # Base stage of the reply (e.g. "practice"): the app offers reminder time chips on it.
     stage: Optional[str] = None
+    # Win trophies: set only on the reply that celebrates a solved problem.
+    # {"line", "lang", "god", "topic", "solved_on", "days"}. None on every other reply.
+    trophy: Optional[dict] = None
 
 
 class WSSuggestionsMessage(BaseModel):

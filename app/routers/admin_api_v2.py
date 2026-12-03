@@ -1719,6 +1719,8 @@ async def test_profile_prompt(req: ProfileTestRequest) -> StreamingResponse:
                 elif kind == "token":
                     answer += value
                     yield f"data: {_json.dumps({'type': 'token', 'content': value})}\n\n"
+                elif kind == "trophy":
+                    yield f"data: {_json.dumps({'type': 'trophy', 'trophy': value}, ensure_ascii=False)}\n\n"
                 elif kind == "done":
                     yield f"data: {_json.dumps({'type': 'done'})}\n\n"
                 elif kind == "correction":
@@ -1902,6 +1904,7 @@ class ChatScopeSettings(BaseModel):
     risk_judge: Optional[bool] = None
     care_return: Optional[bool] = None
     stream_filter: Optional[bool] = None
+    trophies_enabled: Optional[bool] = None
 
 
 @router.get("/chat-settings")
@@ -1934,6 +1937,7 @@ async def set_chat_settings(req: ChatScopeSettings, request: Request) -> dict[st
             risk_judge=req.risk_judge,
             care_return=req.care_return,
             stream_filter=req.stream_filter,
+            trophies_enabled=req.trophies_enabled,
             by=_actor_label(identity),
         )
     except ValueError as exc:

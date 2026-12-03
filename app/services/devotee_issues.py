@@ -63,6 +63,7 @@ ITEM_KINDS = ("same", "new", "resolved_claim")
 CLARITIES = ("clear", "unclear", "none")
 THINGS = ("better", "same", "worse")
 DID_PRACTICE = ("yes", "partly", "no")
+CONFIRMS = ("yes", "no", "unknown")
 
 RETURN_GAP = timedelta(hours=6)      # spec section 6 / 14.1: a gap this long is a new visit
 MAX_OPEN = 3                         # open or improving per devotee + god (spec section 4)
@@ -111,7 +112,7 @@ Return ONLY one JSON object with these keys:
 - ref is the id of a problem on record, or "new".
 - kind "same": an update on that problem, a result of the same situation, or a feeling about it.
 - kind "new": a different person, event or situation that needs different help. ref must be "new". Also give "summary" (at most 8 plain words, no names), "topic" (one of: love or partner, marriage, job or exams, family, money debt or business, health or fertility, devotion, grief, other) and "sensitivity" ("grief" only if it is about a death, otherwise "normal").
-- kind "resolved_claim": they say that problem on record is over or solved.
+- kind "resolved_claim": they say that problem on record is over: what they wanted has happened, or it no longer troubles them. When the problem is about a death, it is over only when they say they have found peace or can carry on.
 
 "points": a list of at most 3 specific things about their life worth asking about later, each {"ref": "<problem id or new>", "kind": "...", "text": "at most 12 words, close to their own words", "date": "YYYY-MM-DD or null"}. Thanks, greetings, replies to the god and requests to the god are not points.
 - situation: what is going on.
@@ -131,6 +132,8 @@ Return ONLY one JSON object with these keys:
 "did_practice": "yes" only if they said they already did the active practice. "partly" if they said they did some of it. "no" if they said they did not. Otherwise "unknown". Agreeing to do it later is "unknown".
 
 "asks_for_practice": true only if they are asking the god for something new or more to do. Otherwise false.
+
+"confirms_solved": "yes" only if the god's last message asked whether a problem is now fully solved and the person says it is. "no" if they say it is not, or not yet. Otherwise "unknown".
 """
 
 
@@ -304,7 +307,13 @@ def parse_reader(raw, known_issue_ids, known_point_ids) -> dict | None:
         "feeling_now": _cap_words(data.get("feeling_now"), _FEELING_WORDS, 60),
         "did_practice": did if did in DID_PRACTICE else "unknown",
         "asks_for_practice": data.get("asks_for_practice") is True,
+        "confirms_solved": _confirms(data.get("confirms_solved")),
     }
+
+
+def _confirms(value) -> str:
+    v = value.strip().lower() if isinstance(value, str) else ""
+    return v if v in CONFIRMS else "unknown"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -355,6 +364,9 @@ def new_issue(uid: str, god: str, summary: str, topic: str, sensitivity: str, no
         "next_point_id": None,
         # sessions in which a "yes, I did the practice" was already counted (once per session)
         "practice_counted_sessions": [],
+        # Win trophies: set once, when the person confirms the problem is solved (mark_solved)
+        "solved_at": None,
+        "trophy": None,
     }
 
 
@@ -684,6 +696,7 @@ def label_summary(reading: dict) -> dict:
         "things": reading["things"],
         "did_practice": reading["did_practice"],
         "asks_for_practice": reading["asks_for_practice"],
+        "confirms_solved": reading.get("confirms_solved", "unknown"),
         "points": len(reading["points"]),
         "points_by_kind": counts,
         "answered_points": len(reading["answered_points"]),
@@ -750,6 +763,7 @@ async def process_turn(
     now: datetime | None = None,
     pre_read: dict | None = None,
     target_id: str | None = None,
+    trophy: dict | None = None,
 ) -> None:
     """The whole pass for one turn, run in the background after the reply and the
     history write. Never raises and never changes anything the person sees.
@@ -823,6 +837,11 @@ async def process_turn(
                                 "source_ids": list(source_ids or [])})
                 if apply_facts(target, session_id, replies, today):
                     changed.add(target["issue_id"])
+                # Win trophies: the celebrate reply went out, so the problem is solved and keeps its trophy.
+                if (trophy and chat_flow.base_stage(stage) == chat_flow.R_WIN
+                        and mark_solved(target, trophy, now)):
+                    changed.add(target["issue_id"])
+                    logger.info("trophy_won", god=god, topic=target.get("topic"), days=trophy.get("days"))
 
             try:
                 for iid in changed:
@@ -847,3 +866,138 @@ async def process_turn(
             )
     except Exception as exc:  # noqa: BLE001, silent memory must never break a turn
         logger.warning("issue_memory_failed", session_id=session_id, error=type(exc).__name__)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Win trophies (plan v2, 2026-11-23). One trophy per solved problem. Gemini only PICKS
+# one of these approved lines (pick_prompt / parse_pick); it never writes its own.
+# Code checks the pick and falls back to the first line this person does not have yet.
+# Lines other than Nayi shuruaat, Phir se taaqat mili and Dil ko sukoon mila are drafts
+# waiting for Aryaman's approval (plan v2, section 4).
+# ─────────────────────────────────────────────────────────────────────────────
+
+TROPHY_LANGS = ("hinglish", "english", "hindi")
+TROPHY_LINES: dict[str, dict[str, list[str]]] = {
+    "job or exams": {
+        "hinglish": ["Nayi shuruaat", "Mehnat rang laayi", "Raasta khul gaya"],
+        "english": ["A new beginning", "Hard work paid off", "The way opened up"],
+        "hindi": ["नई शुरुआत", "मेहनत रंग लाई", "रास्ता खुल गया"],
+    },
+    "health or fertility": {
+        "hinglish": ["Phir se taaqat mili", "Naya josh mila", "Himmat ki jeet"],
+        "english": ["Strength returned", "Fresh energy", "Courage won"],
+        "hindi": ["फिर से ताक़त मिली", "नया जोश मिला", "हिम्मत की जीत"],
+    },
+    "grief": {
+        "hinglish": ["Dil ko sukoon mila", "Dard se shanti tak", "Yaadon ke saath sukoon"],
+        "english": ["Found peace again", "From pain to peace", "At peace with the memories"],
+        "hindi": ["दिल को सुकून मिला", "दर्द से शांति तक", "यादों के साथ सुकून"],
+    },
+    "love or partner": {
+        "hinglish": ["Dil ko raahat mili", "Mann halka hua", "Pyaar mein sukoon"],
+        "english": ["The heart found ease", "A lighter heart", "Peace in love"],
+        "hindi": ["दिल को राहत मिली", "मन हल्का हुआ", "प्यार में सुकून"],
+    },
+    "marriage": {
+        "hinglish": ["Nayi umeed", "Mann ki muraad", "Khushiyon ki shuruaat"],
+        "english": ["New hope", "A wish fulfilled", "Joy begins"],
+        "hindi": ["नई उम्मीद", "मन की मुराद", "खुशियों की शुरुआत"],
+    },
+    "family": {
+        "hinglish": ["Ghar mein shanti", "Apnon ka saath", "Rishton mein mithaas"],
+        "english": ["Peace at home", "Family together", "Warmth in the family"],
+        "hindi": ["घर में शांति", "अपनों का साथ", "रिश्तों में मिठास"],
+    },
+    "money debt or business": {
+        "hinglish": ["Bojh utar gaya", "Nayi raahat", "Zameen mazboot hui"],
+        "english": ["A weight lifted", "New relief", "Steady ground again"],
+        "hindi": ["बोझ उतर गया", "नई राहत", "ज़मीन मज़बूत हुई"],
+    },
+    "devotion": {
+        "hinglish": ["Bhakti gehri hui", "Shraddha ki jeet", "Mann Bhagwan mein laga"],
+        "english": ["Deeper devotion", "Faith grew stronger", "Heart in prayer"],
+        "hindi": ["भक्ति गहरी हुई", "श्रद्धा की जीत", "मन भगवान में लगा"],
+    },
+    "other": {
+        "hinglish": ["Mann ki jeet", "Raah aasaan hui", "Ek nayi subah"],
+        "english": ["A win of the heart", "The path got easier", "A new morning"],
+        "hindi": ["मन की जीत", "राह आसान हुई", "एक नई सुबह"],
+    },
+}
+assert set(TROPHY_LINES) == set(TOPICS)
+
+# Chat language code (llm._resolve_chat_language) -> trophy language.
+# Chat language as llm._resolve_chat_language names it ("hindi" | "hinglish" | "en"), plus the app codes.
+_TROPHY_LANG_OF = {"en": "english", "hinglish": "hinglish", "hindi": "hindi", "hi-en": "hinglish", "hi": "hindi"}
+# App languages with no trophy lines of their own yet: English (owner, 2 Dec).
+_ENGLISH_APP_LANGS = frozenset({"bn", "mr", "ta", "te"})
+
+PICK_PROMPT = """\
+A person's problem has been solved. Pick the trophy line that fits what they said best.
+
+THEIR PROBLEM: {summary}
+WHAT THEY SAID: {person_message}
+
+LINES:
+{choices}
+
+Return ONLY the number of the line."""
+
+
+def trophy_lang(chat_lang: str | None, app_lang: str | None = None) -> str:
+    """The chat's own language when it is clear; else English for a Bengali, Marathi, Tamil
+    or Telugu app; else Hinglish."""
+    if chat_lang in _TROPHY_LANG_OF:
+        return _TROPHY_LANG_OF[chat_lang]
+    return "english" if (app_lang or "").strip().lower() in _ENGLISH_APP_LANGS else "hinglish"
+
+
+def trophy_choices(topic: str | None, lang: str, owned: list[str] | None = None) -> list[str]:
+    """The approved lines for this topic and language, without ones this person already has
+    (all of them again when every line is taken)."""
+    by_lang = TROPHY_LINES.get(topic or "") or TROPHY_LINES["other"]
+    lines = by_lang.get(lang) or by_lang["hinglish"]
+    taken = set(owned or [])
+    fresh = [line for line in lines if line not in taken]
+    return fresh or list(lines)
+
+
+def pick_prompt(summary: str, person_message: str, choices: list[str]) -> str:
+    listed = "\n".join(f"{n}. {c}" for n, c in enumerate(choices, 1))
+    return (PICK_PROMPT.replace("{summary}", _defang(summary or "")[:200])
+            .replace("{person_message}", _defang(person_message or "")[:300])
+            .replace("{choices}", listed))
+
+
+def parse_pick(raw, choices: list[str]) -> str | None:
+    """The chosen line, or None when the answer is not one of the numbers."""
+    m = re.search(r"\d+", raw if isinstance(raw, str) else "")
+    if not m:
+        return None
+    n = int(m.group(0))
+    return choices[n - 1] if 1 <= n <= len(choices) else None
+
+
+def make_trophy(issue: dict, god: str, line: str, lang: str, today: date) -> dict:
+    """The trophy for a solved problem. Holds no words the person wrote."""
+    started_at = issue.get("started_at")
+    started = _aware(started_at).date() if isinstance(started_at, datetime) and started_at > _MIN_DT else today
+    days = max(1, (today - started).days + 1)
+    return {"line": line, "lang": lang, "god": (god or "").strip().lower(),
+            "topic": issue.get("topic") or "other", "solved_on": today.isoformat(), "days": days,
+            # the server keys its copy on it: one problem = one trophy, and the copies match exactly
+            "issue_id": issue.get("issue_id")}
+
+
+def mark_solved(issue: dict, trophy: dict, now: datetime) -> bool:
+    """Status solved with its trophy. Once only: a solved problem is never solved again."""
+    if issue.get("status") == STATUS_SOLVED or not trophy or not trophy.get("line"):
+        return False
+    issue["status"] = STATUS_SOLVED
+    issue["solved_at"] = now
+    issue["trophy"] = dict(trophy)
+    return True
+
+
+def owned_lines(issues: list[dict]) -> list[str]:
+    return [(i.get("trophy") or {}).get("line") for i in issues if (i.get("trophy") or {}).get("line")]

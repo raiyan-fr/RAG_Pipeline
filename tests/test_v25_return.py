@@ -645,7 +645,9 @@ def test_the_v24_notes_are_untouched_and_the_new_notes_are_only_the_three():
     assert llm._v25_note(chat_flow.V_STAY, {"point": "x"}) is None
     assert llm._v25_note(chat_flow.C_VERSE, {"point": "x"}) is None
     assert llm._v25_note(chat_flow.PRACTICE, {"point": "x"}) is None
-    assert set(llm._V25_NOTES) == {chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE, chat_flow.R_LISTEN}
+    assert set(llm._V25_NOTES) == {chat_flow.R_OPEN, chat_flow.R_PRACTICE_ASK, chat_flow.R_INVITE, chat_flow.R_LISTEN,
+                                   # Win trophies (plan v2): the three win steps, behind trophies_enabled
+                                   chat_flow.R_SOLVED_ASK, chat_flow.R_WIN_CONFIRM, chat_flow.R_WIN}
     assert llm._v20_note(chat_flow.C_VERSE, None, v22=True, v23=True, v24=True) == llm._V23_VERSE_GOAL_UNKNOWN
 
 
