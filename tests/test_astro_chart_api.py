@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from app.services import astro_text
+from app.services import astro, astro_text
 from tests.test_v24 import _GOLDEN, CASES, env  # noqa: F401  (env = recorded VedicSpace fixture)
 
 M = "app.routers.astro_chart"
@@ -147,3 +147,39 @@ def test_screen_text_never_ends_on_a_practice_closer_in_any_language(client):
         assert lines.startswith(start)
         assert lines.split("\n")[-1].startswith("- ")
         assert not any(c in lines for c in astro_text._CLOSERS)
+
+
+# Owner 11 Dec: the outside team's partner key may call this route with birth details it types in.
+# It must never reach a real user's chart: the uid it sends is ignored and the cache is not read.
+@pytest.fixture
+def partner(env):  # noqa: F811
+    from app.routers.astro_chart import router
+
+    app = FastAPI()
+    app.include_router(router)
+    who = {"kind": "api_key", "name": "vendor-partner", "role": "partner"}
+    with patch(f"{M}._resolve_identity", AsyncMock(return_value=who)), \
+         patch(f"{M}.get_firestore_client", return_value=None):
+        yield TestClient(app)
+
+
+def test_partner_key_never_gets_a_real_users_stored_birth_details(partner, env):  # noqa: F811
+    env.cache = {"birth_date": "1996-06-14", "birth_time": "06:40", "birth_time_known": True,
+                 "birth_place": "Delhi", "birth_lat": 28.61, "birth_lon": 77.21}
+    r = partner.post("/admin/api/astro/chart", json={"uid": "real-user-uid", "message": "kab"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "needs_details"
+    assert env.posts == []
+
+
+def test_partner_key_chart_is_the_same_text_and_lands_on_the_test_id(partner, monkeypatch):
+    written = []
+
+    async def merge_write(db, uid, fields):
+        written.append(uid)
+
+    monkeypatch.setattr(astro, "_merge_write", merge_write)
+    out = _post(partner, uid="real-user-uid", message="When will I get a job?", language="en")
+    assert out["status"] == "ok"
+    assert out["lines"] == _screen(_GOLDEN["a_en"], "Before you begin, see", "See")
+    assert written and set(written) == {"partner-test"}
