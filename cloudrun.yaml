@@ -1,0 +1,65 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: rag-engine
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "100"
+        run.googleapis.com/sessionAffinity: "true"
+        run.googleapis.com/cpu-throttling: "false"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 3600
+      serviceAccountName: ${SERVICE_ACCOUNT}
+      containers:
+        - image: ${IMAGE_URI}
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          env:
+            - name: GOOGLE_CLOUD_PROJECT
+              value: "${GCP_PROJECT_ID}"
+            - name: GOOGLE_CLOUD_REGION
+              value: "${GCP_REGION}"
+            - name: FIRESTORE_AI_DATABASE
+              value: "${FIRESTORE_AI_DATABASE}"
+            - name: VERTEX_EMBEDDING_MODEL
+              value: "${VERTEX_EMBEDDING_MODEL}"
+            - name: VERTEX_LLM_MODEL
+              value: "${VERTEX_LLM_MODEL}"
+            - name: API_KEY_HEADER
+              value: "X-API-Key"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: MAX_RETRIEVAL_DOCS
+              value: "20"
+            - name: RERANK_TOP_K
+              value: "5"
+            - name: CHUNK_SIZE
+              value: "512"
+            - name: CHUNK_OVERLAP
+              value: "64"
+            - name: MAX_HISTORY_TURNS
+              value: "10"
+            - name: APP_VERSION
+              value: "${APP_VERSION}"
+          ports:
+            - containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30

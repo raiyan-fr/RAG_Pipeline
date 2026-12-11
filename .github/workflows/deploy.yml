@@ -1,0 +1,141 @@
+name: Deploy RAG Engine to Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: >
+          Leave empty to auto-increment patch (e.g. 1.0.3 → 1.0.4).
+          Or enter a specific version like 1.1.0 or 2.0.0.
+        required: false
+        default: ""
+
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+            echo "tag_exists=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          OVERRIDE="${{ github.event.inputs.version_override }}"
+          if [[ -n "$OVERRIDE" ]]; then
+            VERSION="$OVERRIDE"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+            echo "tag_exists=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
+          if [ -z "$LATEST_TAG" ]; then
+            NEW_VERSION="1.0.3"
+          else
+            V="${LATEST_TAG#v}"
+            MAJOR=$(echo "$V" | cut -d. -f1)
+            MINOR=$(echo "$V" | cut -d. -f2)
+            PATCH=$(echo "$V" | cut -d. -f3)
+            PATCH=$((PATCH + 1))
+            NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          fi
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "tag=v$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "tag_exists=false" >> $GITHUB_OUTPUT
+
+      - name: Create and push version tag
+        if: steps.version.outputs.tag_exists == 'false'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git tag -a "${{ steps.version.outputs.tag }}" \
+            -m "Deploy ${{ steps.version.outputs.tag }} by ${{ github.actor }}"
+          git push origin "${{ steps.version.outputs.tag }}"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker
+        run: gcloud auth configure-docker ${{ secrets.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push Docker image
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          REGISTRY="${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ secrets.ARTIFACT_REPO }}"
+          IMAGE="${REGISTRY}/rag-engine:${VERSION}"
+          IMAGE_LATEST="${REGISTRY}/rag-engine:latest"
+
+          docker build \
+            --platform linux/amd64 \
+            -t "$IMAGE" \
+            -t "$IMAGE_LATEST" \
+            .
+
+          docker push "$IMAGE"
+          docker push "$IMAGE_LATEST"
+
+          echo "DEPLOY_IMAGE=$IMAGE" >> $GITHUB_ENV
+
+      - name: Resolve cloudrun.yaml
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION }}
+          SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          IMAGE_URI: ${{ env.DEPLOY_IMAGE }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          FIRESTORE_AI_DATABASE: ${{ secrets.FIRESTORE_AI_DATABASE }}
+          VERTEX_EMBEDDING_MODEL: ${{ secrets.VERTEX_EMBEDDING_MODEL }}
+          VERTEX_LLM_MODEL: ${{ secrets.VERTEX_LLM_MODEL }}
+        run: |
+          envsubst < cloudrun.yaml > cloudrun-resolved.yaml
+          echo "✅ Resolved cloudrun.yaml"
+          grep -v "value:" cloudrun-resolved.yaml || true
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run services replace cloudrun-resolved.yaml \
+            --region ${{ secrets.GCP_REGION }}
+
+      - name: Deployment summary
+        run: |
+          URL=$(gcloud run services describe rag-engine \
+            --region ${{ secrets.GCP_REGION }} \
+            --format "value(status.url)")
+          echo "## ✅ RAG Engine Deployed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| | |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Version** | \`${{ steps.version.outputs.version }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Git Tag** | \`${{ steps.version.outputs.tag }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Triggered by** | \`${{ github.actor }}\` via ${{ github.event_name }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Image** | \`${{ env.DEPLOY_IMAGE }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Commit** | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **URL** | $URL |" >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,17 @@
+__pycache__/
+api_key_text
+.DS_Store
+.vscode/launch.json
+data/
+
+
+/venv
+.env
+.env.*
+firebase_key.json
+
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd

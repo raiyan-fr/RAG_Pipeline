@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🕉️ HareHareAI — Scripture Q&amp;A</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f0e17;
+      --surface: #1a1826;
+      --surface2: #231f35;
+      --border: #2e2a45;
+      --accent: #c9a84c;
+      --accent2: #7c6fff;
+      --text: #e8e3f0;
+      --text-dim: #8b849e;
+      --user-bubble: #2d264d;
+      --ai-bubble: #1e1c2e;
+      --error: #e05c6b;
+      --success: #4caf7d;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon { font-size: 1.6rem; }
+    .brand-name { font-size: 1.1rem; font-weight: 600; color: var(--accent); }
+    .brand-sub { font-size: 0.72rem; color: var(--text-dim); margin-top: 1px; }
+    .status-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #555; transition: background 0.3s;
+    }
+    .status-dot.connected { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .status-dot.error { background: var(--error); }
+
+    /* ── API Key setup ── */
+    #setup-panel {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; backdrop-filter: blur(4px);
+    }
+    .setup-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 32px;
+      width: min(420px, 90vw);
+    }
+    .setup-card h2 { color: var(--accent); margin-bottom: 8px; }
+    .setup-card p { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 20px; }
+    .setup-card input {
+      width: 100%; padding: 10px 14px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 0.9rem;
+      outline: none; margin-bottom: 14px;
+      font-family: monospace;
+    }
+    .setup-card input:focus { border-color: var(--accent2); }
+    .btn-primary {
+      width: 100%; padding: 11px;
+      background: var(--accent); color: #0f0e17;
+      border: none; border-radius: 8px;
+      font-weight: 600; font-size: 0.95rem;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    .btn-primary:hover { opacity: 0.88; }
+
+    /* ── Chat area ── */
+    #chat-container {
+      flex: 1; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 16px;
+      scroll-behavior: smooth;
+    }
+    #chat-container::-webkit-scrollbar { width: 5px; }
+    #chat-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+    .message { display: flex; gap: 10px; max-width: 85%; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+    .message.user { align-self: flex-end; flex-direction: row-reverse; }
+    .message.assistant { align-self: flex-start; }
+
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; flex-shrink: 0;
+      background: var(--surface2); border: 1px solid var(--border);
+    }
+    .message.user .avatar { background: var(--user-bubble); }
+
+    .bubble {
+      padding: 12px 16px; border-radius: var(--radius);
+      font-size: 0.92rem; line-height: 1.65;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .message.user .bubble { background: var(--user-bubble); border-bottom-right-radius: 4px; }
+    .message.assistant .bubble { background: var(--ai-bubble); border-bottom-left-radius: 4px; border: 1px solid var(--border); }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 0.72rem;
+      color: var(--text-dim);
+    }
+
+    .speaker-name {
+      color: var(--accent);
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .assistant-content p {
+      margin: 0 0 10px 0;
+    }
+
+    .assistant-content p:last-child {
+      margin-bottom: 0;
+    }
+
+    .insight-card {
+      margin-top: 10px;
+      background: linear-gradient(135deg, rgba(124,111,255,0.16), rgba(201,168,76,0.12));
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .insight-title {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .insight-line {
+      font-size: 0.84rem;
+      color: var(--text);
+      line-height: 1.55;
+      margin-bottom: 6px;
+    }
+
+    .insight-line:last-child {
+      margin-bottom: 0;
+    }
+
+    .chip-row {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.76rem;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .chip:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent2);
+      background: #2b2640;
+    }
+
+    .lang-badge {
+      font-size: 0.68rem; padding: 2px 7px;
+      border-radius: 20px; background: var(--surface2);
+      color: var(--text-dim); margin-top: 5px; display: inline-block;
+    }
+
+    /* ── Sources panel ── */
+    .sources-panel {
+      margin-top: 10px; border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .sources-title {
+      font-size: 0.72rem; color: var(--accent); text-transform: uppercase;
+      letter-spacing: 0.05em; margin-bottom: 6px; cursor: pointer;
+      user-select: none;
+    }
+    .source-item {
+      background: var(--surface2); border-radius: 8px;
+      padding: 8px 12px; margin-bottom: 6px; font-size: 0.8rem;
+    }
+    .source-item .src-title { color: var(--accent2); font-weight: 500; }
+    .source-item .src-excerpt { color: var(--text-dim); margin-top: 3px; }
+
+    /* ── Typing indicator ── */
+    .typing { display: flex; gap: 8px; align-items: center; padding: 14px 16px; }
+    .typing span {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent2); animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    .typing-text {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      margin-left: 2px;
+    }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-6px); }
+    }
+
+    /* ── Input bar ── */
+    #input-bar {
+      padding: 14px 16px; background: var(--surface);
+      border-top: 1px solid var(--border); flex-shrink: 0;
+      display: flex; gap: 10px; align-items: flex-end;
+    }
+    #query-input {
+      flex: 1; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; color: var(--text);
+      font-size: 0.93rem; font-family: inherit;
+      resize: none; outline: none; max-height: 120px; min-height: 42px;
+      line-height: 1.5;
+    }
+    #query-input:focus { border-color: var(--accent2); }
+    #query-input::placeholder { color: var(--text-dim); }
+    #send-btn {
+      width: 42px; height: 42px; border-radius: 10px;
+      background: var(--accent2); border: none;
+      color: white; font-size: 1.1rem; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; transition: opacity 0.2s;
+    }
+    #send-btn:hover { opacity: 0.85; }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    @media (max-width: 600px) {
+      .message { max-width: 95%; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- API Key Setup Modal -->
+<div id="setup-panel">
+  <div class="setup-card">
+    <h2>🕉️ HareHareAI</h2>
+    <p>Enter your API key to access the scripture Q&amp;A assistant.</p>
+    <input type="password" id="api-key-input" placeholder="sk-..." autocomplete="off" />
+    <button class="btn-primary" onclick="startChat()">Connect</button>
+  </div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="brand">
+    <div class="brand-icon">🕉️</div>
+    <div>
+      <div class="brand-name">HareHareAI</div>
+      <div class="brand-sub">Multilingual Scripture Q&amp;A</div>
+    </div>
+  </div>
+  <div class="status-dot" id="status-dot" title="Disconnected"></div>
+</header>
+
+<!-- Chat -->
+<div id="chat-container"></div>
+
+<!-- Input -->
+<div id="input-bar">
+  <textarea id="query-input" rows="1" placeholder="Ask about the Gita, Upanishads... / गीता, उपनिषद के बारे में पूछें..." disabled></textarea>
+  <button id="send-btn" onclick="sendQuery()" disabled>➤</button>
+</div>
+
+<script>
+  const SESSION_ID = crypto.randomUUID();
+  let ws = null;
+  let currentBubble = null;
+  let currentSources = [];
+  let isStreaming = false;
+  let hasWelcomed = false;
+  const revealTimers = new WeakMap();
+
+  const chatEl = document.getElementById('chat-container');
+  const inputEl = document.getElementById('query-input');
+  const sendBtn = document.getElementById('send-btn');
+  const statusDot = document.getElementById('status-dot');
+
+  function startChat() {
+    const key = document.getElementById('api-key-input').value.trim();
+    if (!key) return;
+    sessionStorage.setItem('harehareaai_key', key);
+    document.getElementById('setup-panel').style.display = 'none';
+    connect(key);
+  }
+
+  function connect(apiKey) {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/chat`);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'auth', api_key: apiKey }));
+    };
+
+    ws.onmessage = (evt) => {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === 'token') {
+        removeTyping();
+        if (!currentBubble) currentBubble = addAssistantBubble();
+        currentBubble.dataset.raw = (currentBubble.dataset.raw || '') + msg.content;
+        queueBubbleReveal(currentBubble);
+        chatEl.scrollTop = chatEl.scrollHeight;
+      } else if (msg.type === 'sources') {
+        currentSources = msg.sources;
+        if (currentBubble) renderSources(currentBubble.parentElement.parentElement, msg.sources);
+      } else if (msg.type === 'done') {
+        const finishedBubble = currentBubble;
+        if (finishedBubble) {
+          flushBubbleReveal(finishedBubble);
+          const finalText = finishedBubble.dataset.raw || '';
+          const finalSources = [...currentSources];
+          enhanceAssistantTurn(finishedBubble.closest('.message.assistant'), finalText, finalSources);
+        }
+        currentBubble = null;
+        currentSources = [];
+        isStreaming = false;
+        setInputEnabled(true);
+      } else if (msg.type === 'error') {
+        removeTyping();
+        addSystemMessage('⚠️ ' + msg.message, 'error');
+        isStreaming = false;
+        setInputEnabled(true);
+      }
+    };
+
+    ws.onerror = () => {
+      statusDot.className = 'status-dot error';
+      addSystemMessage('Connection error. Reconnecting...', 'error');
+    };
+
+    ws.onclose = () => {
+      statusDot.className = 'status-dot';
+      setInputEnabled(false);
+      setTimeout(() => {
+        const key = sessionStorage.getItem('harehareaai_key');
+        if (key) connect(key);
+      }, 3000);
+    };
+
+    // Wait for auth confirmation (server won't send error if ok, just proceeds)
+    setTimeout(() => {
+      statusDot.className = 'status-dot connected';
+      setInputEnabled(true);
+      if (!hasWelcomed) {
+        addAssistantMessage("I am here with you. Ask openly, and we can reflect together with scripture and real-life guidance.");
+        hasWelcomed = true;
+      }
+    }, 500);
+  }
+
+  function sendQuery() {
+    const q = inputEl.value.trim();
+    if (!q || isStreaming || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    addUserMessage(q);
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    isStreaming = true;
+    setInputEnabled(false);
+    addTypingIndicator();
+
+    ws.send(JSON.stringify({ query: q, session_id: SESSION_ID }));
+  }
+
+  function nowTime() {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function addUserMessage(text) {
+    const lang = detectLang(text);
+    const time = nowTime();
+    const el = document.createElement('div');
+    el.className = 'message user';
+    el.innerHTML = `
+      <div class="avatar">👤</div>
+      <div>
+        <div class="msg-meta"><span class="speaker-name">You</span><span>${time}</span></div>
+        <div class="bubble">${escHtml(text)}</div>
+        <span class="lang-badge">${lang}</span>
+      </div>`;
+    chatEl.appendChild(el);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function formatAssistantContent(rawText) {
+    const safe = escHtml(rawText || '');
+    const blocks = safe
+      .split(/\n\s*\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (!blocks.length) return '';
+
+    return '<div class="assistant-content">' +
+      blocks.map(p => `<p>${p.replace(/\n/g, '<br/>')}</p>`).join('') +
+      '</div>';
+  }
+
+  function revealChunkSize(remaining) {
+    if (!remaining) return 0;
+    const sentenceEnd = remaining.search(/[.!?।]/);
+    if (sentenceEnd >= 0 && sentenceEnd < 28) return sentenceEnd + 1;
+    return Math.min(7, remaining.length);
+  }
+
+  function renderBubbleToVisibleLength(bubble, force = false) {
+    const raw = bubble.dataset.raw || '';
+    let visibleLen = parseInt(bubble.dataset.visibleLen || '0', 10);
+
+    if (force) {
+      visibleLen = raw.length;
+    } else if (visibleLen < raw.length) {
+      const remaining = raw.slice(visibleLen);
+      visibleLen += revealChunkSize(remaining);
+    }
+
+    bubble.dataset.visibleLen = String(visibleLen);
+    bubble.innerHTML = formatAssistantContent(raw.slice(0, visibleLen));
+    return visibleLen >= raw.length;
+  }
+
+  function queueBubbleReveal(bubble) {
+    if (revealTimers.has(bubble)) return;
+
+    const run = () => {
+      const done = renderBubbleToVisibleLength(bubble);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      if (done) {
+        revealTimers.delete(bubble);
+        return;
+      }
+      const timer = setTimeout(run, 38);
+      revealTimers.set(bubble, timer);
+    };
+
+    const timer = setTimeout(run, 24);
+    revealTimers.set(bubble, timer);
+  }
+
+  function flushBubbleReveal(bubble) {
+    const timer = revealTimers.get(bubble);
+    if (timer) {
+      clearTimeout(timer);
+      revealTimers.delete(bubble);
+    }
+    renderBubbleToVisibleLength(bubble, true);
+  }
+
+  function extractTakeaway(text) {
+    const cleaned = (text || '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 90) return null;
+
+    const sentences = cleaned
+      .split(/(?<=[.!?।])\s+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (!sentences.length) return null;
+
+    const summary = sentences[0].slice(0, 180);
+    const action = sentences.find(s => /(try|start|practice|today|step|begin|keep|do|pause|reflect|ask|write|pray|remember|करें|करे|शुरू|अभ्यास|आज|रुकें|सोचें|जप|प्रार्थना)/i.test(s))
+      || 'Take one small step today: pause, breathe, and apply one line of this wisdom in your current situation.';
+
+    return { summary, action: action.slice(0, 220) };
+  }
+
+  function renderTakeawayCard(container, text) {
+    const takeaway = extractTakeaway(text);
+    if (!takeaway) return;
+
+    const card = document.createElement('div');
+    card.className = 'insight-card';
+    card.innerHTML = `
+      <div class="insight-title">Quick Reflection</div>
+      <div class="insight-line"><strong>Summary:</strong> ${escHtml(takeaway.summary)}</div>
+      <div class="insight-line"><strong>Practical step:</strong> ${escHtml(takeaway.action)}</div>
+    `;
+    container.appendChild(card);
+  }
+
+  function inferSourceThemes(sources) {
+    const blob = (sources || [])
+      .map(s => `${s.title || ''} ${s.excerpt || ''}`)
+      .join(' ')
+      .toLowerCase();
+
+    const map = {
+      karmaYoga: /gita|bhagavad|karma|duty|kartavya|nishkam|karm/,
+      bhaktiYoga: /bhakti|devotion|krishna|rama|narayan|seva|prem/,
+      jnana: /upanishad|atman|brahman|advaita|jnana|self|tat tvam asi/,
+      dhyana: /meditat|dhyan|yoga sutra|mind|manas|samadhi/,
+      equanimity: /samatva|equanim|balance|attachment|detachment|phala|result/,
+      compassion: /daya|karuna|forgive|kindness|ahimsa|relationship|family/
+    };
+
+    return Object.entries(map)
+      .filter(([, rx]) => rx.test(blob))
+      .map(([key]) => key);
+  }
+
+  function buildFollowupSuggestions(text, sources = []) {
+    const raw = (text || '').trim();
+    const lower = raw.toLowerCase();
+    const isDevanagari = /[\u0900-\u097F]/.test(raw);
+    const sourceThemes = inferSourceThemes(sources);
+
+    const themes = {
+      stress: /stress|anx|worry|fear|panic|chinta|tanav|darr|bechain|anxiety/i,
+      work: /work|job|office|career|business|deadline|karma|duty|kartavya|kaam/i,
+      relation: /relationship|family|parent|spouse|marriage|friend|anger|conflict|parivar|risht|krodh/i,
+      grief: /grief|loss|death|sad|pain|lonely|dukha|dukh|mrityu|virah|shok/i,
+      discipline: /discipline|habit|routine|practice|consisten|focus|meditation|japa|sadhana|abhyas|niyam/i,
+      devotion: /bhakti|devotion|surrender|krishna|rama|narayan|prayer|seva|shraddha|ishwar|bhagwan/i
+    };
+
+    const matched = Object.entries(themes)
+      .filter(([, rx]) => rx.test(lower))
+      .map(([name]) => name);
+
+    const add = (arr, value) => {
+      if (value && !arr.includes(value)) arr.push(value);
+    };
+
+    const suggestions = [];
+
+    if (isDevanagari) {
+      if (sourceThemes.includes('karmaYoga')) {
+        add(suggestions, 'Bhagavad Gita ke karma-yoga ko meri current situation me kaise apply karun?');
+      }
+      if (sourceThemes.includes('bhaktiYoga')) {
+        add(suggestions, 'Bhakti ko emotional support ke roop me daily kaise jeeyun?');
+      }
+      if (sourceThemes.includes('jnana')) {
+        add(suggestions, 'Atman aur role-identity ka farq simple example se samjhaayein.');
+      }
+      if (sourceThemes.includes('dhyana')) {
+        add(suggestions, 'Mere liye 5-minute dhyana routine bana dijiye.');
+      }
+      if (sourceThemes.includes('equanimity')) {
+        add(suggestions, 'Result se attachment kam karke kaam par focus kaise rakhu?');
+      }
+      if (sourceThemes.includes('compassion')) {
+        add(suggestions, 'Rishton me karuna aur maryada saath-saath kaise rakhein?');
+      }
+
+      if (matched.includes('stress')) {
+        add(suggestions, 'Jab chinta achanak badh jaaye, 2 minute me kya karun?');
+      }
+      if (matched.includes('work')) {
+        add(suggestions, 'Kaam ke pressure me karma-yoga ko practical kaise rakhu?');
+      }
+      if (matched.includes('relation')) {
+        add(suggestions, 'Rishton me gussa aaye to bolne se pehle kya yaad rakhu?');
+      }
+      if (matched.includes('grief')) {
+        add(suggestions, 'Dukh ke samay man ko sambhalne ka ek chhota daily step batayein.');
+      }
+      if (matched.includes('discipline')) {
+        add(suggestions, 'Agar routine toot jaye to sadhana dobara kaise shuru karun?');
+      }
+      if (matched.includes('devotion')) {
+        add(suggestions, 'Bhakti ko mehsoos karne ke liye subah-shaam ka simple practice batayein.');
+      }
+
+      add(suggestions, 'Is vishay par ek sambandhit shlok ko saral bhasha me samjhaayein.');
+      add(suggestions, 'Aaj ke liye ek practical sankalp suggest kijiye.');
+      add(suggestions, 'Kal tak follow karne ke liye 3 chhote steps de sakte hain?');
+    } else {
+      if (sourceThemes.includes('karmaYoga')) {
+        add(suggestions, 'How can I apply this Gita karma-yoga teaching to my current responsibilities?');
+      }
+      if (sourceThemes.includes('bhaktiYoga')) {
+        add(suggestions, 'How can I practice bhakti daily when my mind feels emotionally heavy?');
+      }
+      if (sourceThemes.includes('jnana')) {
+        add(suggestions, 'Can you explain Atman vs role-identity with a simple real-life example?');
+      }
+      if (sourceThemes.includes('dhyana')) {
+        add(suggestions, 'Can you suggest a practical 5-minute meditation structure for me?');
+      }
+      if (sourceThemes.includes('equanimity')) {
+        add(suggestions, 'How do I stay focused on action and let go of result anxiety?');
+      }
+      if (sourceThemes.includes('compassion')) {
+        add(suggestions, 'How can I balance compassion and boundaries in difficult relationships?');
+      }
+
+      if (matched.includes('stress')) {
+        add(suggestions, 'What can I do in the next 2 minutes when anxiety spikes again?');
+      }
+      if (matched.includes('work')) {
+        add(suggestions, 'How do I practice karma-yoga during work pressure and deadlines?');
+      }
+      if (matched.includes('relation')) {
+        add(suggestions, 'How should I respond calmly when conflict rises in relationships?');
+      }
+      if (matched.includes('grief')) {
+        add(suggestions, 'What is one gentle daily practice for coping with grief?');
+      }
+      if (matched.includes('discipline')) {
+        add(suggestions, 'How do I restart spiritual discipline after missing a few days?');
+      }
+      if (matched.includes('devotion')) {
+        add(suggestions, 'Can you suggest a simple morning-evening bhakti routine?');
+      }
+
+      add(suggestions, 'Can you explain one related verse in simple words?');
+      add(suggestions, 'Give me one practical intention I can keep for today.');
+      add(suggestions, 'Can you give me 3 tiny steps I can follow till tomorrow?');
+    }
+
+    return suggestions.slice(0, 3);
+  }
+
+  function renderFollowupChips(container, text, sources = []) {
+    const suggestions = buildFollowupSuggestions(text, sources);
+    if (!suggestions.length) return;
+
+    const row = document.createElement('div');
+    row.className = 'chip-row';
+
+    for (const suggestion of suggestions) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = suggestion;
+      chip.addEventListener('click', () => {
+        if (isStreaming || !ws || ws.readyState !== WebSocket.OPEN) return;
+        inputEl.value = suggestion;
+        inputEl.dispatchEvent(new Event('input'));
+        sendQuery();
+      });
+      row.appendChild(chip);
+    }
+
+    container.appendChild(row);
+  }
+
+  function enhanceAssistantTurn(wrapper, text, sources = []) {
+    if (!wrapper) return;
+
+    const container = wrapper.querySelector('div:nth-child(2)');
+    if (!container) return;
+
+    container.querySelector('.insight-card')?.remove();
+    container.querySelector('.chip-row')?.remove();
+
+    renderTakeawayCard(container, text);
+    renderFollowupChips(container, text, sources);
+  }
+
+  function addAssistantBubble() {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'message assistant';
+    const time = nowTime();
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.dataset.raw = '';
+    bubble.dataset.visibleLen = '0';
+    wrapper.innerHTML = `<div class="avatar">🕉️</div>`;
+    wrapper.appendChild(document.createElement('div'));
+    wrapper.lastChild.innerHTML = `<div class="msg-meta"><span class="speaker-name">HareHareAI</span><span>${time}</span></div>`;
+    wrapper.lastChild.appendChild(bubble);
+    chatEl.appendChild(wrapper);
+    chatEl.scrollTop = chatEl.scrollHeight;
+    return bubble;
+  }
+
+  function addAssistantMessage(text) {
+    const bubble = addAssistantBubble();
+    bubble.dataset.raw = text;
+    bubble.dataset.visibleLen = String(text.length);
+    bubble.innerHTML = formatAssistantContent(text);
+    enhanceAssistantTurn(bubble.closest('.message.assistant'), text, []);
+  }
+
+  function renderSources(msgWrapper, sources) {
+    if (!sources.length) return;
+    const inner = msgWrapper.querySelector('.message.assistant > div') || msgWrapper;
+    const panel = document.createElement('div');
+    panel.className = 'sources-panel';
+    panel.innerHTML = `<div class="sources-title" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? '' : 'none'">📖 Sources (${sources.length}) ▾</div><div>` +
+      sources.map(s => `<div class="source-item">
+        <div class="src-title">${escHtml(s.title)} <span class="lang-badge">${s.language}</span></div>
+        <div class="src-excerpt">${escHtml(s.excerpt)}…</div>
+      </div>`).join('') + '</div>';
+    const bubble = msgWrapper.querySelector('.bubble');
+    if (bubble) bubble.after(panel);
+  }
+
+  function addTypingIndicator() {
+    const el = document.createElement('div');
+    el.className = 'message assistant';
+    el.id = 'typing-indicator';
+    el.innerHTML = `<div class="avatar">🕉️</div><div><div class="msg-meta"><span class="speaker-name">HareHareAI</span><span>typing...</span></div><div class="bubble typing"><span></span><span></span><span></span><div class="typing-text">listening deeply</div></div></div>`;
+    chatEl.appendChild(el);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function removeTyping() {
+    document.getElementById('typing-indicator')?.remove();
+  }
+
+  function addSystemMessage(text, type = '') {
+    const el = document.createElement('div');
+    el.style.cssText = `text-align:center;font-size:0.8rem;color:${type === 'error' ? 'var(--error)' : 'var(--text-dim)'};padding:4px 0;`;
+    el.textContent = text;
+    chatEl.appendChild(el);
+  }
+
+  function setInputEnabled(on) {
+    inputEl.disabled = !on;
+    sendBtn.disabled = !on;
+  }
+
+  function detectLang(text) {
+    const devanagari = /[\u0900-\u097F]/.test(text);
+    if (devanagari) return '🇮🇳 hi/sa';
+    const latin = /[a-zA-Z]/.test(text);
+    return latin ? '🇬🇧 en' : '🌐';
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Auto-resize textarea
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuery(); }
+  });
+
+  // Auto-connect if key saved
+  const savedKey = sessionStorage.getItem('harehareaai_key');
+  if (savedKey) {
+    document.getElementById('api-key-input').value = savedKey;
+    startChat();
+  }
+</script>
+</body>
+</html>

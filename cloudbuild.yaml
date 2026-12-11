@@ -1,0 +1,33 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - build
+      - -t
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}:${SHORT_SHA}
+      - -t
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}:latest
+      - .
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - push
+      - --all-tags
+      - gcr.io/${_GCR_PROJECT}/${_IMAGE_NAME}
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - replace
+      - cloudrun.yaml
+      - --region=${_REGION}
+
+substitutions:
+  _REGION: asia-south1
+  _GCR_PROJECT: harahareai
+  _IMAGE_NAME: rag-engine
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8

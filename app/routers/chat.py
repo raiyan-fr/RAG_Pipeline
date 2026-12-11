@@ -1,0 +1,174 @@
+"""WebSocket chat endpoint with streaming RAG responses.
+
+CHANGES FROM ORIGINAL:
+  1. Log uid with every query (audit trail)
+  2. Log language with every query
+  3. uid logged in response_complete and error events
+  NOTE: Subscription validation is NOT done here.
+  The FastAPI server's chat_service.send_message() calls
+  check_and_deduct_token() BEFORE calling this RAG engine.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.dependencies import (
+    get_chat_history_service,
+    get_llm_service,
+    get_retrieval_service,
+)
+from app.middleware.auth import validate_ws_api_key
+from app.models.schemas import (
+    SourceReference,
+    WSDoneMessage,
+    WSErrorMessage,
+    WSSourcesMessage,
+    WSTokenMessage,
+)
+from app.utils.logging import get_logger, request_id_var
+
+router = APIRouter(tags=["chat"])
+logger = get_logger(__name__)
+
+
+@router.websocket("/ws/chat")
+async def websocket_chat(websocket: WebSocket) -> None:
+    """
+    WebSocket chat endpoint.
+
+    Protocol:
+      1. Client sends: {"type": "auth", "api_key": "..."}
+      2. Client sends: {"query": "...", "session_id": "...", "language": "...", "uid": "..."}
+      3. Server streams: {"type": "token", "content": "..."}  (many)
+      4. Server sends:   {"type": "sources", "sources": [...]}
+      5. Server sends:   {"type": "done"}
+      Errors: {"type": "error", "message": "..."}
+    """
+    await websocket.accept()
+    logger.info("ws_connected", client=str(websocket.client))
+
+    # ── Step 1: Auth ──────────────────────────────────────────────────────
+    try:
+        raw = await websocket.receive_text()
+        auth_msg = json.loads(raw)
+        if auth_msg.get("type") != "auth" or not auth_msg.get("api_key"):
+            await websocket.send_text(
+                WSErrorMessage(message="First message must be auth").model_dump_json()
+            )
+            await websocket.close(code=4001)
+            return
+
+        api_key = auth_msg["api_key"]
+        if not await validate_ws_api_key(api_key):
+            await websocket.send_text(
+                WSErrorMessage(message="Invalid or inactive API key").model_dump_json()
+            )
+            await websocket.close(code=4003)
+            return
+
+        logger.info("ws_authenticated")
+
+    except Exception as exc:
+        logger.error("ws_auth_error", error=str(exc))
+        await websocket.close(code=1011)
+        return
+
+    retrieval_svc = get_retrieval_service()
+    llm_svc = get_llm_service()
+    history_svc = get_chat_history_service()
+
+    # ── Step 2+: Query loop ───────────────────────────────────────────────
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            req_id = str(uuid.uuid4())[:8]
+            request_id_var.set(req_id)
+
+            try:
+                data = json.loads(raw)
+                query = data.get("query", "").strip()
+                session_id = data.get("session_id", "").strip()
+                language = data.get("language", "en").strip()
+                uid = data.get("uid", "").strip()
+
+                if not query or not session_id:
+                    await websocket.send_text(
+                        WSErrorMessage(
+                            message="Both 'query' and 'session_id' are required"
+                        ).model_dump_json()
+                    )
+                    continue
+
+                logger.info(
+                    "ws_query_received",
+                    session_id=session_id,
+                    query_len=len(query),
+                    uid=uid or "anonymous",
+                    language=language,
+                )
+
+                # Retrieve relevant chunks
+                chunks = await retrieval_svc.retrieve(query)
+
+                # Load conversation history
+                history = await history_svc.get_history(session_id)
+
+                # Stream LLM response
+                full_response = []
+                async for token in llm_svc.generate_stream(query, chunks, history, language):
+                    await websocket.send_text(
+                        WSTokenMessage(content=token).model_dump_json()
+                    )
+                    full_response.append(token)
+
+                # Send sources
+                sources = [
+                    SourceReference(
+                        chunk_id=c.chunk_id,
+                        title=c.metadata.get("title", "Scripture"),
+                        language=c.language,
+                        excerpt=c.text[:300],
+                    )
+                    for c in chunks
+                ]
+                await websocket.send_text(
+                    WSSourcesMessage(sources=sources).model_dump_json()
+                )
+
+                # Done
+                await websocket.send_text(WSDoneMessage().model_dump_json())
+
+                # Persist to history
+                answer = "".join(full_response)
+                await history_svc.add_message(session_id, "user", query)
+                await history_svc.add_message(session_id, "assistant", answer)
+
+                logger.info(
+                    "ws_response_complete",
+                    session_id=session_id,
+                    uid=uid or "anonymous",
+                    sources=len(sources),
+                    response_len=len(answer),
+                )
+
+            except json.JSONDecodeError:
+                await websocket.send_text(
+                    WSErrorMessage(message="Invalid JSON").model_dump_json()
+                )
+            except Exception as exc:
+                logger.error(
+                    "ws_query_error",
+                    error=str(exc),
+                    uid=uid if "uid" in dir() else "unknown",
+                )
+                await websocket.send_text(
+                    WSErrorMessage(message="An error occurred. Please try again.").model_dump_json()
+                )
+
+    except WebSocketDisconnect:
+        logger.info("ws_disconnected")
+    except Exception as exc:
+        logger.error("ws_fatal_error", error=str(exc))
