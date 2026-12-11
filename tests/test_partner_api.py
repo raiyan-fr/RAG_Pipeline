@@ -95,6 +95,13 @@ def test_partner_key_is_denied_everything_else(method, path):
     assert _call(PARTNER, method, path) == 403
 
 
+def test_partner_key_may_post_the_astro_chart():
+    # Owner 11 Dec: the outside team gets the Astro screen's chart for birth details they type in.
+    # The route itself forces their calls onto a test id (test_astro_chart_api.py).
+    assert _call(PARTNER, "POST", "/admin/api/astro/chart") == 200
+    assert _call(PARTNER, "POST", "/admin/api/astro/chart/x") == 403
+
+
 @pytest.mark.parametrize("method,path", BLOCKED)
 def test_keys_without_a_role_are_unchanged(method, path):
     assert _call(FULL, method, path) == 200

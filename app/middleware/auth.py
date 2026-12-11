@@ -154,7 +154,10 @@ _PARTNER_ALLOWED = re.compile(
 
 
 def partner_may(method: str, path: str) -> bool:
-    return method == "GET" and bool(_PARTNER_ALLOWED.fullmatch(path))
+    # Owner 11 Dec: plus the Astro screen's chart for birth details they type in. The route forces
+    # a partner key onto a test id (astro_chart.PARTNER_UID), so it never reaches a user's chart.
+    return ((method == "GET" and bool(_PARTNER_ALLOWED.fullmatch(path)))
+            or (method == "POST" and path == "/admin/api/astro/chart"))
 
 
 class RoleGateMiddleware(BaseHTTPMiddleware):

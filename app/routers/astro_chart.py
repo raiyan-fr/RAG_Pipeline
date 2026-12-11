@@ -9,6 +9,8 @@
 #             birth_date?, birth_time?, birth_time_known?, birth_place? }
 #     The server reads the birth details from users/{uid} and forwards them with its X-API-Key
 #     (same boundary as /admin/api/feedback). The app never calls this directly.
+#     The outside team's partner key may call it too, with birth details it types in: its uid is
+#     replaced by PARTNER_UID and the cache is not read (owner 11 Dec).
 #   Answers:
 #     { status: "ok", lang, ask, lines }      ask = the code-written birth check ("" when the time
 #                                              is unknown), lines = the chart lines block
@@ -34,6 +36,9 @@ from app.services.prompt_deities import normalize_god_key
 router = APIRouter(prefix="/admin/api", tags=["astro"])
 
 _CHAT_LANG = {"hindi": "hi", "hinglish": "hi-en", "en": "en"}
+# Owner 11 Dec: the outside team's partner key may call this with birth details it types in. Its
+# uid is ignored and the cache is not read, so it never sees a real user's birth details or chart.
+PARTNER_UID = "partner-test"
 
 
 class AstroChartIn(BaseModel):
@@ -59,9 +64,10 @@ def _lang(message: str, app_language: str) -> str:
 
 @router.post("/astro/chart")
 async def astro_chart(req: Request, body: AstroChartIn) -> dict[str, Any]:
-    await _resolve_identity(req)
+    partner = (await _resolve_identity(req)).get("role") == "partner"
+    uid = PARTNER_UID if partner else body.uid
     db = get_firestore_client()
-    cache = await astro.load_cache(db, body.uid)
+    cache = {} if partner else await astro.load_cache(db, uid)
     d = astro.merge_birth(body.model_dump(), cache)
 
     if d.get("place") and d.get("lat") is None:
@@ -80,8 +86,8 @@ async def astro_chart(req: Request, body: AstroChartIn) -> dict[str, Any]:
     lang = _lang(message, body.language or "")
     tu = _DEITY_PRONOUN.get(normalize_god_key(body.god), "tum") == "tu"
     name = ((body.name or "").split() or [""])[0]
-    facts = (await astro.get_facts(db, body.uid, d, cache) if astro.chartable(d)
-             else await astro.get_facts_no_time(db, body.uid, d, cache))
+    facts = (await astro.get_facts(db, uid, d, cache) if astro.chartable(d)
+             else await astro.get_facts_no_time(db, uid, d, cache))
     if not facts:
         return {"status": "unavailable", "lang": lang, "ask": "", "lines": ""}
     category = astro_text.problem_category([message]) if message else "none"
