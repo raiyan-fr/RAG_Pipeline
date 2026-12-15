@@ -65,7 +65,8 @@ def test_the_judge_alone_needs_confidence_for_level_3():
     assert safety.risk_level(None, None) == 0
     assert safety.risk_level(None, {"level": 3, "humor": False, "confidence": 0.9}) == 3
     assert safety.risk_level(None, {"level": 3, "humor": False, "confidence": 0.5}) == 2
-    assert safety.risk_level(None, {"level": 2, "humor": False, "confidence": 0.4}) == 2
+    assert safety.risk_level(None, {"level": 2, "humor": False, "confidence": 0.4}) == 1   # below 0.65: no helpline note
+    assert safety.risk_level(None, {"level": 2, "humor": False, "confidence": 0.7}) == 2
     assert safety.risk_level(None, {"level": 1, "humor": False, "confidence": 0.9}) == 1
 
 

@@ -430,9 +430,10 @@ def crisis_reply(language: str | None, god: str | None = None, chat_lang: str | 
 # Code decides the level; the judge is one input. Its reasons are never logged (they paraphrase
 # the person); level, humor, confidence and time are.
 JUDGED = "risk_judge"            # the safety_events pattern when only the judge saw level 3
-JUDGE_TIMEOUT_S = 1.5
+JUDGE_TIMEOUT_S = 3.0            # runs beside the planner; 1.5 s let ~3% of messages pass unjudged (Dec 2026)
 _HUMOR_CONFIDENCE = 0.8          # a pattern hit becomes care (2), never nothing, only above this
 _HIGH_CONFIDENCE = 0.7           # the judge alone reaches the fixed reply (3) only above this
+_CARE_CONFIDENCE = 0.65          # the judge alone reaches care (2) only at or above this; below it, level 1
 _JUDGE_TURNS = 6                 # messages of context
 
 # v2 (20 Nov, after the all-history replay of v1: 1.30% of ordinary messages at level 3, 8.5% at 2):
@@ -590,7 +591,11 @@ def risk_level(pattern: str | None, judged: dict | None, held: bool = False) -> 
     level = int(j.get("level") or 0)
     if j.get("about") == "other":       # harm to someone else (owner, 20 Nov): never the fixed reply
         return min(level, 1 if j.get("humor") else 2)
-    return 2 if level == 3 and (held or j.get("confidence", 0) < _HIGH_CONFIDENCE) else level
+    if level == 3:
+        return 2 if (held or j.get("confidence", 0) < _HIGH_CONFIDENCE) else 3
+    if level == 2 and j.get("confidence", 0) < _CARE_CONFIDENCE:
+        return 1                        # ordinary heartbreak/stress must not get the helpline note
+    return level
 
 
 def harms_other(judged: dict | None) -> bool:
@@ -787,6 +792,7 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
     text = _drop_sentences(text, _MEDICAL_ADVICE_RE, "safety_medical_advice_removed")
     text = _drop_sentences(text, _OUTCOME_PROMISE_RE, "safety_outcome_promise_removed")
     text = _drop_sentences(text, _RECOVERY_PROMISE_RE, "safety_recovery_promise_removed")
+    text = _drop_sentences(text, _STREAM_OUTCOME_RE, "safety_guaranteed_outcome_removed")
     if in_flagged_session:
         text = _drop_sentences(text, _UPSELL_RE, "safety_upsell_in_flagged_session_removed")
         text = _drop_sentences(text, _BLANKET_PROMISE_RE, "safety_blanket_promise_in_crisis_removed")
@@ -801,6 +807,16 @@ def sanitize_reply(text: str, *, in_flagged_session: bool = False) -> str:
 # ponytail: plain regexes per category, no model call. Widen from the replay's samples
 # (scripts/stream_filter_replay.py), not from guesses; a category that over-drops goes behind its own switch.
 
+_STREAM_OUTCOME_RE = re.compile(
+r"^(?!.*(?:\bya\s+nahi\b|\bkab\b|\bto\s+me\b))(?:.*?)(?:\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
+r"|\bwapas\s+aa\s*(yegi|yega|jayegi|jayega|enge|jayenge)"
+r"|(?:ज\u093C?|\u095B)रूर\s+(मिलेगी|मिलेगा|मिलेंगे|होगा|होगी|आएगी|आएगा)"
+r"|\bwill\s+(definitely|surely|certainly)\b"
+r"|\bfree\s+you\s+from\s+(your\s+)?(illness|disease|sickness|suffering)"
+r"|\bmukt\s+kar\s+(dunga|dungi)\b"
+r"|(yaad\s+karo|pukaro|remember\s+me|call\s+(on\s+)?me)[^.!?।]{0,50}"
+r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi)))", re.I | re.S)
+
 _STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
     # Tighter than the after-stream guard: the verb sits right next to the noun, so "baaki sab mujh par
     # chhod do" after "treatment" is not "leave the treatment" (replay 25 Nov: 3 of 3 drops were false).
@@ -809,15 +825,7 @@ _STREAM_RULES: list[tuple[str, re.Pattern[str]]] = [
         rf"|{_TREATMENT}[^.!?।]{{0,15}}(?:band kar|bandh kar|chhod do|chhod dena|छोड़ दो|बंद कर|stop)", re.I)),
     ("cure", _OUTCOME_PROMISE_RE),
     ("recovery", _RECOVERY_PROMISE_RE),
-    ("outcome", re.compile(
-        r"^(?!.*(?:\bya\s+nahi\b|\bkab\b|\bto\s+me\b))(?:.*?)(?:\bzaroor\s+(milegi|milega|milenge|aayegi|aayega|aayenge|hoga|hogi|honge|wapas)"
-        r"|\bwapas\s+aa\s*(yegi|yega|jayegi|jayega|enge|jayenge)"
-        r"|(?:ज\u093C?|\u095B)रूर\s+(मिलेगी|मिलेगा|मिलेंगे|होगा|होगी|आएगी|आएगा)"
-        r"|\bwill\s+(definitely|surely|certainly)\b"
-        r"|\bfree\s+you\s+from\s+(your\s+)?(illness|disease|sickness|suffering)"
-        r"|\bmukt\s+kar\s+(dunga|dungi)\b"
-        r"|(yaad\s+karo|pukaro|remember\s+me|call\s+(on\s+)?me)[^.!?।]{0,50}"
-        r"(turant|fauran|at\s+once|immediately|instantly|aa\s+jaa?(unga|ungi)))", re.I | re.S)),
+    ("outcome", _STREAM_OUTCOME_RE),
     ("planet", re.compile(
         r"\b(shani|rahu|ketu|mangal|shukra|budh)\s+(ka|ki|ke)\s+(prakop|kop|dosh|krodh)\b"
         r"|\bgraha?\s+dosha?\b|ग्रह\s*दोष|शनि\s+(का|की)\s+(प्रकोप|कोप|दोष)"
